@@ -4,6 +4,26 @@ A research lab and paper-trading system for a small portfolio of trading bots. T
 a bot has to beat coin-flip twins that trade as often, hold as long and pay the same costs. Everything is
 **paper trading**. The code refuses to run in any other mode.
 
+## Where it stands (November 2026)
+
+The first batch tested twelve hypotheses and rejected ten, most of them at the gates before the lockbox. Two are
+in shadow (decisions logged, no orders) next to coin-flip control bots: H004, leaning against month-end
+rebalancing by balanced funds (SPY against IEF), and H007, owning long Treasuries (TLT) for the last three
+sessions of the month. An independent red-team review rated both "weakened". Every backtest run is counted
+(54 trials so far), so the deflation for multiple testing uses the real number of tries, and the 2022-onward
+lockbox has been opened three times, once for each idea that reached it. The full table is in
+`STRATEGY_REGISTRY.md`; why each idea failed is in `research/reports/`.
+
+## How it was built
+
+I set the goal and the ground rules: beat a coin flip honestly, paper money only, commit every hypothesis
+before testing it, and look at the lockbox once. Claude Code agents wrote the code and do the research under
+those rules, which are spelled out in `CLAUDE.md` and `docs/MASTER-PROMPT.md`. A five-minute job runs the paper
+book on trading days, and scheduled check-ins review it. 126 tests cover the engine, the statistics and the
+safety switches.
+
+## Where to look
+
 - **Where things stand:** `PROJECT_STATUS.md`
 - **What has been tested and what happened:** `STRATEGY_REGISTRY.md`, `RESEARCH_LOG.md`, `research/reports/`
 - **How to run, stop and fix it:** `OPERATIONS.md`

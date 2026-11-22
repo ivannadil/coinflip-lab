@@ -15,3 +15,6 @@ var/
 reports/daily/
 reports/dashboard.html
 reports/ops/
+
+# build metadata from the editable install
+qlab.egg-info/

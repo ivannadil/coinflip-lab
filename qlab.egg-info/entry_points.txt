@@ -1,2 +1,0 @@
-[console_scripts]
-qlab = qlab.cli:main
