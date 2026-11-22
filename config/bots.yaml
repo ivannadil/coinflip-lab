@@ -22,10 +22,72 @@
 #     dd_halve: 0.06
 #     dd_suspend: 0.10
 #     card: research/hypotheses/H003-turn-of-month.md
-#   - id: tom_spy_v1_coin
+#   - id: tom_spy_v1_twin              # a twin of the bot above: same trades, timing left to chance
 #     strategy: turn_of_month
 #     params: {symbol: SPY, pre: 1, post: 3}
 #     stage: control
-#     control: {mode: auto, seed: 11}   # auto = strategy's own coin-flip twin, else a time-shifted copy
+#     control: {mode: auto, seed: 11}   # auto = the strategy's own coin-flip twin if it has one,
+#                                       # a per-session coin for always-on strategies, else a time-shifted copy
 #     capital_fraction: 0.20
-bots: []
+#   - id: coin_spy                     # or a plain coin-flip bot (no `control:` block needed)
+#     strategy: coin_flip_control
+#     params: {symbol: SPY, p: 0.2, seed: 1}
+#     stage: control
+#     capital_fraction: 0.20
+bots:
+- id: h004_month_end_rebalancing_flow_v1
+  strategy: rebalance_flow
+  params:
+    stock: SPY
+    bond: IEF
+    window: 5
+    threshold: 0.0
+    lag: 0
+  stage: shadow
+  capital_fraction: 0.2
+  dd_halve: 0.102
+  dd_suspend: 0.1296
+  card: research/hypotheses/H004-month-end-rebalancing-flow.md
+  card_sha: 3bae1cb2af3f
+  code_sha: 16a73ec-dirty
+  promoted: '2026-11-22T01:34:43+00:00'
+- id: h004_month_end_rebalancing_flow_v1_coin
+  strategy: rebalance_flow
+  params:
+    stock: SPY
+    bond: IEF
+    window: 5
+    threshold: 0.0
+    lag: 0
+  stage: control
+  control:
+    mode: auto
+    seed: 11
+  capital_fraction: 0.2
+  card: research/hypotheses/H004-month-end-rebalancing-flow.md
+- id: h007_month_end_treasuries_tlt_v1
+  strategy: month_end_window
+  params:
+    symbol: TLT
+    window: 3
+    skip_last: 0
+  stage: shadow
+  capital_fraction: 0.1
+  dd_halve: 0.0699
+  dd_suspend: 0.0986
+  card: research/hypotheses/H007-month-end-treasuries-tlt.md
+  card_sha: f9aef59a752a
+  code_sha: 16a73ec-dirty
+  promoted: '2026-11-22T01:34:44+00:00'
+- id: h007_month_end_treasuries_tlt_v1_coin
+  strategy: month_end_window
+  params:
+    symbol: TLT
+    window: 3
+    skip_last: 0
+  stage: control
+  control:
+    mode: auto
+    seed: 12
+  capital_fraction: 0.1
+  card: research/hypotheses/H007-month-end-treasuries-tlt.md

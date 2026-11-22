@@ -21,6 +21,16 @@ def cmd_data(args) -> int:
     if args.action == "refresh":
         print("downloading full history (adjusted prices are restated, so nothing is appended):")
         store.refresh()
+    if args.action == "second-source":
+        out = validate.second_source()
+        for sym, r in out.items():
+            if r.get("ok") is None:
+                print(f"  {sym}: second source unavailable ({r.get('error')})")
+            else:
+                print(f"  {sym}: {r['close']['overlap']} days compared ({r['first']} .. {r['last']}); "
+                      f"open differs >0.1% on {r['open']['bad_share']:.2%} of days (max {r['open']['max_rel_diff']:.2%}), "
+                      f"close on {r['close']['bad_share']:.2%} (max {r['close']['max_rel_diff']:.2%})  {'OK' if r['ok'] else 'CHECK'}")
+        return 0
     rep = validate.run_all()
     bad = [k for k, v in rep.items() if not v.get("ok")]
     for k, v in rep.items():
@@ -107,13 +117,59 @@ def cmd_noise(args) -> int:
     return 0 if out["ok"] else 1
 
 
+def cmd_promote(args) -> int:
+    from .research import promote, runner
+    try:
+        for e in promote.promote(args.id, capital_fraction=args.capital, with_control=not args.no_control, control_seed=args.seed):
+            print(f"  added {e['id']} ({e['stage']}, {e['capital_fraction']:.0%} of virtual capital)")
+    except runner.PipelineError as exc:
+        print(f"  refused: {exc}")
+        return 1
+    return 0
+
+
+def cmd_monitor(args) -> int:
+    from .research import monitor
+    rows = monitor.check_all(args.since)
+    if not rows:
+        print("no bots in shadow, paper or control")
+        return 0
+    print("PAPER / SHADOW. Engine-computed returns since promotion, net of costs, in excess of cash.")
+    for r in rows:
+        if "realised" not in r:
+            print(f"  {r['id']:42s} {r['stage']:8s} {r['status']}")
+            continue
+        print(f"  {r['id']:42s} {r['stage']:8s} {r['sessions']:4d} sessions  {r['realised']:+.2%}  "
+              f"(history says {r['expected_p5']:+.2%} to {r['expected_p95']:+.2%}; beats {r['percentile_vs_shift_twins']:.0f}% of twins)  "
+              f"drawdown {r['max_drawdown']:.1%}  -> {r['status']}")
+    return 0
+
+
+def cmd_note(args) -> int:
+    """Append an operator note to reports/ops/notes.md and send it as a notification."""
+    from datetime import datetime, timezone
+    path = config.REPORTS / "ops" / "notes.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).isoformat(timespec="minutes")
+    with path.open("a") as fh:
+        fh.write(f"\n## {stamp} {args.kind} [{args.level}] (PAPER)\n\n{args.text}\n")
+    try:
+        from .live.paths import Paths
+        from .notify.discord import Notifier
+        res = Notifier(Paths.live().ensure()).send(args.level, f"{args.kind.capitalize()} note", args.text)
+        print("note recorded;", "sent to Discord" if res.get("delivered") else "written to the local notification log")
+    except Exception as exc:  # noqa: BLE001 - a notification problem must not lose the note
+        print(f"note recorded; notification failed ({exc})")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     _guard()
     ap = argparse.ArgumentParser(prog="qlab", description="Coin-Flip Lab (paper trading only)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     d = sub.add_parser("data", help="download or check market data")
-    d.add_argument("action", choices=["refresh", "check"])
+    d.add_argument("action", choices=["refresh", "check", "second-source"])
     d.set_defaults(fn=cmd_data)
 
     r = sub.add_parser("research", help="run hypothesis cards through the gates")
@@ -129,6 +185,23 @@ def main(argv: list[str] | None = None) -> int:
     n.add_argument("--n", type=int, default=200)
     n.set_defaults(fn=cmd_noise)
 
+    pr = sub.add_parser("promote", help="add a hypothesis that passed lockbox, audit and red team to the bot list (shadow)")
+    pr.add_argument("id")
+    pr.add_argument("--capital", type=float, default=0.20, help="share of virtual capital (max 0.25)")
+    pr.add_argument("--no-control", action="store_true", help="do not add a coin-flip control bot")
+    pr.add_argument("--seed", type=int, default=11)
+    pr.set_defaults(fn=cmd_promote)
+
+    mo = sub.add_parser("monitor", help="each bot since promotion against its own history and its coin-flip twins")
+    mo.add_argument("--since", help="measure from this date instead of each bot's promotion date")
+    mo.set_defaults(fn=cmd_monitor)
+
+    nt = sub.add_parser("note", help="record an operator note and send it as a notification")
+    nt.add_argument("--kind", default="note")
+    nt.add_argument("--level", default="INFO", choices=["INFO", "WARNING", "ERROR", "CRITICAL"])
+    nt.add_argument("--text", required=True)
+    nt.set_defaults(fn=cmd_note)
+
     try:  # live / operations commands
         from .live import cli_live
         cli_live.register(sub)
@@ -136,7 +209,8 @@ def main(argv: list[str] | None = None) -> int:
         pass
 
     args = ap.parse_args(argv)
-    return int(args.fn(args) or 0)
+    handler = getattr(args, "fn", None) or getattr(args, "func")
+    return int(handler(args) or 0)
 
 
 if __name__ == "__main__":

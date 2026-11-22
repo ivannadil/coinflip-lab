@@ -451,6 +451,8 @@ class SimBroker:
             total_cash, total_value = self.reserve(), 0.0
             for bot_id in self.bots(include_released=True):
                 cash = self._cash(bot_id)
+                if not self.is_funded(bot_id) and abs(cash) < EPS and not self.positions(bot_id):
+                    continue   # retired and emptied: its history ends at the release
                 value = 0.0
                 for sym, p in self.positions(bot_id).items():
                     px = float(prices.get(sym, p.avg_price))

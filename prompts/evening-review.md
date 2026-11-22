@@ -6,7 +6,8 @@ of one day.
 
 1. Run `.venv/bin/python -m qlab.cli status` and read today's file in `reports/daily/`. If today was not a
    session, write one line saying so and stop.
-2. For each bot and each control (coin-flip) bot, state: trades today, today's and cumulative paper profit,
+2. Run `.venv/bin/python -m qlab.cli monitor` (each bot since promotion against its own history and its
+   coin-flip twins). For each bot and each control (coin-flip) bot, state: trades today, today's and cumulative paper profit,
    current drawdown against its written limits (`config/bots.yaml`), and whether it is inside the range its
    backtest report says to expect.
 3. Check the day's process: every due phase ran or was logged as skipped; orders rejected and why; the parity

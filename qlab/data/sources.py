@@ -54,7 +54,8 @@ def _curl(url: str, timeout: int = 60) -> str:
     """Fetch with curl (more reliable here than python-requests for FRED)."""
     try:
         out = subprocess.run(
-            ["curl", "-sS", "-L", "--max-time", str(timeout), "-A", "Mozilla/5.0", url],
+["curl", "-sS", "-L", "--http1.1", "--max-time", str(timeout), "-H", "Accept: application/json, text/csv, */*",
+             "-A", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", url],
             capture_output=True, text=True, check=True,
         )
     except subprocess.CalledProcessError as exc:
@@ -84,3 +85,26 @@ def fred_series(series_id: str) -> pd.Series:
     s = pd.to_numeric(df.set_index("date")["value"], errors="coerce").dropna()
     s.name = series_id
     return s
+
+
+def nasdaq_daily(symbol: str, start: str, end: str, assetclass: str = "etf") -> pd.DataFrame:
+    """Unadjusted daily OHLC from nasdaq.com's public quote API (about ten years back).
+
+    Used only as a second opinion on Yahoo's raw prices. Unofficial, like Yahoo.
+    """
+    import json
+
+    url = (f"https://api.nasdaq.com/api/quote/{symbol}/historical?assetclass={assetclass}"
+           f"&fromdate={start}&todate={end}&limit=9999")
+    try:
+        rows = json.loads(_curl(url))["data"]["tradesTable"]["rows"]
+    except Exception as exc:  # noqa: BLE001
+        raise DataError(f"nasdaq returned no usable data for {symbol}: {exc}") from exc
+    if not rows:
+        raise DataError(f"nasdaq returned no rows for {symbol}")
+    df = pd.DataFrame(rows)
+    df["date"] = pd.to_datetime(df["date"], format="%m/%d/%Y")
+    for col in ("open", "high", "low", "close"):
+        df[col] = pd.to_numeric(df[col].astype(str).str.replace("$", "", regex=False).str.replace(",", "", regex=False),
+                                errors="coerce")
+    return df.set_index("date")[["open", "high", "low", "close"]].sort_index()

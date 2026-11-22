@@ -216,8 +216,12 @@ def test_release_returns_a_flat_sleeve_to_the_reserve(tmp_path):
     assert not b.release_bot("b1")                                        # still holding
     b.submit(order(phase="PRE_CLOSE", side=Side.SELL, qty=10.0, tif=TIF.CLS, w=0.0, sell_all=True))
     b.fill_auction("2026-11-23", TIF.CLS, {"SPY": 100.0})
+    b.snapshot_eod("2026-11-23", {"SPY": 100.0})
     assert b.release_bot("b1") and b.cash("b1") == 0.0 and not b.is_funded("b1")
     assert math.isclose(b.reserve(), b.equity())
+    later = b.snapshot_eod("2026-11-24", {"SPY": 100.0})
+    assert "b1" not in later["bots"] and b.snapshot("2026-11-24", "b1") is None     # no phantom loss after release
+    assert math.isclose(later["portfolio"]["pnl_day"], 0.0, abs_tol=1e-9)
 
 
 # ------------------------------------------------------------------ Alpaca paper adapter guards (offline)

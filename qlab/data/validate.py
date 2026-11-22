@@ -107,3 +107,36 @@ def run_all(write: bool = True) -> dict:
         config.ensure_dirs()
         (config.REFERENCE / "quality_report.json").write_text(json.dumps(out, indent=1))
     return out
+
+
+def second_source(symbols: tuple[str, ...] = ("SPY", "IEF", "TLT"), years: int = 10, tol: float = 0.001) -> dict:
+    """Compare Yahoo's raw open and close with nasdaq.com for the last `years` years.
+
+    Reports, per symbol, how many days the two sources overlap and the share of days
+    on which they disagree by more than `tol` (0.1%). Only raw prices can be compared:
+    nasdaq.com does not publish dividend-adjusted prices, so Yahoo's dividend
+    adjustment remains unverified by a second source.
+    """
+    from . import sources
+
+    end = pd.Timestamp.today().normalize()
+    start = end - pd.DateOffset(years=years) + pd.Timedelta(days=5)
+    out = {}
+    for sym in symbols:
+        try:
+            other = sources.nasdaq_daily(sym, str(start.date()), str(end.date()))
+        except sources.DataError as exc:
+            out[sym] = {"ok": None, "error": str(exc)[:160]}
+            continue
+        mine = store.load(sym)
+        res = {"source": "nasdaq.com quote API"}
+        for col in ("open", "close"):
+            res[col] = cross_check(mine[col], other[col], tol=tol)
+        res["ok"] = max(res["open"]["bad_share"], res["close"]["bad_share"]) <= 0.01
+        res["first"], res["last"] = str(other.index[0].date()), str(other.index[-1].date())
+        out[sym] = res
+    config.ensure_dirs()
+    path = config.REFERENCE / "second_source_check.json"
+    path.write_text(json.dumps({"run_at": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds"), "tolerance": tol,
+                                "results": out}, indent=1))
+    return out

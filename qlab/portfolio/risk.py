@@ -68,6 +68,7 @@ class RiskContext:
     portfolio_pending_buys: float = 0.0
     portfolio_pending_sells: float = 0.0
     day_pnl_frac: float | None = None    # today's P&L / start-of-day equity, when it can be measured
+    pnl_measurable: bool = True          # False when a held position has no fresh price to mark it with
     portfolio_review: bool = False       # the portfolio drawdown flag is set
     existing_order_ids: set = field(default_factory=set)
     mode: str = "paper"
@@ -150,6 +151,8 @@ class RiskManager:
             gate("kill_switch", not ctx.kill, "kill switch is on: no new entries")
             gate("daily_loss_halt", not self.daily_loss_hit(ctx.day_pnl_frac),
                  f"daily loss limit of {lim.daily_loss_halt:.1%} reached: no new entries today")
+            gate("pnl_measurable", ctx.pnl_measurable,
+                 "today's P&L cannot be measured (a held position has no fresh price): no new entries")
             gate("portfolio_review", not ctx.portfolio_review,
                  f"portfolio drawdown review is open (limit {lim.portfolio_drawdown_review:.0%})")
             gate("bot_drawdown", not bot.risk_suspended, "bot is suspended by its drawdown limit")

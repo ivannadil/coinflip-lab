@@ -96,7 +96,8 @@ def _bots_table(rows: list[dict]) -> str:
         pos = ", ".join(f"{p['symbol']} {p['qty']:.3f}" for p in b["positions"]) or "flat"
         risk_cls = "" if b["risk_state"] == "ok" else "warn"
         body += (f"<tr><td>{_e(b['id'])}</td><td class='l'>{_e(b['strategy'])}</td><td class='l'>{_e(b['stage'])}</td>"
-                 f"<td>{_money(b['equity'])}</td><td>{_signed(b['pnl_day'])}</td><td>{_signed(b['pnl_total'])}</td>"
+                 f"<td>{_money(b['equity']) if b['funded'] else 'not funded'}</td><td>{_signed(b['pnl_day'])}</td>"
+                 f"<td>{_signed(b['pnl_total'])}</td>"
                  f"<td>{_pct(b['drawdown'])}</td><td class='l {risk_cls}'>{_e(b['risk_state'])}</td>"
                  f"<td>{b['wins']}/{b['losses']}</td><td class='l'>{_e(pos)}</td></tr>")
     return f'<div class="scroll"><table>{head}{body}</table></div>'

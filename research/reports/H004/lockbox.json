@@ -1,0 +1,196 @@
+{
+ "id": "H004",
+ "title": "Lean against month-end rebalancing by balanced funds (SPY vs IEF)",
+ "stage": "lockbox",
+ "tier": "T4 lockbox (one look), with T5 slice after the model's cutoff",
+ "run_at": "2026-11-22T01:22:20+00:00",
+ "strategy": {
+  "name": "rebalance_flow",
+  "version": "1",
+  "params": {
+   "stock": "SPY",
+   "bond": "IEF",
+   "window": 5,
+   "threshold": 0.0,
+   "lag": 0,
+   "target": 0.6,
+   "skip_last": 0
+  },
+  "symbols": [
+   "SPY",
+   "IEF"
+  ],
+  "near_close_proxy": true
+ },
+ "data": {
+  "first": "2022-01-03",
+  "last": "2026-11-20"
+ },
+ "code_sha": "16a73ec",
+ "card_sha": "3bae1cb2af3f",
+ "verdict": "PASSED_LOCKBOX",
+ "failed_gates": [],
+ "gates": [
+  {
+   "gate": "L1",
+   "name": "Still positive after costs",
+   "passed": true,
+   "value": "4.91%/yr (t = 1.86) over 4.87 years",
+   "need": "> 0",
+   "note": ""
+  },
+  {
+   "gate": "L2",
+   "name": "Beats its median coin-flip twin",
+   "passed": true,
+   "value": "better than 86% of twins (same timing, the choice made by coin flip)",
+   "need": ">= 50%",
+   "note": ""
+  },
+  {
+   "gate": "L3",
+   "name": "Drawdown in line with history",
+   "passed": true,
+   "value": "6.0% vs 12.6% before",
+   "need": "<= 1.5x pre-lockbox worst",
+   "note": ""
+  }
+ ],
+ "evidence": {
+  "metrics": {
+   "sessions": 1227,
+   "years": 4.87,
+   "first": "2022-01-03",
+   "last": "2026-11-20",
+   "mean_excess_annual": 0.04908209028292004,
+   "gross_mean_excess_annual": 0.05330210137887063,
+   "cost_annual": 0.004220537897310514,
+   "vol_annual": 0.06575178916939022,
+   "sharpe": 0.7464753568374304,
+   "sortino": 1.1759463489553321,
+   "t_hac": 1.8605159347348748,
+   "max_drawdown": 0.060081929845417825,
+   "longest_underwater_sessions": 190,
+   "calmar": 0.8169193367989546,
+   "skew": 0.7898996374110979,
+   "kurtosis": 26.396738450434093,
+   "var_95_daily": -0.0037119884487126437,
+   "cvar_95_daily": -0.009410800244356587,
+   "exposure": 0.23634881825590873,
+   "turnover_annual": 28.136919315403425,
+   "share_positive_years": 0.8,
+   "n_years_active": 5,
+   "top_year_share_of_pnl": 0.33376745353584614,
+   "by_year": {
+    "2022": 0.05565,
+    "2023": 0.0788,
+    "2024": 0.05436,
+    "2025": 0.05932,
+    "2026": -0.01203
+   },
+   "bps_per_night_held": 2.199607277025881,
+   "bps_per_day_held": 6.775222013120645,
+   "trades": 68,
+   "win_rate": 0.5588235294117647,
+   "avg_win": 0.011968487049727092,
+   "avg_loss": -0.007301927823423121,
+   "expectancy_per_trade": 0.0034668334292196467,
+   "median_trade": 0.0018914563979253955,
+   "profit_factor": 2.0761754926816,
+   "max_consecutive_losses": 6,
+   "avg_segments_held": 8.529411764705882
+  },
+  "twins": {
+   "applicable": true,
+   "kind": "same timing, the choice made by coin flip",
+   "actual_annual": 0.04923345758141061,
+   "twin_mean_annual": 0.03380642204905606,
+   "twin_p95_annual": 0.05745345626262253,
+   "p_value": 0.1437125748502994,
+   "percentile": 85.8,
+   "n_twins": 500
+  },
+  "alpha": {
+   "alpha_annual": 0.04731622863504576,
+   "betas": [
+    0.125,
+    0.121
+   ],
+   "alpha_t": 1.8978503382489658,
+   "r2": 0.13862602681371572
+  },
+  "bootstrap": {
+   "mean_annual": [
+    0.002081420187780891,
+    0.10054181216782465
+   ],
+   "sharpe": [
+    0.03414686796878825,
+    1.5664790679629366
+   ],
+   "p_mean_le_0": 0.022
+  },
+  "after_model_cutoff": {
+   "first": "2026-07-01",
+   "last": "2026-11-20",
+   "years": 0.4,
+   "mean_excess_annual": -0.046746530096441516,
+   "sharpe": -0.8890902331165965,
+   "t_hac": -0.7847634144351453,
+   "max_drawdown": 0.026272462971575483,
+   "trades": 6,
+   "win_rate": 0.3333333333333333,
+   "expectancy_per_trade": -0.0031726925886882747,
+   "exposure": 0.19801980198019803
+  },
+  "full_history": {
+   "sessions": 6119,
+   "years": 24.28,
+   "first": "2002-07-30",
+   "last": "2026-11-20",
+   "mean_excess_annual": 0.06189120378826082,
+   "gross_mean_excess_annual": 0.06659815869631,
+   "cost_annual": 0.004707239745056381,
+   "vol_annual": 0.07500175270480679,
+   "sharpe": 0.8251967661589631,
+   "sortino": 1.343510564866466,
+   "t_hac": 4.257975764966416,
+   "max_drawdown": 0.12611988567062893,
+   "longest_underwater_sessions": 334,
+   "calmar": 0.49073311047786794,
+   "skew": 3.150262271593201,
+   "kurtosis": 108.99437859967666,
+   "var_95_daily": -0.0028872000085868868,
+   "cvar_95_daily": -0.009671228855031013,
+   "exposure": 0.2377839516260827,
+   "turnover_annual": 31.381598300375877,
+   "share_positive_years": 0.8,
+   "n_years_active": 25,
+   "top_year_share_of_pnl": 0.27229636107356214,
+   "bps_per_night_held": 5.2642178939993265,
+   "bps_per_day_held": 5.8114164316850765,
+   "trades": 381,
+   "win_rate": 0.6430446194225722,
+   "avg_win": 0.011039190707067941,
+   "avg_loss": -0.00888152844771912,
+   "expectancy_per_trade": 0.003928382819794869,
+   "median_trade": 0.002938131249612586,
+   "profit_factor": 2.2391165545171936,
+   "max_consecutive_losses": 6,
+   "avg_segments_held": 7.637795275590551
+  },
+  "post_publication": {
+   "first": "2023-04-03",
+   "last": "2026-11-20",
+   "years": 3.63,
+   "mean_excess_annual": 0.04041479958109388,
+   "sharpe": 0.7978648314451011,
+   "t_hac": 1.5818493988425213,
+   "max_drawdown": 0.044829238060418386,
+   "trades": 52,
+   "win_rate": 0.5192307692307693,
+   "expectancy_per_trade": 0.002807189281701958,
+   "exposure": 0.23522975929978118
+  }
+ }
+}

@@ -79,8 +79,8 @@ def market_conditions(session: str) -> dict:
 
 def _bot_row(broker: SimBroker, state: StateStore, session: str, bot_id: str, spec, closes: dict) -> dict:
     snap = broker.snapshot(session, bot_id) or {}
-    funded = broker.funded_amount(bot_id)
-    equity = _f(snap.get("equity"), funded)
+    funded = broker.funded_amount(bot_id) if broker.is_funded(bot_id) else 0.0
+    equity = _f(snap.get("equity"), funded) if funded else 0.0
     dd = broker.drawdown(bot_id) if funded else {"dd": 0.0, "hwm": funded}
     sells = [f for f in broker.fills(bot_id=bot_id) if f["side"] == "sell"]
     wins = [f for f in sells if f["realized_pnl"] > 0]
@@ -130,7 +130,7 @@ def build_report(paths: Paths, session: str, settings: Settings, broker: SimBrok
         dd = broker.drawdown(PORTFOLIO)
 
         specs = {b.id: b for b in settings.bots}
-        ids = list(specs) + [b for b in broker.bots(include_released=True) if b not in specs]
+        ids = list(specs) + [b for b in broker.bots() if b not in specs]
         rows = [_bot_row(broker, state, session, bid, specs.get(bid), closes) for bid in ids]
         controls = [r for r in rows if r["stage"] == "control"]
         bots = [r for r in rows if r["stage"] != "control"]
@@ -215,7 +215,8 @@ def _bot_table(rows: list[dict]) -> list[str]:
     for b in rows:
         pos = ", ".join(f"{p['symbol']} {p['qty']:.3f}" for p in b["positions"]) or "flat"
         wl = f"{b['wins']}/{b['losses']}"
-        out.append(f"| {b['id']} | {b['strategy']} | {b['stage']} | {_money(b['equity'])} | {_signed(b['pnl_day'])} | "
+        equity = _money(b["equity"]) if b["funded"] else "not funded"
+        out.append(f"| {b['id']} | {b['strategy']} | {b['stage']} | {equity} | {_signed(b['pnl_day'])} | "
                    f"{_signed(b['pnl_total'])} | {b['drawdown']:.2%} | {b['risk_state']} | {b['decisions_today']} | "
                    f"{b['fills_today']} | {wl} | {pos} |")
     return out + [""]
@@ -277,7 +278,9 @@ def render_markdown(r: dict) -> str:
     if par["mismatches"]:
         L.append("")
     if r.get("mirror"):
-        L += ["## Paper-broker mirror", ""] + [f"- {m['side']} {m['qty']} {m['symbol']} ({m['tif']}): {m['status']}" for m in r["mirror"]] + [""]
+        L += ["## Paper-broker mirror", ""] + [
+            f"- {m['side']} {m['qty']} {m['symbol']} ({m['tif']}): {m['status']}"
+            + (f", broker fill ${m['fill_price']:,.2f}" if m.get("fill_price") else "") for m in r["mirror"]] + [""]
     m = r["market"]
     if m:
         L += ["## Market", ""]

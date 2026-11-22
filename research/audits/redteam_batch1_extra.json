@@ -1,0 +1,70 @@
+{
+ "corr_H004_IEF_branch_vs_H007_same_sessions": [
+  0.92,
+  440
+ ],
+ "corr_H004_SPY_branch_vs_H007_same_sessions": [
+  -0.473,
+  259
+ ],
+ "H004_by_from_end_and_branch": {
+  "1": {
+   "IEF_branch_profit_share": 0.123,
+   "SPY_branch_profit_share": 0.095,
+   "SPY_branch_net_bp": 15.01,
+   "SPY_branch_n": 80,
+   "IEF_branch_net_bp": 10.18
+  },
+  "2": {
+   "IEF_branch_profit_share": 0.062,
+   "SPY_branch_profit_share": 0.094,
+   "SPY_branch_net_bp": 13.12,
+   "SPY_branch_n": 91,
+   "IEF_branch_net_bp": 5.55
+  },
+  "3": {
+   "IEF_branch_profit_share": 0.067,
+   "SPY_branch_profit_share": 0.192,
+   "SPY_branch_net_bp": 27.58,
+   "SPY_branch_n": 88,
+   "IEF_branch_net_bp": 5.81
+  },
+  "4": {
+   "IEF_branch_profit_share": 0.005,
+   "SPY_branch_profit_share": 0.455,
+   "SPY_branch_net_bp": 65.41,
+   "SPY_branch_n": 88,
+   "IEF_branch_net_bp": 0.46
+  },
+  "5": {
+   "IEF_branch_profit_share": 0.027,
+   "SPY_branch_profit_share": -0.094,
+   "SPY_branch_net_bp": -14.5,
+   "SPY_branch_n": 82,
+   "IEF_branch_net_bp": 2.26
+  }
+ },
+ "H004_fe4_session_zeroed": {
+  "mean_ann": 0.03511,
+  "t": 2.63
+ },
+ "H007_last_session_zeroed": {
+  "mean_ann": 0.01618,
+  "t": 1.89
+ },
+ "equal_weight_combo": {
+  "mean_ann": 0.0547,
+  "t": 5.37,
+  "sharpe": 1.215,
+  "n": 4892
+ },
+ "months_both_hold_bonds_in_last3_share": 0.697,
+ "H004_fe4_SPY_branch": {
+  "n": 88,
+  "mean_bp": 65.4,
+  "median_bp": 43.8,
+  "ex2008_mean_bp": 44.6,
+  "top5_share_of_fe4_profit": 0.579,
+  "ex_top5_mean_bp": 29.2
+ }
+}

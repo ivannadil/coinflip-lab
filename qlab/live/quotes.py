@@ -87,9 +87,15 @@ class YahooQuotes:
             out[sym] = Quote(sym, float(close.iloc[-1]), ts + pd.Timedelta(minutes=1), self.name)
         return out
 
+    def __init__(self):
+        self._rows: dict = {}
+
     def _daily_row(self, sym: str, session: pd.Timestamp):
         import yfinance as yf
 
+        key = (sym, pd.Timestamp(session).normalize())
+        if key in self._rows:
+            return self._rows[key]
         try:
             df = yf.download(sym, period="5d", interval="1d", auto_adjust=False, actions=True, progress=False,
                              threads=False)
@@ -101,7 +107,10 @@ class YahooQuotes:
             df.columns = df.columns.get_level_values(0)
         df.index = pd.DatetimeIndex(df.index).tz_localize(None).normalize()
         day = pd.Timestamp(session).normalize()
-        return df.loc[day] if day in df.index else None
+        if day not in df.index:
+            return None
+        self._rows[key] = df.loc[day]      # only a row that exists is remembered
+        return self._rows[key]
 
     def session_open(self, symbols: list[str], session: pd.Timestamp) -> dict[str, float]:
         out: dict[str, float] = {}

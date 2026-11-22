@@ -164,9 +164,10 @@ class Runtime:
     def strategy(self, bot: BotSpec):
         if bot.id not in self._strategies:
             s = incubator.make(bot.strategy, bot.params)
-            if bot.stage == "control":
-                c = bot.control or {}
-                s = ControlTwin(s, seed=int(c.get("seed", 1)), mode=str(c.get("mode", "auto")))
+            if bot.stage == "control" and isinstance(bot.control, dict):
+                # a twin of a real strategy; without a `control:` block the bot's own
+                # strategy is used as it is (e.g. coin_flip_control)
+                s = ControlTwin(s, seed=int(bot.control.get("seed", 1)), mode=str(bot.control.get("mode", "auto")))
             self._strategies[bot.id] = s
         return self._strategies[bot.id]
 
@@ -177,6 +178,24 @@ class Runtime:
 
 def _default_refresh() -> None:
     store.refresh(None, verbose=False)
+
+
+def _once(fn):
+    """Run a refresh at most once per tick; later phases reuse its outcome (or its failure)."""
+    result: dict = {}
+
+    def run() -> None:
+        if "error" in result:
+            raise result["error"]
+        if "done" not in result:
+            try:
+                fn()
+            except Exception as exc:  # noqa: BLE001
+                result["error"] = exc
+                raise
+            result["done"] = True
+
+    return run
 
 
 def build_runtime(paths: Paths, settings: Settings, quotes=None, refresh="default", notifier=None) -> Runtime:
@@ -192,6 +211,8 @@ def build_runtime(paths: Paths, settings: Settings, quotes=None, refresh="defaul
         quotes = qmod.YahooQuotes()
     if refresh == "default":
         refresh = _default_refresh if (system["data"]["refresh_on_tick"] and not paths.sandbox) else None
+    if refresh is not None:
+        refresh = _once(refresh)
     mirror = None
     if not paths.sandbox:
         try:
@@ -312,6 +333,7 @@ class _PhaseBook:
         self.review = rt.state.flag("portfolio_review") is not None
         self.kill = rt.paths.kill_file.exists()
         self.day_pnl_frac = day_pnl_frac
+        self.pnl_measurable = True
         self.accepted: list[Order] = []
         self.rejected: list[Order] = []
         self.decisions = 0
@@ -322,8 +344,8 @@ class _PhaseBook:
             before_cutoff=before_cutoff, kill=self.kill, portfolio_equity=self.portfolio_equity,
             portfolio_gross=self.portfolio_gross, portfolio_pending_buys=self.pending_buys,
             portfolio_pending_sells=self.pending_sells, day_pnl_frac=self.day_pnl_frac,
-            portfolio_review=self.review, existing_order_ids=set(self.existing),
-            mode=config.EXECUTION_MODE)
+            pnl_measurable=self.pnl_measurable, portfolio_review=self.review,
+            existing_order_ids=set(self.existing), mode=config.EXECUTION_MODE)
 
 
 def _route(rt: Runtime, book: _PhaseBook, bot: BotSpec, strat, tif: TIF, segment: str, target_session: str,
@@ -440,6 +462,24 @@ def _mirror_targets(rt: Runtime, book: _PhaseBook, tif: TIF) -> None:
                key=f"mirror:{book.phase}")
 
 
+def _mirror_sync(rt: Runtime, session: str) -> None:
+    """Ask the paper broker what became of the mirrored orders (for comparison only)."""
+    if rt.mirror is None:
+        return
+    done = ("filled", "skipped", "canceled", "expired", "rejected")
+    try:
+        for row in rt.state.mirror_rows(session):
+            if row["status"] in done:
+                continue
+            info = rt.mirror.order_by_client_id(row["client_order_id"])
+            if info:
+                price = info.get("filled_avg_price")
+                rt.state.set_mirror_fill(row["client_order_id"], str(info.get("status", row["status"])),
+                                         float(price) if price not in (None, "") else None)
+    except Exception as exc:  # noqa: BLE001 - the mirror is a comparison, never a dependency
+        rt.log.warning("mirror sync failed: %s", type(exc).__name__)
+
+
 def _notify_fills(rt: Runtime, session: str, phase: str, fills: list) -> None:
     if not fills:
         return
@@ -535,6 +575,7 @@ def _post_open(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp, official: dict |
             return {"status": "PENDING", "reason": f"official open not available yet for {missing}"}
     fills = rt.broker.fill_auction(S, TIF.OPG, prices)
     rt.state.set_phase(S, "POST_OPEN", "DONE", fills=len(fills), booked_from="official bar" if official else "quote")
+    _mirror_sync(rt, S)
     _notify_fills(rt, S, "POST_OPEN", fills)
     return {"status": "DONE", "fills": len(fills)}
 
@@ -557,6 +598,10 @@ def _pre_close(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp, w: dict) -> dict
     if held and held <= set(prices) and start_equity > 0:
         day_frac = rt.broker.equity(prices) / start_equity - 1.0
     book = _PhaseBook(rt, S, "PRE_CLOSE", prices, day_frac)
+    book.pnl_measurable = not held or held <= set(prices)
+    if not book.pnl_measurable:
+        _alert(rt, S, "WARNING", "Today's P&L cannot be measured: no new entries at this close",
+               "A held position has no fresh quote, so the daily loss limit cannot be checked.", key="pnl_unknown")
     if rt.risk.daily_loss_hit(day_frac):
         _alert(rt, S, "WARNING", f"Daily loss limit reached ({day_frac:+.2%}): no new entries today",
                "Exits still go through.", key="daily_loss")
@@ -718,6 +763,7 @@ def _post_close(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp) -> dict:
         if bot.stage == "retired" and rt.broker.is_funded(bot.id) and not rt.broker.positions(bot.id):
             rt.broker.release_bot(bot.id, S)
     parity = _parity_check(rt, T)
+    _mirror_sync(rt, S)
     recon = _open_reconciliation(rt, S, bars)
     if recon:
         _alert(rt, S, "WARNING", f"{len(recon)} opening fill(s) were booked off the official open",
@@ -798,18 +844,30 @@ def _tick_locked(rt: Runtime, now: pd.Timestamp) -> dict:
         return out
     S = _d(today)
     out["session"], out["market"] = S, "session"
+    if not rt.settings.bots and not rt.broker.positions() and not rt.broker.open_orders():
+        # nothing configured and nothing held: no downloads, no reports, no messages
+        out["idle"] = True
+        return out
     w = windows(today, rt.sched())
+    # if an earlier close is still unbooked, the book does not show what is really held:
+    # no new orders until it is (bookkeeping phases carry on)
+    behind = rt.state.unfinished_sessions(before=S)
+
+    def order_phase(phase: str, fn):
+        if behind:
+            return lambda: _retry(rt, S, phase, f"the close of {behind[0]} is not booked yet")
+        return fn
 
     if not rt.state.phase_final(S, "PRE_OPEN"):
         if w["pre_open"][0] <= now <= w["pre_open"][1]:
-            _run_phase(rt, S, "PRE_OPEN", lambda: _pre_open(rt, today, now, w), out)
+            _run_phase(rt, S, "PRE_OPEN", order_phase("PRE_OPEN", lambda: _pre_open(rt, today, now, w)), out)
         elif now > w["pre_open"][1]:
             _skip_window(rt, S, "PRE_OPEN", out)
     if not rt.state.phase_final(S, "POST_OPEN") and now >= w["post_open_from"]:
         _run_phase(rt, S, "POST_OPEN", lambda: _post_open(rt, today, now), out)
     if not rt.state.phase_final(S, "PRE_CLOSE"):
         if w["pre_close"][0] <= now <= w["pre_close"][1]:
-            _run_phase(rt, S, "PRE_CLOSE", lambda: _pre_close(rt, today, now, w), out)
+            _run_phase(rt, S, "PRE_CLOSE", order_phase("PRE_CLOSE", lambda: _pre_close(rt, today, now, w)), out)
         elif now > w["pre_close"][1]:
             _skip_window(rt, S, "PRE_CLOSE", out)
     if not rt.state.phase_final(S, "POST_CLOSE") and now >= w["post_close_from"] \
