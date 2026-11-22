@@ -77,7 +77,10 @@ Behaviour worth knowing:
 ## The sleeping laptop
 
 launchd does nothing while the Mac sleeps, and a closed lid sleeps it. Options, your choice:
-1. On market days keep the Mac awake, lid open, on power, from about 05:30 to 13:15 Pacific.
+1. On market days keep the Mac awake, lid open, on power, from about 05:30 to 13:15 Pacific. On power this
+   Mac is already set never to sleep when idle (checked 2026-11-21 with `pmset -g custom`; the display may
+   still go dark, which is fine). On battery it sleeps after one idle minute. The window that matters most
+   for the first two bots is 12:20 to 12:45 Pacific (09:20 to 09:45 on an early-close day), when they decide.
 2. Schedule a wake (needs your password, so run it yourself):
    `sudo pmset repeat wakeorpoweron MTWRF 05:25:00` (remove with `sudo pmset repeat cancel`). The lid must
    still be open for the Mac to stay awake.
