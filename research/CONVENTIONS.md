@@ -1,0 +1,61 @@
+# Measurement conventions
+
+Every result in this lab is computed this way. An auditor should be able to reproduce any number from the
+hypothesis card, the cached data files and this page, without reading the engine.
+
+## Data
+- Daily bars per symbol in `data/cache/daily/<SYMBOL>.csv.gz` (Yahoo via yfinance): `open, high, low, close`
+  are split-adjusted but not dividend-adjusted; `adj_close` is adjusted for both; `dividend` is the cash amount
+  on the ex-date.
+- Total-return prices: for each day, factor = `adj_close / close`; adjusted open = `open x factor`; adjusted
+  close = `adj_close`.
+- The calendar is the NYSE session calendar (`exchange_calendars`, code `XNYS`). Series are aligned to it.
+- Risk-free rate: `_IRX.csv.gz` (`^IRX`, 13-week T-bill yield in percent, annual). Forward-fill missing days,
+  divide by 100, floor at zero.
+- VIX: `VIX.csv.gz`, column `close` (Cboe).
+- FOMC dates: `data/reference/fomc_dates.csv`; use rows with `scheduled == 1` only.
+
+## Segments
+Each session t has two segments:
+- night[t]: adjusted open[t] / adjusted close[t-1] - 1
+- day[t]:   adjusted close[t] / adjusted open[t] - 1
+
+A strategy sets a weight per symbol for each segment. Weights are between 0 and 1 and sum to at most 1.
+Positions change only at the open (start of a day segment) or the close (start of a night segment).
+
+## Cash and excess returns
+- Cash earns the T-bill rate. The accrual for night[t] is `rf[t-1] x (calendar days from t-1 to t) / 360`,
+  using the rate of the previous session. Day segments accrue nothing.
+- A segment's excess return is `sum over symbols of weight x (segment return - cash accrual) - cost`.
+- A session's excess return is `(1 + night excess) x (1 + day excess) - 1`.
+- All means, Sharpe ratios and t-statistics are on daily excess returns over every session in the test
+  period, including the days with no position. Annual figures multiply the daily mean by 252 and the daily
+  standard deviation by sqrt(252).
+
+## Costs
+- 1.5 basis points of traded value per side (0.5 spread + 1.0 slippage), charged on the absolute change in
+  each symbol's weight between consecutive segments, at the segment where the new weight starts.
+- The first position of a test pays an entry cost; no exit cost is charged for a position still open at the end.
+
+## Test period
+- A test starts at the first date on which every symbol the strategy trades has data.
+- Pre-lockbox tests end at 2021-12-31. Data after that date is the lockbox and may be read once per
+  hypothesis, by the pipeline only.
+
+## Exposure
+"Average position" in reports is the mean total weight over all segments, counting each night and each day
+as one segment. A strategy that holds every night and never during the day shows 50%. It is not the share of
+clock time or of sessions with a position.
+
+## The first session
+The first session of a test has no night return (there is no previous close in the test window). If a
+strategy's rules put it in the market on that session, the position is entered at that session's open and
+pays the entry cost there.
+
+## Trades
+A trade is a run of consecutive segments with a non-zero weight in one symbol. Its return is the compounded
+excess return of the symbol over the run minus one entry and one exit cost.
+
+## t-statistic
+Mean of daily excess returns divided by its Newey-West standard error with
+`floor(4 x (n/100)^(2/9))` lags and Bartlett weights.

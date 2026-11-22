@@ -147,7 +147,7 @@ def bootstrap_max_drawdown(x: np.ndarray, n_boot: int = 2000, mean_block: float 
     h = horizon or len(x)
     out = np.empty(n_boot)
     for b in range(n_boot):
-        idx = stationary_bootstrap_indices(h, mean_block, rng) % len(x)
+        idx = stationary_bootstrap_indices(len(x), mean_block, rng)[:h]   # resample from the whole history
         eq = np.cumprod(1.0 + x[idx])
         out[b] = float((1.0 - eq / np.maximum.accumulate(eq)).max())
     return {"p50": float(np.percentile(out, 50)), "p95": float(np.percentile(out, 95)),

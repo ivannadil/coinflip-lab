@@ -1,0 +1,205 @@
+{
+  "H004": {
+    "baseline_lab_reading": {
+      "mean_ann": 0.0651,
+      "t": 3.833,
+      "n": 4892
+    },
+    "baseline_my_reading": {
+      "mean_ann": 0.0605,
+      "t": 3.51,
+      "n": 4892
+    },
+    "ex_2008": {
+      "mean_ann": 0.04841,
+      "t": 3.556,
+      "n": 4639
+    },
+    "ex_2008_my_reading": {
+      "mean_ann": 0.04714,
+      "t": 3.133,
+      "n": 4639
+    },
+    "ex_best5_days": {
+      "mean_ann": 0.04719,
+      "t": 3.513,
+      "n": 4887
+    },
+    "best5_share_of_total_pnl": 0.276,
+    "best5_dates": [
+      "2008-10-28",
+      "2008-11-24",
+      "2020-03-26",
+      "2008-11-21",
+      "2018-12-26"
+    ],
+    "pnl_2008_share": 0.295,
+    "share_sessions_holding_bond": 0.632,
+    "pnl_share_bond_sessions": 0.285,
+    "pnl_share_stock_sessions": 0.743,
+    "mean_bp_per_bond_session": 4.89,
+    "mean_bp_per_stock_session": 21.89,
+    "always_IEF_last5": {
+      "mean_ann": 0.02496,
+      "t": 4.012,
+      "n": 4892
+    },
+    "always_SPY_last5": {
+      "mean_ann": 0.0302,
+      "t": 1.595,
+      "n": 4892
+    },
+    "IEF_buyhold_gross_excess_ann": 0.03696,
+    "drift_only_expected_from_bond_sessions_ann": 0.00556,
+    "pre_2016": {
+      "mean_ann": 0.07422,
+      "t": 3.383,
+      "n": 3381
+    },
+    "2016_2021": {
+      "mean_ann": 0.04471,
+      "t": 1.796,
+      "n": 1511
+    },
+    "corr_with_H007_all_sessions": -0.042,
+    "corr_with_H007_sessions_both_active": -0.068,
+    "overlap_sessions_both_active": 931,
+    "share_months_signal_bond": 0.648
+  },
+  "H005": {
+    "baseline": {
+      "mean_ann": 0.01841,
+      "t": 3.111,
+      "n": 7285
+    },
+    "ex_2008": {
+      "mean_ann": 0.01499,
+      "t": 2.68,
+      "n": 7032
+    },
+    "ex_best5_days": {
+      "mean_ann": 0.01158,
+      "t": 2.281,
+      "n": 7280
+    },
+    "best5_share_of_total_pnl": 0.371,
+    "best5_dates": [
+      "2008-12-16",
+      "2011-08-09",
+      "2008-03-18",
+      "2009-01-28",
+      "2007-09-18"
+    ],
+    "events_used": 223,
+    "first_event": "1994-02-04",
+    "1994_1999": {
+      "mean_ann": 0.01904,
+      "t": 1.76,
+      "n": 1515
+    },
+    "2000_2015": {
+      "mean_ann": 0.02565,
+      "t": 2.797,
+      "n": 4025
+    },
+    "2016_2021": {
+      "mean_ann": 0.00134,
+      "t": 0.135,
+      "n": 1511
+    },
+    "2012_2021": {
+      "mean_ann": 0.00962,
+      "t": 1.208,
+      "n": 2517
+    },
+    "avg_event_night_bp": 12.14,
+    "avg_event_day_bp": 15.38,
+    "share_events_positive": 0.565,
+    "avg_SPY_close_to_close_all_days_bp": 4.7,
+    "avg_net_per_event_bp": 25.36
+  },
+  "H007": {
+    "baseline": {
+      "mean_ann": 0.0443,
+      "t": 4.183,
+      "n": 4892
+    },
+    "ex_2008": {
+      "mean_ann": 0.04283,
+      "t": 4.06,
+      "n": 4639
+    },
+    "ex_best5_days": {
+      "mean_ann": 0.03623,
+      "t": 3.451,
+      "n": 4887
+    },
+    "best5_share_of_total_pnl": 0.183,
+    "best5_dates": [
+      "2011-10-31",
+      "2021-02-26",
+      "2008-11-25",
+      "2008-09-29",
+      "2020-03-27"
+    ],
+    "unadjusted_close_open": {
+      "mean_ann": 0.04266,
+      "t": 4.026,
+      "n": 4892
+    },
+    "n_dividends": 232,
+    "exdates_in_window_last3": 8,
+    "exdates_by_from_start": {
+      "1": 212,
+      "11": 1,
+      "12": 1,
+      "13": 1,
+      "14": 1,
+      "15": 1,
+      "16": 1,
+      "17": 1,
+      "18": 6,
+      "19": 2,
+      "20": 2,
+      "21": 1,
+      "22": 2
+    },
+    "TLT_buyhold_gross_excess_ann": 0.06255,
+    "drift_only_expected_at_H007_exposure_ann": 0.00896,
+    "TLT_mean_bp_in_window_session": 13.27,
+    "TLT_mean_bp_other_sessions": 0.68,
+    "TLT_bp_per_session_for_3day_window_ending_k_before_monthend": {
+      "0": 13.27,
+      "1": 4.34,
+      "2": 3.16,
+      "3": 2.28,
+      "4": 3.29,
+      "5": 4.39,
+      "6": 5.73,
+      "7": 8.85,
+      "8": 6.85,
+      "9": 9.28,
+      "10": 5.65,
+      "11": 5.28
+    },
+    "2002_2015": {
+      "mean_ann": 0.04398,
+      "t": 3.264,
+      "n": 3381
+    },
+    "2016_2021": {
+      "mean_ann": 0.04502,
+      "t": 2.713,
+      "n": 1511
+    },
+    "first_trade": {
+      "sym": "TLT",
+      "start_seg": 2,
+      "end_seg": 3,
+      "entry_close": "2002-07-30 00:00:00",
+      "start": "2002-07-31",
+      "end": "2002-07-31",
+      "ret": 0.01204259072479782
+    }
+  }
+}

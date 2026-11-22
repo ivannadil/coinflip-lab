@@ -280,6 +280,39 @@ def run_lockbox(hyp_id: str) -> dict:
     return report
 
 
+def refresh_derived(hyp_id: str, note: str) -> dict:
+    """Recompute the descriptive, non-gate numbers of an existing pre-lockbox report
+    (currently the one-year drawdown ranges) after a fix to how they are calculated.
+    Same card, same data, same rules: no decision is revisited, so this is not a new
+    trial. The report records that it was refreshed and why."""
+    card = cards.find(hyp_id)
+    rep = _read_report(hyp_id, "prelock")
+    if rep is None:
+        raise PipelineError(f"{hyp_id} has no pre-lockbox report")
+    if rep["card_sha"] != card.sha():
+        raise PipelineError(f"{hyp_id}: card changed since the run")
+    strategy = make_strategy(card)
+    benchmarks = list(card.meta.get("benchmarks") or strategy.symbols)
+    panel = panel_for(strategy, benchmarks, config.VALIDATION_END)
+    wn, wd = strategy.weights(panel)
+    res = run_backtest(wn, wd, panel, CostModel())
+    x = res.daily_excess.to_numpy()
+    if abs(float(x.mean() * config.TRADING_DAYS) - rep["evidence"]["metrics"]["mean_excess_annual"]) > 1e-9:
+        raise PipelineError(f"{hyp_id}: recomputed mean differs from the report; data or code changed")
+    rep["evidence"]["drawdown_1y"] = stats.bootstrap_max_drawdown(x, horizon=config.TRADING_DAYS)
+    rep.setdefault("refreshed", []).append({"at": ledger.now(), "what": "drawdown_1y", "note": note})
+    _write_report(hyp_id, "prelock", rep)
+    return rep["evidence"]["drawdown_1y"]
+
+
+def rerender(hyp_id: str) -> None:
+    """Rewrite the Markdown reports from their stored JSON (wording changes only)."""
+    for stage in ("prelock", "lockbox"):
+        rep = _read_report(hyp_id, stage)
+        if rep:
+            (_report_dir(hyp_id) / f"{stage}.md").write_text(render_markdown(rep))
+
+
 # ------------------------------------------------------------------ calibration: the noise test
 def noise_test(n: int = 200, seed: int = 0) -> dict:
     """Push n no-edge strategies through the gates that do not need a card
@@ -380,7 +413,7 @@ def render_markdown(r: dict) -> str:
     L += ["", "## Key numbers (after costs, in excess of the T-bill rate)", "",
           f"- Mean return {_pct(m['mean_excess_annual'])} a year (before costs {_pct(m['gross_mean_excess_annual'])}; costs {_pct(m['cost_annual'])} a year), "
           f"volatility {_pct(m['vol_annual'])}, Sharpe ratio {_f(m['sharpe'])}, t-statistic {_f(m['t_hac'])}.",
-          f"- In the market {_pct(m['exposure'], 0)} of the time. {m['trades']} trades, {_pct(m['win_rate'], 0)} winners, "
+          f"- Average position {_pct(m['exposure'], 0)} of capital (averaged over all night and day segments; a strategy that holds every night and no day shows 50%). {m['trades']} trades, {_pct(m['win_rate'], 0)} winners, "
           f"average win {_pct(m['avg_win'])}, average loss {_pct(m['avg_loss'])}, expectancy {_pct(m['expectancy_per_trade'], 3)} per trade.",
           f"- Worst drawdown {_pct(m['max_drawdown'], 1)}; longest stretch under water {m['longest_underwater_sessions']} sessions.",
           f"- Average night held: {_f(m['bps_per_night_held'], 1)} bps. Average day held: {_f(m['bps_per_day_held'], 1)} bps (before costs)."]
@@ -420,6 +453,8 @@ def render_markdown(r: dict) -> str:
             L.append(f"| {n['label']} | {_pct(n['mean_excess_annual'])} | {_f(n['sharpe'])} | {_f(n['t_hac'])} | {n['trades']} |")
     if m.get("by_year"):
         L += ["", "## Year by year (net, excess)", "", " | ".join(f"{y}: {v:+.1%}" for y, v in m["by_year"].items())]
+    for item in r.get("refreshed") or []:
+        L += ["", f"Refreshed {item['at']}: {item['what']} recomputed. {item['note']}"]
     if r.get("fdr"):
         f = r["fdr"]
         L += ["", f"Batch check: p = {_f(f['p'], 4)}, Benjamini-Hochberg q = {_f(f['bh_q'], 3)}, Holm-adjusted p = {_f(f['holm_p'], 3)} across {f['batch_size']} hypotheses."]

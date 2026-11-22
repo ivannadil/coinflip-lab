@@ -332,11 +332,15 @@ class RandomWindows(Strategy):
         # draw once per calendar month in a fixed order so truncating the panel
         # cannot change earlier draws
         all_months = pd.period_range("1990-01", months[-1], freq="M")
-        offsets = dict(zip(all_months, rng.integers(0, 22, size=len(all_months))))
+        draws = dict(zip(all_months, rng.random(size=len(all_months))))
+        month_len = cal.month_positions(panel.sessions)["n"].to_numpy()
         for m in months.unique():
             idx = np.where(months == m)[0]
-            start = min(int(offsets[m]), max(len(idx) - k, 0))
-            flags[idx[start:start + k]] = True
+            n_m = int(month_len[idx[0]])                      # sessions in the full calendar month
+            first_pos = n_m - int(cal.month_positions(panel.sessions)["from_end"].iloc[idx[0]])  # 0-based position of idx[0]
+            start = int(draws[m] * (n_m - k + 1))            # uniform over every placement that fits
+            sel = [i for i in idx if start <= first_pos + (i - idx[0]) < start + k]
+            flags[sel] = True
         w = _flag_frame(flags, panel.sessions, self.params["symbol"])
         return w.copy(), w.copy()
 

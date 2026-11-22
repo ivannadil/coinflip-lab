@@ -1,0 +1,878 @@
+"""The daily session state machine. PAPER TRADING ONLY.
+
+`tick(now)` is called every few minutes by the scheduler. It works out, from the
+exchange calendar and New York time, which of four phases is due for today's
+session, runs each at most once, and records what happened:
+
+  PRE_OPEN    (60 to 12 min before the open)  refresh data, check it is current,
+              compute each bot's weights for today's open-to-close segment, send
+              opening-auction orders for whatever changed.
+  POST_OPEN   (5+ min after the open)         book those orders at the official open.
+  PRE_CLOSE   (40 to 15 min before the close) compute weights for the coming night,
+              send closing-auction orders. Nothing is sent inside the last 12 minutes.
+  POST_CLOSE  (10+ min after the close)       book the close, credit dividends, mark
+              to market, update drawdown limits, re-compute the day's decisions on
+              final data (parity check), write the report, send the digest.
+
+Rules that do not bend:
+  * A missed order window is skipped and logged. No late orders, no catching up.
+    (Bookkeeping phases do catch up: a close that was not booked because the
+    machine was asleep is booked on the next tick, at the same official prices.)
+  * Stale or missing data means no orders for the bot that needed it.
+  * Orders come only from versioned strategy code. No model decides a trade here.
+  * Every order passes the central risk manager, which can shrink or block, never grow.
+  * One tick at a time (lock file), and re-running a phase cannot duplicate an order.
+
+`replay(date)` walks the same four phases for a past session from cached data, in a
+sandbox that never touches the real paper book and never sends a notification.
+"""
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import logging
+import math
+import shutil
+from dataclasses import dataclass, field
+from logging.handlers import RotatingFileHandler
+
+import numpy as np
+import pandas as pd
+
+from .. import cal, config
+from ..backtest.engine import CostModel
+from ..data import store
+from ..data.panel import Panel, build_panel
+from ..execution.alpaca_paper import AlpacaPaper, AlpacaPaperError
+from ..execution.broker import TIF, Order, OrderState, Side
+from ..execution.sim import PORTFOLIO, SimBroker
+from ..notify.discord import Notifier
+from ..portfolio import allocator
+from ..portfolio.risk import BotRiskView, RiskContext, RiskManager
+from ..strategies import incubator
+from . import quotes as qmod
+from .control import ControlTwin
+from .paths import Paths
+from .settings import BotSpec, Settings
+from .settings import load as load_settings
+from .state import StateStore
+
+NY = "America/New_York"
+ORDER_PHASES = ("PRE_OPEN", "PRE_CLOSE")
+RETRY_BACKOFF_MIN = 30
+
+
+class TickBusy(RuntimeError):
+    pass
+
+
+# ---------------------------------------------------------------------- small helpers
+def _d(ts) -> str:
+    return pd.Timestamp(ts).strftime("%Y-%m-%d")
+
+
+def _as_ny(now) -> pd.Timestamp:
+    if now is None:
+        return pd.Timestamp.now(tz=NY)
+    ts = pd.Timestamp(now)
+    return ts.tz_localize(NY) if ts.tzinfo is None else ts.tz_convert(NY)
+
+
+def _clean_weight(x) -> float:
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return 0.0
+    return min(max(v, 0.0), 1.0) if math.isfinite(v) else 0.0
+
+
+def _require_paper(settings: Settings) -> None:
+    mode = str(settings.system.get("execution", {}).get("mode", ""))
+    if config.EXECUTION_MODE != "paper" or mode != "paper":
+        raise SystemExit("qlab runs in paper mode only: refusing to start with any other execution mode")
+
+
+def windows(session, sched: dict) -> dict:
+    """Phase windows for one session, from the exchange calendar (early closes included)."""
+    o, c = cal.session_open(session), cal.session_close(session)
+
+    def m(key: str) -> pd.Timedelta:
+        return pd.Timedelta(minutes=float(sched[key]))
+
+    return {
+        "open": o, "close": c,
+        "pre_open": (o - m("pre_open_start_min"), o - m("pre_open_end_min")),
+        "post_open_from": o + m("post_open_delay_min"),
+        "pre_close": (c - m("pre_close_start_min"), c - m("pre_close_end_min")),
+        "close_cutoff": c - m("order_cutoff_before_close_min"),
+        "post_close_from": c + m("post_close_delay_min"),
+    }
+
+
+@contextlib.contextmanager
+def _lock(paths: Paths):
+    paths.ensure()
+    fh = open(paths.lock_file, "w")
+    try:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise TickBusy("another tick is running") from None
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            fcntl.flock(fh, fcntl.LOCK_UN)
+        fh.close()
+
+
+def _logger(paths: Paths) -> logging.Logger:
+    log = logging.getLogger(f"qlab.tick.{paths.var}")
+    if not log.handlers:
+        paths.logs.mkdir(parents=True, exist_ok=True)
+        h = RotatingFileHandler(paths.tick_log, maxBytes=1_000_000, backupCount=3)
+        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        log.addHandler(h)
+        log.setLevel(logging.INFO)
+        log.propagate = False
+    return log
+
+
+# ---------------------------------------------------------------------- runtime
+@dataclass
+class Runtime:
+    paths: Paths
+    settings: Settings
+    broker: SimBroker
+    state: StateStore
+    risk: RiskManager
+    notifier: Notifier
+    quotes: object
+    refresh: object            # callable or None
+    costs: CostModel
+    log: logging.Logger
+    mirror: object = None
+    now: pd.Timestamp | None = None
+    _strategies: dict = field(default_factory=dict)
+
+    def clock(self) -> str:
+        ts = self.now if self.now is not None else pd.Timestamp.now(tz=NY)
+        return ts.tz_convert("UTC").isoformat(timespec="seconds")
+
+    def sched(self) -> dict:
+        return self.settings.system["schedule"]
+
+    def strategy(self, bot: BotSpec):
+        if bot.id not in self._strategies:
+            s = incubator.make(bot.strategy, bot.params)
+            if bot.stage == "control":
+                c = bot.control or {}
+                s = ControlTwin(s, seed=int(c.get("seed", 1)), mode=str(c.get("mode", "auto")))
+            self._strategies[bot.id] = s
+        return self._strategies[bot.id]
+
+    def close(self) -> None:
+        self.broker.close()
+        self.state.close()
+
+
+def _default_refresh() -> None:
+    store.refresh(None, verbose=False)
+
+
+def build_runtime(paths: Paths, settings: Settings, quotes=None, refresh="default", notifier=None) -> Runtime:
+    system = settings.system
+    costs = CostModel(float(system["costs"]["half_spread_bps"]), float(system["costs"]["slippage_bps"]))
+    broker = SimBroker(paths.paper_db, settings.limits.virtual_equity, costs,
+                       fractional=bool(system["execution"]["fractional_shares"]))
+    state = StateStore(paths.paper_db)
+    if notifier is None:
+        notifier = Notifier(paths, enabled=bool(system["notifications"]["discord_enabled"]),
+                            trade_batch_max=int(system["notifications"]["trade_batch_max"]))
+    if quotes is None:
+        quotes = qmod.YahooQuotes()
+    if refresh == "default":
+        refresh = _default_refresh if (system["data"]["refresh_on_tick"] and not paths.sandbox) else None
+    mirror = None
+    if not paths.sandbox:
+        try:
+            mirror = AlpacaPaper.from_config(system, env_file=paths.env_file)
+        except AlpacaPaperError as exc:
+            # a non-paper URL or key in the config is someone trying to leave paper mode: stop
+            raise SystemExit(f"paper-broker configuration refused: {exc}") from None
+    rt = Runtime(paths, settings, broker, state, RiskManager(settings.limits), notifier, quotes, refresh, costs,
+                 _logger(paths), mirror)
+    broker.clock = rt.clock
+    state.clock = rt.clock
+    return rt
+
+
+def _alert(rt: Runtime, session: str, severity: str, title: str, body: str = "", key: str | None = None) -> None:
+    """Record an alert and send it. With a key, at most once per session."""
+    if rt.state.record_alert(session, severity, title, body, key):
+        rt.log.log(logging.WARNING if severity != "INFO" else logging.INFO, "%s %s | %s", severity, title, body)
+        rt.notifier.send(severity, title, body)
+
+
+# ---------------------------------------------------------------------- prices
+def _prev_closes(symbols: list[str], prev: pd.Timestamp) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for sym in symbols:
+        try:
+            df = store.load(sym)
+        except Exception:  # noqa: BLE001 - a symbol with no cache simply has no price
+            continue
+        if prev in df.index and math.isfinite(float(df.loc[prev, "close"])):
+            out[sym] = float(df.loc[prev, "close"])
+    return out
+
+
+def _official_bars(symbols: list[str], session: pd.Timestamp) -> dict[str, dict | None]:
+    out: dict[str, dict | None] = {}
+    for sym in symbols:
+        try:
+            df = store.load(sym)
+        except Exception:  # noqa: BLE001
+            out[sym] = None
+            continue
+        if session in df.index:
+            row = df.loc[session]
+            if math.isfinite(float(row["open"])) and math.isfinite(float(row["close"])) and float(row["close"]) > 0:
+                out[sym] = {"open": float(row["open"]), "close": float(row["close"]),
+                            "dividend": float(row.get("dividend", 0.0) or 0.0)}
+                continue
+        out[sym] = None
+    return out
+
+
+def _held_symbols(rt: Runtime) -> set[str]:
+    return {sym for (_, sym) in rt.broker.positions()}
+
+
+def _fresh_base_panel(strat, prev: pd.Timestamp) -> Panel | None:
+    """Cached bars up to the previous session, or None when the last bar is not that session."""
+    try:
+        panel = build_panel(strat.symbols).truncate(prev)
+    except Exception:  # noqa: BLE001
+        return None
+    if not len(panel.sessions) or panel.sessions[-1] != prev:
+        return None
+    last = panel.fields["raw_c"].loc[prev]
+    if not all(math.isfinite(float(last[s])) for s in strat.symbols):
+        return None
+    return panel
+
+
+def _panel_with_today(strat, base: Panel, session: pd.Timestamp, opens: dict, latest: dict, divs: dict,
+                      vix: float | None) -> Panel:
+    """base (bars up to yesterday) + today's row as far as it is known + an empty row for tomorrow.
+
+    Strict strategies get today's open and nothing else. Near-close strategies also get
+    the latest price as a stand-in for the close.
+    """
+    prev = base.sessions[-1]
+    ext = base.extend(1)
+    if ext.sessions[-1] != session:
+        raise ValueError("calendar mismatch while extending the panel")
+    for sym in strat.symbols:
+        raw_c_prev = float(base.fields["raw_c"].loc[prev, sym])
+        factor_prev = float(base.fields["c"].loc[prev, sym]) / raw_c_prev
+        d = float(divs.get(sym, 0.0) or 0.0)
+        # keep today's prices on the same total-return scale as the cached history
+        factor = factor_prev / (1.0 - d / raw_c_prev) if 0.0 < d < raw_c_prev else factor_prev
+        raw_o = float(opens[sym])
+        ext.fields["raw_o"].loc[session, sym] = raw_o
+        ext.fields["o"].loc[session, sym] = raw_o * factor
+        if strat.near_close_proxy:
+            last = float(latest[sym].price)
+            ext.fields["raw_c"].loc[session, sym] = last
+            ext.fields["c"].loc[session, sym] = last * factor
+            ext.fields["h"].loc[session, sym] = max(raw_o, last) * factor
+            ext.fields["l"].loc[session, sym] = min(raw_o, last) * factor
+    if "RF" in ext.aux:
+        ext.aux["RF"].loc[session] = ext.aux["RF"].loc[prev]
+    if strat.near_close_proxy and vix is not None and "VIX" in ext.aux:
+        ext.aux["VIX"].loc[session] = float(vix)
+    return ext.extend(1)
+
+
+# ---------------------------------------------------------------------- order routing
+class _PhaseBook:
+    """Portfolio-wide tallies for one phase, so each order is checked against the
+    orders already accepted in the same phase."""
+
+    def __init__(self, rt: Runtime, session: str, phase: str, prices: dict[str, float],
+                 day_pnl_frac: float | None = None):
+        self.session, self.phase = session, phase
+        self.prices = prices
+        self.portfolio_equity = rt.broker.equity(prices)
+        self.portfolio_gross = rt.broker.positions_value(prices)
+        self.pending_buys = 0.0
+        self.pending_sells = 0.0
+        self.existing = {o.client_order_id for o in rt.broker.orders(session=session)}
+        self.review = rt.state.flag("portfolio_review") is not None
+        self.kill = rt.paths.kill_file.exists()
+        self.day_pnl_frac = day_pnl_frac
+        self.accepted: list[Order] = []
+        self.rejected: list[Order] = []
+        self.decisions = 0
+
+    def context(self, is_session: bool, data_fresh: bool, before_cutoff: bool) -> RiskContext:
+        return RiskContext(
+            session=self.session, phase=self.phase, is_session=is_session, data_fresh=data_fresh,
+            before_cutoff=before_cutoff, kill=self.kill, portfolio_equity=self.portfolio_equity,
+            portfolio_gross=self.portfolio_gross, portfolio_pending_buys=self.pending_buys,
+            portfolio_pending_sells=self.pending_sells, day_pnl_frac=self.day_pnl_frac,
+            portfolio_review=self.review, existing_order_ids=set(self.existing),
+            mode=config.EXECUTION_MODE)
+
+
+def _route(rt: Runtime, book: _PhaseBook, bot: BotSpec, strat, tif: TIF, segment: str, target_session: str,
+           desired: dict[str, float], ref: dict[str, float], proxy_syms: set[str], before_cutoff: bool) -> None:
+    """Turn one bot's weights into decisions and (for trading stages) risk-checked orders."""
+    S, phase, brk = book.session, book.phase, rt.broker
+    risk_state = rt.state.bot_risk(bot.id)
+    positions = brk.positions(bot.id)
+    for sym, p in positions.items():
+        if sym not in ref and sym in book.prices:
+            ref[sym] = book.prices[sym]
+
+    if bot.stage == "shadow":
+        for sym in sorted(desired):
+            rt.state.record_decision(S, phase, bot.id, bot.stage, sym, segment, target_session, desired[sym],
+                                     desired[sym], 0.0, ref.get(sym), sym in proxy_syms, "shadow", None,
+                                     "shadow stage: decision logged, no order")
+            book.decisions += 1
+        with brk.conn:
+            brk.log_event("SIGNAL", S, bot.id, "", stage="shadow", segment=segment, target_session=target_session,
+                          weights=desired)
+        return
+
+    exit_only = bot.stage in ("suspended", "retired") or bool(risk_state["suspended"]) or book.kill
+    effective = {s: 0.0 for s in desired} if exit_only else dict(desired)
+    size_mult = float(risk_state["size_mult"])
+
+    if bot.sends_orders and not exit_only and not brk.is_funded(bot.id) and any(v > 0 for v in effective.values()):
+        frac, clipped = rt.risk.capital_fraction(bot.capital_fraction)
+        if clipped:
+            _alert(rt, S, "WARNING", f"{bot.id}: capital fraction cut to the {frac:.0%} cap",
+                   f"bots.yaml asks for {bot.capital_fraction:.0%}", key=f"cap:{bot.id}")
+        if not brk.fund_bot(bot.id, frac * rt.risk.limits.virtual_equity, S):
+            _alert(rt, S, "ERROR", f"{bot.id}: not funded, the reserve cannot cover its sleeve",
+                   f"reserve ${brk.reserve():,.2f}", key=f"fund:{bot.id}")
+    if not brk.is_funded(bot.id) and not positions:
+        for sym in sorted(desired):
+            rt.state.record_decision(S, phase, bot.id, bot.stage, sym, segment, target_session, desired[sym], 0.0,
+                                     0.0, ref.get(sym), sym in proxy_syms, "unfunded" if desired[sym] > 0 else "flat",
+                                     None, "")
+            book.decisions += 1
+        return
+
+    sleeve_equity = brk.cash(bot.id) + sum(p.qty * float(ref.get(sym, p.avg_price)) for sym, p in positions.items())
+    orders, rows = allocator.plan_orders(
+        bot.id, S, phase, tif, effective, size_mult, sleeve_equity, positions, ref,
+        cash_buffer=float(rt.settings.system["execution"]["cash_buffer"]),
+        min_order_value=rt.risk.limits.min_order_value)
+    view = BotRiskView(bot.id, bot.stage, brk.cash(bot.id), sleeve_equity,
+                       {s: p.qty for s, p in positions.items()}, bool(risk_state["suspended"]))
+    notes: dict[str, str] = {}
+    for o in orders:
+        with brk.conn:
+            brk.log_event("SIGNAL", S, bot.id, o.client_order_id, symbol=o.symbol, side=o.side.value,
+                          strategy_weight=o.strategy_weight, target_weight=o.target_weight, segment=segment,
+                          target_session=target_session, ref_price=o.ref_price, proxy=o.symbol in proxy_syms)
+        decision = rt.risk.check(o, view, book.context(True, True, before_cutoff))
+        with brk.conn:
+            brk.log_event("RISK_CHECK", S, bot.id, o.client_order_id, approved=decision.approved,
+                          checks=decision.checks, reasons=decision.reasons, qty_asked=o.qty, qty_allowed=decision.qty)
+        if o.client_order_id in book.existing:
+            notes[o.symbol] = "duplicate id: ignored"
+            continue
+        book.existing.add(o.client_order_id)
+        brk.record(o)
+        if not decision.approved:
+            book.rejected.append(brk.reject(o, decision.reason))
+            notes[o.symbol] = f"rejected: {decision.reason}"
+            continue
+        if not o.sell_all:
+            o.qty = min(o.qty, decision.qty)
+        accepted = brk.submit(o)
+        if accepted.state is not OrderState.ACCEPTED:
+            book.rejected.append(accepted)
+            notes[o.symbol] = f"rejected: {accepted.reason}"
+            continue
+        book.accepted.append(accepted)
+        value = accepted.qty * accepted.ref_price
+        if accepted.side is Side.BUY:
+            view.pending_buy_value += value
+            book.pending_buys += value
+        else:
+            view.pending_sell_value += value
+            view.pending_sell_qty[accepted.symbol] = view.pending_sell_qty.get(accepted.symbol, 0.0) + accepted.qty
+            book.pending_sells += value
+    for row in rows:
+        sym = row["symbol"]
+        rt.state.record_decision(S, phase, bot.id, bot.stage, sym, segment, target_session,
+                                 desired.get(sym, 0.0), row["effective_weight"], row["in_force_weight"],
+                                 row["ref_price"], sym in proxy_syms, row["action"], row["order_id"],
+                                 notes.get(sym, row["note"]))
+        book.decisions += 1
+
+
+def _mirror_targets(rt: Runtime, book: _PhaseBook, tif: TIF) -> None:
+    """Copy the net position the paper-stage bots should hold after this auction to the paper broker."""
+    if rt.mirror is None:
+        return
+    paper_ids = {b.id for b in rt.settings.bots if b.stage == "paper"}
+    desired: dict[str, float] = {}
+    for (bot_id, sym), p in rt.broker.positions().items():
+        if bot_id in paper_ids:
+            desired[sym] = desired.get(sym, 0.0) + p.qty
+    for o in book.accepted:
+        if o.bot_id not in paper_ids:
+            continue
+        held = desired.get(o.symbol, 0.0)
+        desired[o.symbol] = held + o.qty if o.side is Side.BUY else (0.0 if o.sell_all else max(held - o.qty, 0.0))
+    try:
+        for m in rt.mirror.mirror_targets(desired, book.session, book.phase, tif.value):
+            rt.state.record_mirror(book.session, book.phase, m)
+    except AlpacaPaperError as exc:
+        _alert(rt, book.session, "ERROR", "Paper-broker mirror failed (the local book is unaffected)", str(exc),
+               key=f"mirror:{book.phase}")
+
+
+def _notify_fills(rt: Runtime, session: str, phase: str, fills: list) -> None:
+    if not fills:
+        return
+    rows = []
+    for f in fills:
+        bot = rt.settings.bot(f.bot_id)
+        order = rt.broker.get_order(f.order_id)
+        d = f.to_dict()
+        d["strategy"] = f"{bot.strategy} {bot.params} [{bot.stage}]" if bot else ""
+        if order is not None:
+            d["reason"] = ("exit: target weight is now 0" if order.sell_all
+                           else f"target weight now {order.target_weight:.2f}; sized on ${order.ref_price:,.2f}")
+        rows.append(d)
+    rt.notifier.trades(session, phase, rows)
+
+
+# ---------------------------------------------------------------------- phases
+def _retry(rt: Runtime, session: str, phase: str, why: str, severity: str = "WARNING") -> dict:
+    rt.state.set_phase(session, phase, "RETRY", reason=why)
+    _alert(rt, session, severity, f"{phase} waiting: {why}", "No orders are sent until this clears.",
+           key=f"retry:{phase}:{why[:60]}")
+    return {"status": "PENDING", "reason": why}
+
+
+def _pre_open(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp, w: dict) -> dict:
+    S, prev = _d(T), cal.previous_session(T)
+    if rt.refresh is not None:
+        try:
+            rt.refresh()
+        except Exception as exc:  # noqa: BLE001 - any refresh failure means: do not trade on old data
+            return _retry(rt, S, "PRE_OPEN", f"data refresh failed ({type(exc).__name__})", "ERROR")
+    bots = rt.settings.bots
+    universe = sorted({s for b in bots for s in _safe_symbols(rt, b)} | _held_symbols(rt))
+    book = _PhaseBook(rt, S, "PRE_OPEN", _prev_closes(universe, prev))
+    stale: list[str] = []
+    for bot in bots:
+        try:
+            strat = rt.strategy(bot)
+        except Exception as exc:  # noqa: BLE001
+            _alert(rt, S, "ERROR", f"{bot.id}: strategy could not be built", str(exc), key=f"build:{bot.id}")
+            continue
+        base = _fresh_base_panel(strat, prev)
+        if base is None:
+            stale.append(bot.id)
+            continue
+        ext = base.extend(1)
+        if ext.sessions[-1] != T:
+            stale.append(bot.id)
+            continue
+        _, wd = strat.weights(ext)
+        desired = {s: _clean_weight(wd.loc[T, s]) for s in strat.symbols}
+        ref = {s: float(base.fields["raw_c"].loc[prev, s]) for s in strat.symbols}
+        _route(rt, book, bot, strat, TIF.OPG, "day", S, desired, ref, set(), now <= w["pre_open"][1])
+    if bots and len(stale) == len(bots):
+        return _retry(rt, S, "PRE_OPEN", f"last bar is not {_d(prev)} (data is stale)")
+    if stale:
+        _alert(rt, S, "WARNING", f"Stale data: {len(stale)} bot(s) stood aside at the open",
+               ", ".join(stale), key="stale:PRE_OPEN")
+    _mirror_targets(rt, book, TIF.OPG)
+    detail = {"orders": len(book.accepted), "rejected": len(book.rejected), "decisions": book.decisions,
+              "stale_bots": stale, "bots": len(bots), "kill": book.kill}
+    rt.state.set_phase(S, "PRE_OPEN", "DONE", **detail)
+    stages = {st: sum(1 for b in bots if b.stage == st) for st in ("paper", "control", "shadow", "suspended")}
+    rt.notifier.send(
+        "INFO", f"Pre-open check passed, {S}",
+        f"Data is current through {_d(prev)}. Bots: " + ", ".join(f"{n} {st}" for st, n in stages.items() if n)
+        + f". Orders queued for the open: {len(book.accepted)}; rejected: {len(book.rejected)}."
+        + (" KILL SWITCH IS ON." if book.kill else ""))
+    return {"status": "DONE", **detail}
+
+
+def _safe_symbols(rt: Runtime, bot: BotSpec) -> list[str]:
+    try:
+        return list(rt.strategy(bot).symbols)
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _post_open(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp, official: dict | None = None) -> dict:
+    S = _d(T)
+    accepted = [o for o in rt.broker.orders(session=S, tif=TIF.OPG) if o.state is OrderState.ACCEPTED]
+    if not accepted:
+        rt.state.set_phase(S, "POST_OPEN", "DONE", fills=0)
+        return {"status": "DONE", "fills": 0}
+    symbols = sorted({o.symbol for o in accepted})
+    if official is not None:
+        prices = {s: official[s]["open"] for s in symbols if official.get(s)}
+    else:
+        prices = rt.quotes.session_open(symbols, T)
+        missing = [s for s in symbols if s not in prices]
+        if missing:
+            rt.state.set_phase(S, "POST_OPEN", "RETRY", waiting_for=missing)
+            return {"status": "PENDING", "reason": f"official open not available yet for {missing}"}
+    fills = rt.broker.fill_auction(S, TIF.OPG, prices)
+    rt.state.set_phase(S, "POST_OPEN", "DONE", fills=len(fills), booked_from="official bar" if official else "quote")
+    _notify_fills(rt, S, "POST_OPEN", fills)
+    return {"status": "DONE", "fills": len(fills)}
+
+
+def _pre_close(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp, w: dict) -> dict:
+    S, prev, nxt = _d(T), cal.previous_session(T), cal.next_session(T)
+    bots = rt.settings.bots
+    universe = sorted({s for b in bots for s in _safe_symbols(rt, b)} | _held_symbols(rt))
+    max_age = float(rt.settings.system["data"]["max_quote_age_seconds"])
+    latest = rt.quotes.latest(universe, now) if universe else {}
+    opens = rt.quotes.session_open(universe, T) if universe else {}
+    divs = rt.quotes.dividends(universe, T) if universe else {}
+    fresh = {s: q for s, q in latest.items() if qmod.is_fresh(q, now, max_age)}
+    prices = {s: q.price for s, q in fresh.items()}
+
+    last = rt.broker.last_snapshot(PORTFOLIO)
+    start_equity = float(last["equity"]) if last else rt.broker.virtual_equity
+    held = _held_symbols(rt)
+    day_frac = None
+    if held and held <= set(prices) and start_equity > 0:
+        day_frac = rt.broker.equity(prices) / start_equity - 1.0
+    book = _PhaseBook(rt, S, "PRE_CLOSE", prices, day_frac)
+    if rt.risk.daily_loss_hit(day_frac):
+        _alert(rt, S, "WARNING", f"Daily loss limit reached ({day_frac:+.2%}): no new entries today",
+               "Exits still go through.", key="daily_loss")
+
+    vix = None
+    stale: list[str] = []
+    for bot in bots:
+        try:
+            strat = rt.strategy(bot)
+        except Exception as exc:  # noqa: BLE001
+            _alert(rt, S, "ERROR", f"{bot.id}: strategy could not be built", str(exc), key=f"build:{bot.id}")
+            continue
+        need = set(strat.symbols) | set(rt.broker.positions(bot.id))
+        base = _fresh_base_panel(strat, prev)
+        if base is None or any(s not in fresh for s in need) or any(s not in opens for s in strat.symbols):
+            stale.append(bot.id)
+            continue
+        if strat.near_close_proxy and vix is None:
+            vix = rt.quotes.aux_latest("VIX", T, now)
+        panel = _panel_with_today(strat, base, T, opens, fresh, divs, vix)
+        wn, _ = strat.weights(panel)
+        desired = {s: _clean_weight(wn.loc[nxt, s]) for s in strat.symbols}
+        ref = {s: fresh[s].price for s in need}
+        proxy = set(strat.symbols) if strat.near_close_proxy else set()
+        _route(rt, book, bot, strat, TIF.CLS, "night", _d(nxt), desired, ref, proxy, now <= w["close_cutoff"])
+    if bots and len(stale) == len(bots):
+        return _retry(rt, S, "PRE_CLOSE", "quotes are missing or older than the limit")
+    if stale:
+        _alert(rt, S, "WARNING", f"Stale quotes: {len(stale)} bot(s) stood aside at the close",
+               ", ".join(stale), key="stale:PRE_CLOSE")
+    _mirror_targets(rt, book, TIF.CLS)
+    detail = {"orders": len(book.accepted), "rejected": len(book.rejected), "decisions": book.decisions,
+              "stale_bots": stale, "day_pnl_frac": day_frac, "quote_source": getattr(rt.quotes, "name", "?")}
+    rt.state.set_phase(S, "PRE_CLOSE", "DONE", **detail)
+    return {"status": "DONE", **detail}
+
+
+def _update_risk(rt: Runtime, S: str) -> list[str]:
+    """Apply the drawdown ladders after the close. Suspension is sticky: only a person clears it."""
+    events: list[str] = []
+    for bot in rt.settings.bots:
+        if not rt.broker.is_funded(bot.id):
+            continue
+        dd = rt.broker.drawdown(bot.id)["dd"]
+        prev = rt.state.bot_risk(bot.id)
+        state, mult = RiskManager.drawdown_state(dd, bot.dd_halve, bot.dd_suspend)
+        suspended = bool(prev["suspended"]) or state == "suspended"
+        if suspended:
+            state, mult = "suspended", 0.0
+        if state != prev["state"]:
+            msg = f"{bot.id}: drawdown {dd:.2%} -> {state}"
+            events.append(msg)
+            sev = "CRITICAL" if state == "suspended" else ("WARNING" if state == "halved" else "INFO")
+            detail = {"suspended": "Flat from the next auction. Stays suspended until `qlab review-clear --bot` after a review.",
+                      "halved": "Position size is halved until the drawdown recovers.",
+                      "ok": "Back inside its drawdown limit; full size applies to the next entry."}[state]
+            _alert(rt, S, sev, f"Bot {state}: {bot.id} (drawdown {dd:.2%})", detail, key=f"dd:{bot.id}:{state}")
+        rt.state.set_bot_risk(bot.id, state, mult, suspended, dd,
+                              f"dd_halve={bot.dd_halve} dd_suspend={bot.dd_suspend}")
+    pdd = rt.broker.drawdown(PORTFOLIO)["dd"]
+    if rt.risk.portfolio_needs_review(pdd) and rt.state.flag("portfolio_review") is None:
+        rt.state.set_flag("portfolio_review", f"{S}: drawdown {pdd:.2%}")
+        events.append(f"portfolio drawdown {pdd:.2%}: review opened, entries stopped")
+        _alert(rt, S, "CRITICAL", f"Portfolio drawdown {pdd:.2%}: review required",
+               "No new entries until `qlab review-clear`. Exits still go through.", key="portfolio_review")
+    return events
+
+
+def _parity_check(rt: Runtime, T: pd.Timestamp) -> dict:
+    """Re-compute today's decisions on final data. A difference means the live path saw
+    something the backtest would not (or the near-close stand-in price misled it)."""
+    S, nxt = _d(T), cal.next_session(T)
+    by_bot: dict[str, list[dict]] = {}
+    for d in rt.state.decisions(S):
+        by_bot.setdefault(d["bot_id"], []).append(d)
+    checked, mismatches, max_proxy = 0, [], 0.0
+    for bot_id, rows in by_bot.items():
+        bot = rt.settings.bot(bot_id)
+        if bot is None:
+            continue
+        try:
+            strat = rt.strategy(bot)
+            final = build_panel(strat.symbols).truncate(T)
+            if not len(final.sessions) or final.sessions[-1] != T:
+                continue
+            wn, wd = strat.weights(final.extend(1))
+        except Exception as exc:  # noqa: BLE001
+            mismatches.append({"bot_id": bot_id, "symbol": "*", "segment": "*", "error": str(exc)})
+            continue
+        for d in rows:
+            sym = d["symbol"]
+            if sym not in strat.symbols:
+                continue
+            re = _clean_weight(wd.loc[T, sym] if d["segment"] == "day" else wn.loc[nxt, sym])
+            ok = abs(re - float(d["strategy_weight"])) < 1e-9
+            proxy_bps = None
+            if d["proxy"] and d["ref_price"]:
+                official = float(final.fields["raw_c"].loc[T, sym])
+                proxy_bps = (float(d["ref_price"]) / official - 1.0) * 1e4
+                max_proxy = max(max_proxy, abs(proxy_bps))
+            rt.state.record_parity(S, bot_id, sym, d["segment"], float(d["strategy_weight"]), re, ok, proxy_bps)
+            checked += 1
+            if not ok:
+                mismatches.append({"bot_id": bot_id, "symbol": sym, "segment": d["segment"],
+                                   "decided": float(d["strategy_weight"]), "recomputed": re, "proxy_bps": proxy_bps})
+    if mismatches:
+        _alert(rt, S, "WARNING", f"Decision check: {len(mismatches)} decision(s) differ on final data",
+               "; ".join(f"{m['bot_id']} {m['symbol']} {m['segment']}" for m in mismatches[:8]), key="parity")
+    return {"checked": checked, "mismatches": mismatches, "max_proxy_bps": max_proxy}
+
+
+def _open_reconciliation(rt: Runtime, S: str, bars: dict) -> list[dict]:
+    """Compare the open prices used for booking with the official bar."""
+    out = []
+    for f in rt.broker.fills(session=S):
+        if f["tif"] != TIF.OPG.value or not bars.get(f["symbol"]):
+            continue
+        bps = (f["raw_price"] / bars[f["symbol"]]["open"] - 1.0) * 1e4
+        if abs(bps) > 2.0:
+            out.append({"symbol": f["symbol"], "bot_id": f["bot_id"], "booked": f["raw_price"],
+                        "official": bars[f["symbol"]]["open"], "bps": bps})
+    return out
+
+
+def _post_close(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp) -> dict:
+    from ..reports import daily as daily_report
+    from ..reports import dashboard
+
+    S = _d(T)
+    if rt.refresh is not None:
+        try:
+            rt.refresh()
+        except Exception as exc:  # noqa: BLE001
+            return _retry(rt, S, "POST_CLOSE", f"data refresh failed ({type(exc).__name__})")
+    bots = rt.settings.bots
+    need = {o.symbol for o in rt.broker.open_orders(session=S)} | _held_symbols(rt) \
+        | {d["symbol"] for d in rt.state.decisions(S)}
+    bars = _official_bars(sorted(need), T)
+    missing = [s for s, b in bars.items() if b is None]
+    if missing:
+        return _retry(rt, S, "POST_CLOSE", f"official bar for {S} not in the data yet ({', '.join(missing[:6])})")
+
+    # anything the order phases never got to is now final
+    for ph in ORDER_PHASES:
+        if not rt.state.phase_final(S, ph):
+            was_retrying = rt.state.phase_status(S, ph) == "RETRY"
+            rt.state.set_phase(S, ph, "FAILED" if was_retrying else "SKIPPED",
+                               reason="window passed; no orders were sent")
+    if not rt.state.phase_final(S, "POST_OPEN"):
+        _post_open(rt, T, now, official=bars)
+
+    closes = {s: b["close"] for s, b in bars.items()}
+    fills = rt.broker.fill_auction(S, TIF.CLS, closes)
+    expired = rt.broker.expire_open(S, "not filled by the end of the session")
+    credited = rt.broker.credit_dividends(S, {s: b["dividend"] for s, b in bars.items()})
+    snap = rt.broker.snapshot_eod(S, closes)
+    risk_events = _update_risk(rt, S)
+    for bot in bots:
+        if bot.stage == "retired" and rt.broker.is_funded(bot.id) and not rt.broker.positions(bot.id):
+            rt.broker.release_bot(bot.id, S)
+    parity = _parity_check(rt, T)
+    recon = _open_reconciliation(rt, S, bars)
+    if recon:
+        _alert(rt, S, "WARNING", f"{len(recon)} opening fill(s) were booked off the official open",
+               "; ".join(f"{r['symbol']} {r['bps']:+.1f} bps" for r in recon[:8]), key="open_recon")
+    _notify_fills(rt, S, "POST_CLOSE", fills)
+
+    detail = {"fills": len(fills), "expired": len(expired), "dividends": len(credited),
+              "equity": snap["portfolio"]["equity"], "pnl_day": snap["portfolio"]["pnl_day"],
+              "risk_events": risk_events, "parity_checked": parity["checked"],
+              "parity_mismatches": len(parity["mismatches"]), "max_proxy_bps": parity["max_proxy_bps"],
+              "open_reconciliation": recon}
+    rt.state.set_phase(S, "POST_CLOSE", "DONE", **detail)
+    report = None
+    try:
+        md, js, report = daily_report.write_report(rt.paths, S, rt.settings, broker=rt.broker, state=rt.state)
+        dashboard.write_dashboard(rt.paths, rt.settings, broker=rt.broker, state=rt.state)
+        detail["report"] = str(md)
+    except Exception as exc:  # noqa: BLE001 - a report failure must not undo the bookkeeping
+        rt.log.exception("report failed")
+        _alert(rt, S, "ERROR", "Daily report could not be written", f"{type(exc).__name__}: {exc}", key="report")
+    if report is not None and rt.settings.system["notifications"]["daily_digest"]:
+        rt.notifier.digest(report)
+    return {"status": "DONE", **detail}
+
+
+# ---------------------------------------------------------------------- the tick
+def _backoff(rt: Runtime, S: str, phase: str, now: pd.Timestamp) -> bool:
+    """After three failed attempts, try a bookkeeping phase only every half hour."""
+    p = rt.state.phase(S, phase)
+    if not p or p["status"] != "RETRY" or p["attempts"] < 3 or not p["at"]:
+        return False
+    last = pd.Timestamp(p["at"])
+    last = last.tz_localize("UTC") if last.tzinfo is None else last
+    return (now.tz_convert("UTC") - last) < pd.Timedelta(minutes=RETRY_BACKOFF_MIN)
+
+
+def _run_phase(rt: Runtime, S: str, phase: str, fn, out: dict) -> None:
+    try:
+        res = fn()
+    except SystemExit:
+        raise
+    except Exception as exc:  # noqa: BLE001 - one broken phase must not take the others down
+        rt.log.exception("%s %s failed", S, phase)
+        rt.state.set_phase(S, phase, "RETRY", error=f"{type(exc).__name__}: {exc}")
+        _alert(rt, S, "ERROR", f"{phase} raised {type(exc).__name__}", str(exc)[:500], key=f"error:{phase}")
+        out["failed"].append(f"{S}:{phase}")
+        return
+    rt.log.info("%s %s -> %s", S, phase, res)
+    (out["ran"] if res.get("status") == "DONE" else out["pending"]).append(f"{S}:{phase}")
+    out.setdefault("detail", {})[f"{S}:{phase}"] = res
+
+
+def _skip_window(rt: Runtime, S: str, phase: str, out: dict) -> None:
+    was_retrying = rt.state.phase_status(S, phase) == "RETRY"
+    status = "FAILED" if was_retrying else "SKIPPED"
+    why = ("the problem did not clear inside the window; no orders were sent" if was_retrying
+           else "no tick ran inside the window; no orders were sent")
+    rt.state.set_phase(S, phase, status, reason=why)
+    _alert(rt, S, "WARNING", f"{phase} {status.lower()} for {S}", why.capitalize() + ". Late orders are never sent.",
+           key=f"skip:{phase}")
+    out["skipped"].append(f"{S}:{phase}")
+
+
+def _tick_locked(rt: Runtime, now: pd.Timestamp) -> dict:
+    rt.now = now
+    out: dict = {"now": now.isoformat(), "session": None, "market": "closed", "ran": [], "skipped": [],
+                 "pending": [], "failed": []}
+    today = now.tz_localize(None).normalize()
+    rt.state.set_flag("last_tick", now.isoformat())
+
+    # 1) bookkeeping for earlier sessions that never had their close booked (e.g. the Mac was asleep)
+    for s in rt.state.unfinished_sessions(before=_d(today)):
+        if not _backoff(rt, s, "POST_CLOSE", now):
+            _run_phase(rt, s, "POST_CLOSE", lambda s=s: _post_close(rt, pd.Timestamp(s), now), out)
+
+    # 2) today's session
+    if not cal.is_session(today):
+        return out
+    S = _d(today)
+    out["session"], out["market"] = S, "session"
+    w = windows(today, rt.sched())
+
+    if not rt.state.phase_final(S, "PRE_OPEN"):
+        if w["pre_open"][0] <= now <= w["pre_open"][1]:
+            _run_phase(rt, S, "PRE_OPEN", lambda: _pre_open(rt, today, now, w), out)
+        elif now > w["pre_open"][1]:
+            _skip_window(rt, S, "PRE_OPEN", out)
+    if not rt.state.phase_final(S, "POST_OPEN") and now >= w["post_open_from"]:
+        _run_phase(rt, S, "POST_OPEN", lambda: _post_open(rt, today, now), out)
+    if not rt.state.phase_final(S, "PRE_CLOSE"):
+        if w["pre_close"][0] <= now <= w["pre_close"][1]:
+            _run_phase(rt, S, "PRE_CLOSE", lambda: _pre_close(rt, today, now, w), out)
+        elif now > w["pre_close"][1]:
+            _skip_window(rt, S, "PRE_CLOSE", out)
+    if not rt.state.phase_final(S, "POST_CLOSE") and now >= w["post_close_from"] \
+            and not _backoff(rt, S, "POST_CLOSE", now):
+        _run_phase(rt, S, "POST_CLOSE", lambda: _post_close(rt, today, now), out)
+    return out
+
+
+def tick(now=None, *, paths: Paths | None = None, settings: Settings | None = None, quotes=None,
+         refresh="default", notifier=None) -> dict:
+    """Run whatever is due right now. Safe to call as often as you like."""
+    paths = (paths or Paths.live()).ensure()
+    settings = settings or load_settings(paths)
+    _require_paper(settings)
+    now = _as_ny(now)
+    try:
+        with _lock(paths):
+            rt = build_runtime(paths, settings, quotes=quotes, refresh=refresh, notifier=notifier)
+            try:
+                return _tick_locked(rt, now)
+            finally:
+                rt.close()
+    except TickBusy:
+        return {"now": now.isoformat(), "busy": True, "ran": [], "skipped": [], "pending": [], "failed": []}
+
+
+def replay(session_date, to=None, *, bots: list[BotSpec] | None = None, bots_file=None, fresh: bool = False,
+           paths: Paths | None = None, system_overrides: dict | None = None) -> dict:
+    """Walk all four phases of past session(s) from cached data only.
+
+    Runs in a sandbox (var/replay by default): its own paper book, its own reports,
+    notifications written to a file and never sent. Nothing here can touch the real
+    paper record. Useful for tests, demos, and checking a bot's plumbing before it
+    is allowed to trade forward.
+    """
+    paths = paths or Paths.sandboxed("replay")
+    if not paths.sandbox:
+        raise ValueError("replay only runs in a sandbox; it must not write into the real paper book")
+    if fresh and paths.var.exists():
+        shutil.rmtree(paths.var)
+    paths.ensure()
+    settings = load_settings(paths, bots=bots, bots_file=bots_file, system_overrides=system_overrides)
+    _require_paper(settings)
+    start = pd.Timestamp(session_date).normalize()
+    end = pd.Timestamp(to).normalize() if to is not None else start
+    sessions = cal.sessions(start, end)
+    results = []
+    with _lock(paths):
+        for T in sessions:
+            rt = build_runtime(paths, settings, quotes=qmod.ReplayQuotes(T), refresh=None)
+            try:
+                w = windows(T, rt.sched())
+                moments = [w["pre_open"][0] + (w["pre_open"][1] - w["pre_open"][0]) / 2,
+                           w["post_open_from"] + pd.Timedelta(minutes=1),
+                           w["pre_close"][0] + (w["pre_close"][1] - w["pre_close"][0]) / 2,
+                           w["post_close_from"] + pd.Timedelta(minutes=5)]
+                day = {"session": _d(T), "ran": [], "skipped": [], "pending": [], "failed": []}
+                for t in moments:
+                    out = _tick_locked(rt, t)
+                    for k in ("ran", "skipped", "pending", "failed"):
+                        day[k] += out[k]
+                results.append(day)
+            finally:
+                rt.close()
+    return {"sessions": results, "paper_db": str(paths.paper_db), "reports": str(paths.daily_reports),
+            "notifications": str(paths.notifications), "dashboard": str(paths.dashboard)}

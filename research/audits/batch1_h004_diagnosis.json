@@ -1,0 +1,28 @@
+{
+  "A_my_reading_decide_at_last5_closes_hold_next_session": {
+    "first_date": "2002-07-30",
+    "last_date": "2021-12-31",
+    "sessions": 4892,
+    "trades": 309,
+    "mean_excess_annual": 0.06049853305960675,
+    "gross_mean_excess_annual": 0.06526975184205862,
+    "vol_annual": 0.08285786651229009,
+    "sharpe": 0.7301483323931973,
+    "t_hac": 3.5096102086407774,
+    "nw_lags": 9,
+    "exposure": 0.23814390842191333
+  },
+  "B_lab_reading_hold_last5_sessions_decide_at_prior_close": {
+    "first_date": "2002-07-30",
+    "last_date": "2021-12-31",
+    "sessions": 4892,
+    "trades": 313,
+    "mean_excess_annual": 0.0651039556834066,
+    "gross_mean_excess_annual": 0.06993304469968248,
+    "vol_annual": 0.07715286870309043,
+    "sharpe": 0.8438306543590492,
+    "t_hac": 3.8334128259029288,
+    "nw_lags": 9,
+    "exposure": 0.23814390842191333
+  }
+}

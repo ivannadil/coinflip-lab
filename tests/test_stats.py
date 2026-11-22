@@ -94,3 +94,10 @@ def test_drawdown_bootstrap_orders_its_percentiles():
     x = np.random.default_rng(8).normal(0.0003, 0.01, 2000)
     d = stats.bootstrap_max_drawdown(x, n_boot=300, horizon=252)
     assert 0 < d["p50"] < d["p95"] < d["p99"] < 1
+
+
+def test_drawdown_bootstrap_samples_the_whole_history_not_just_its_start():
+    # first year flat, then volatile: a one-year drawdown estimate must see the volatile part
+    x = np.r_[np.zeros(300), np.random.default_rng(9).normal(0, 0.02, 3000)]
+    d = stats.bootstrap_max_drawdown(x, n_boot=300, horizon=252)
+    assert d["p50"] > 0.05

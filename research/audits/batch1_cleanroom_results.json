@@ -1,0 +1,67 @@
+{
+  "H001": {
+    "first_date": "1993-01-29",
+    "last_date": "2021-12-31",
+    "sessions": 7285,
+    "trades": 7284,
+    "mean_excess_annual": 0.008599320352387007,
+    "gross_mean_excess_annual": 0.08419590302816021,
+    "vol_annual": 0.1060748953196671,
+    "sharpe": 0.08106838405517267,
+    "t_hac": 0.4902087595405325,
+    "nw_lags": 10,
+    "exposure": 0.9998627316403569
+  },
+  "H003": {
+    "first_date": "1993-01-29",
+    "last_date": "2021-12-31",
+    "sessions": 7285,
+    "trades": 348,
+    "mean_excess_annual": 0.03179335139234712,
+    "gross_mean_excess_annual": 0.03539743447447401,
+    "vol_annual": 0.07948610960060133,
+    "sharpe": 0.39998625611570493,
+    "t_hac": 2.2826089340723446,
+    "nw_lags": 10,
+    "exposure": 0.19052848318462595
+  },
+  "H004": {
+    "first_date": "2002-07-30",
+    "last_date": "2021-12-31",
+    "sessions": 4892,
+    "trades": 309,
+    "mean_excess_annual": 0.06049853305960675,
+    "gross_mean_excess_annual": 0.06526975184205862,
+    "vol_annual": 0.08285786651229009,
+    "sharpe": 0.7301483323931973,
+    "t_hac": 3.5096102086407774,
+    "nw_lags": 9,
+    "exposure": 0.23814390842191333
+  },
+  "H005": {
+    "first_date": "1993-01-29",
+    "last_date": "2021-12-31",
+    "sessions": 7285,
+    "trades": 223,
+    "mean_excess_annual": 0.018406768269968333,
+    "gross_mean_excess_annual": 0.020722727621267503,
+    "vol_annual": 0.03210403068428337,
+    "sharpe": 0.5733475790309229,
+    "t_hac": 3.1114132359905287,
+    "nw_lags": 10,
+    "exposure": 0.030610844200411803
+  },
+  "H007": {
+    "first_date": "2002-07-30",
+    "last_date": "2021-12-31",
+    "sessions": 4892,
+    "trades": 234,
+    "mean_excess_annual": 0.044304256793499454,
+    "gross_mean_excess_annual": 0.04791283216483008,
+    "vol_annual": 0.04978978294853036,
+    "sharpe": 0.889826268961616,
+    "t_hac": 4.183444898428122,
+    "nw_lags": 9,
+    "exposure": 0.14309076042518398
+  }
+}

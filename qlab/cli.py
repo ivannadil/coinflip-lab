@@ -75,6 +75,11 @@ def cmd_research(args) -> int:
             except runner.PipelineError as exc:
                 print(f"  {h}: refused ({exc})")
         return 0
+    if args.action == "refresh-derived":
+        for h in args.ids:
+            d = runner.refresh_derived(h, args.note or "no note")
+            print(f"  {h}: one-year drawdown p50 {d['p50']:.1%}  p95 {d['p95']:.1%}  p99 {d['p99']:.1%}")
+        return 0
     if args.action == "status":
         _register()
         con = ledger.connect()
@@ -112,11 +117,12 @@ def main(argv: list[str] | None = None) -> int:
     d.set_defaults(fn=cmd_data)
 
     r = sub.add_parser("research", help="run hypothesis cards through the gates")
-    r.add_argument("action", choices=["register", "run", "lockbox", "status"])
+    r.add_argument("action", choices=["register", "run", "lockbox", "status", "refresh-derived"])
     r.add_argument("ids", nargs="*")
     r.add_argument("--all", action="store_true", help="every runnable card")
     r.add_argument("--rerun", action="store_true", help="allow a second baseline run (it is counted as a trial)")
     r.add_argument("--no-fdr", action="store_true")
+    r.add_argument("--note", default="", help="reason, for refresh-derived")
     r.set_defaults(fn=cmd_research)
 
     n = sub.add_parser("noise-test", help="calibrate the gates on strategies with no edge")
