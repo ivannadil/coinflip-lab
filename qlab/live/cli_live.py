@@ -12,16 +12,27 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
+import subprocess
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pandas as pd
+
+from .. import cal
+from ..data import store
 from ..execution.sim import PORTFOLIO, SimBroker
 from ..notify.discord import Notifier
 from ..reports import daily, dashboard
+from ..strategies import incubator
 from . import tick as tick_mod
 from .paths import Paths
 from .settings import load as load_settings
 from .state import PHASES, StateStore
+
+TICK_LABEL = "com.coinfliplab.tick"
 
 
 def _paths(args) -> Paths:
@@ -49,33 +60,138 @@ def cmd_replay(args) -> int:
     return 1 if any(d["failed"] for d in out["sessions"]) else 0
 
 
+def _ago(iso: str | None, now: pd.Timestamp) -> str:
+    """' (12 min ago)' for a stored timestamp, or '' when it cannot be read."""
+    if not iso:
+        return ""
+    try:
+        mins = (now - pd.Timestamp(iso)).total_seconds() / 60.0
+    except (TypeError, ValueError):
+        return ""
+    if mins < 0:
+        return ""
+    if mins < 90:
+        return f" ({mins:.0f} min ago)"
+    if mins < 48 * 60:
+        return f" ({mins / 60:.1f} h ago)"
+    return f" ({mins / 1440:.0f} days ago)"
+
+
+def _calendar_lines(now: pd.Timestamp, schedule: dict) -> tuple[list[str], pd.Timestamp]:
+    """What today is on the exchange calendar, and the last session whose daily bar should exist by now."""
+    today = now.tz_localize(None).normalize()
+    lines = [f"now:           {now:%Y-%m-%d %H:%M} New York"]
+    if cal.is_session(today):
+        o, c = cal.session_open(today), cal.session_close(today)
+        lines.append(f"today:         trading session, open {o:%H:%M}, close {c:%H:%M} New York"
+                     + (" (early close)" if cal.is_early_close(today) else ""))
+        booked_by_now = now >= tick_mod.windows(today, schedule)["post_close_from"]
+        expected = today if booked_by_now else cal.previous_session(today)
+    else:
+        lines.append(f"today:         market closed (next session {cal.next_session(today):%Y-%m-%d})")
+        expected = cal.previous_session(today)
+    return lines, pd.Timestamp(expected).tz_localize(None).normalize()
+
+
+def _data_line(settings, expected: pd.Timestamp) -> str:
+    """The oldest last-bar date among the symbols the listed bots use, against what should exist."""
+    symbols: set[str] = set()
+    for b in settings.bots:
+        try:
+            symbols |= set(incubator.make(b.strategy, b.params).symbols)
+        except Exception:  # noqa: BLE001 - a bot that cannot be built is reported by the tick, not here
+            continue
+    if not symbols:
+        return "data through:  no bot symbols to check"
+    last: dict[str, pd.Timestamp | None] = {}
+    for sym in sorted(symbols):
+        try:
+            last[sym] = pd.Timestamp(store.load(sym).index[-1]).tz_localize(None).normalize()
+        except Exception:  # noqa: BLE001 - no cache for a symbol is a finding, not a crash
+            last[sym] = None
+    missing = [s for s, d in last.items() if d is None]
+    if missing:
+        return f"data through:  MISSING for {', '.join(missing)}"
+    oldest = min(last.values())
+    verdict = "current" if oldest >= expected else f"BEHIND: the last completed session is {expected:%Y-%m-%d}"
+    return f"data through:  {oldest:%Y-%m-%d} for {', '.join(sorted(symbols))} ({verdict})"
+
+
+def _alert_lines(state: StateStore) -> list[str]:
+    """Anything above INFO from the last two sessions on record."""
+    rows = state.alerts(limit=200)                       # newest first
+    sessions = sorted({r["session"] for r in rows if r["session"]})[-2:]
+    if not sessions:
+        return ["alerts:        none on record"]
+    recent = [r for r in rows if r["session"] in sessions and r["severity"] != "INFO"]
+    if not recent:
+        return [f"alerts:        nothing above INFO for {', '.join(sessions)}"]
+    counts = Counter(r["severity"] for r in recent)
+    head = ", ".join(f"{counts[k]} {k}" for k in ("CRITICAL", "ERROR", "WARNING") if counts[k])
+    lines = [f"alerts:        {head} for {', '.join(sessions)}"]
+    lines += [f"    {r['session']} {r['severity']}: {r['title']}" for r in reversed(recent[:8])]
+    if len(recent) > 8:
+        lines.append(f"    ... and {len(recent) - 8} older")
+    return lines
+
+
+def _scheduler_line() -> str:
+    plist = Path.home() / "Library" / "LaunchAgents" / f"{TICK_LABEL}.plist"
+    if not plist.exists():
+        return "scheduler:     not installed"
+    try:
+        res = subprocess.run(["/bin/launchctl", "print", f"gui/{os.getuid()}/{TICK_LABEL}"],
+                             capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return "scheduler:     launchd job installed"
+    if res.returncode == 0:
+        return "scheduler:     launchd job installed and loaded"
+    return "scheduler:     launchd job installed but NOT loaded (ops/install.sh --yes loads it)"
+
+
 def cmd_status(args) -> int:
     paths = _paths(args)
     settings = load_settings(paths)
     broker, state = SimBroker(paths.paper_db, settings.limits.virtual_equity), StateStore(paths.paper_db)
     try:
+        now = pd.Timestamp.now(tz=tick_mod.NY)
         dd = broker.drawdown(PORTFOLIO)
         print("PAPER TRADING: simulated money only" + ("  [replay sandbox]" if paths.sandbox else ""))
+        calendar, expected = _calendar_lines(now, settings.system["schedule"])
+        print("\n".join(calendar))
         print(f"kill switch:   {'ON' if paths.kill_file.exists() else 'off'}")
         print(f"review flag:   {state.flag('portfolio_review') or 'none'}")
-        print(f"last tick:     {state.flag('last_tick') or 'never'}")
+        last_tick = state.flag("last_tick")
+        print(f"last tick:     {last_tick or 'never'}{_ago(last_tick, now)}")
         session = state.last_session()
         if session:
             print(f"last session:  {session}  " + ", ".join(f"{p}={state.phase_status(session, p) or '-'}" for p in PHASES))
+        print(_data_line(settings, expected))
+        print("\n".join(_alert_lines(state)))
         print(f"virtual equity ${dd['equity']:,.2f}  (start ${broker.virtual_equity:,.2f}, drawdown {dd['dd']:.2%}, "
               f"reserve ${broker.reserve():,.2f})")
         if not settings.bots:
             print("bots:          none configured (config/bots.yaml is empty)")
         for b in settings.bots:
             risk = state.bot_risk(b.id)
-            funded = broker.funded_amount(b.id) if broker.is_funded(b.id) else 0.0
+            is_funded = broker.is_funded(b.id)
+            funded = broker.funded_amount(b.id) if is_funded else 0.0
+            bot_dd = broker.drawdown(b.id)["dd"] if is_funded else 0.0
+            ladder = (f"halves at {b.dd_halve:.1%}, suspended at {b.dd_suspend:.1%}"
+                      if b.dd_halve is not None and b.dd_suspend is not None else "no drawdown ladder")
             pos = ", ".join(f"{s} {p.qty:.3f}" for s, p in broker.positions(b.id).items()) or "flat"
-            print(f"  {b.id:24s} {b.stage:9s} {b.strategy:26s} funded ${funded:,.0f}  risk {risk['state']:9s} {pos}")
+            print(f"  {b.id}  [{b.stage}]  {b.strategy}")
+            print(f"      funded ${funded:,.0f}, drawdown {bot_dd:.1%} ({ladder}), risk {risk['state']}, {pos}")
+            if session:
+                asked = [{"segment": d["segment"], "symbol": d["symbol"], "weight": d["strategy_weight"]}
+                         for d in state.decisions(session, b.id)]
+                print(f"      rules asked for on {session}: open to close {daily.stance(asked, 'day')}; "
+                      f"overnight {daily.stance(asked, 'night')}")
         open_orders = broker.open_orders()
         print(f"open orders:   {len(open_orders)}")
         print(f"discord:       {'webhook set' if Notifier(paths).webhook_configured() else 'not set (messages go to the local log)'}")
-        plist = Path.home() / "Library" / "LaunchAgents" / "com.coinfliplab.tick.plist"
-        print(f"scheduler:     {'launchd job installed' if plist.exists() else 'not installed'}")
+        print(_scheduler_line())
+        print(f"disk free:     {shutil.disk_usage(paths.root).free / 1e9:.1f} GB")
         return 0
     finally:
         broker.close()

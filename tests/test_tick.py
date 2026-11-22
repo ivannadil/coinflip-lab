@@ -330,6 +330,23 @@ def test_shadow_bot_logs_decisions_and_sends_nothing(lab):  # noqa: F811
     assert all(p["matched"] for p in st.parity(T)) and len(st.parity(T)) == 2
     b.close()
     st.close()
+    # the daily report and the digest say what the shadow bot would hold, even though nothing was bought
+    report = json.loads((lab.paths.daily_reports / f"{T}.json").read_text())
+    (row,) = report["bots"]
+    assert row["decided_day"] == "SPY 100%" and row["decided_night"] == "SPY 100%" and row["positions"] == []
+    assert "| mew | shadow | SPY 100% | SPY 100% |" in (lab.paths.daily_reports / f"{T}.md").read_text()
+    digest = [n for n in lab.notifications() if n["title"].startswith("Daily paper report")][-1]
+    held = [f for f in digest["payload"]["embeds"][0]["fields"] if f["name"].startswith("Held overnight")]
+    assert held and held[0]["value"] == "mew [shadow]: SPY 100%"
+
+
+def test_report_stance_wording():
+    from qlab.reports.daily import stance
+
+    rows = [{"segment": "day", "symbol": "SPY", "weight": 0.0}, {"segment": "day", "symbol": "IEF", "weight": 1.0},
+            {"segment": "night", "symbol": "SPY", "weight": 0.0}, {"segment": "night", "symbol": "IEF", "weight": 0.0}]
+    assert stance(rows, "day") == "IEF 100%" and stance(rows, "night") == "flat"
+    assert stance([r for r in rows if r["segment"] == "night"], "day") == "no decision logged"   # e.g. a skipped window
 
 
 def test_control_bots_trade_like_paper_and_are_reported_apart(lab):  # noqa: F811
@@ -662,7 +679,84 @@ def test_status_and_kill_commands(lab, capsys):  # noqa: F811
     assert cli_live.main(["status"]) == 0
     text = capsys.readouterr().out
     assert "PAPER TRADING" in text and "none configured" in text
+    for label in ("now:", "today:", "last tick:", "data through:", "alerts:", "scheduler:", "disk free:"):
+        assert label in text                                             # the facts the daily check-ins read
     assert cli_live.main(["kill", "--reason", "test"]) == 0 and lab.paths.kill_file.exists()
     assert cli_live.main(["unkill"]) == 0 and not lab.paths.kill_file.exists()
     assert cli_live.main(["dashboard"]) == 0 and lab.paths.dashboard.exists()
     assert cli_live.main(["report"]) == 1                                # nothing on record yet
+
+
+def test_status_shows_each_bots_ladder_and_decisions(lab, capsys):  # noqa: F811
+    from qlab.live import cli_live
+    from qlab.live.settings import load as load_settings
+
+    write_cache()
+    lab.paths.config_dir.mkdir(parents=True, exist_ok=True)
+    (lab.paths.config_dir / "bots.yaml").write_text(
+        "bots:\n- id: mew\n  strategy: month_end_window\n  params: {symbol: SPY, window: 8}\n  stage: shadow\n"
+        "  capital_fraction: 0.2\n  dd_halve: 0.06\n  dd_suspend: 0.10\n")
+    lab.day(T, load_settings(lab.paths), times=("08:45", "09:36"))       # the morning only: no night decision yet
+    assert cli_live.main(["status"]) == 0
+    text = capsys.readouterr().out
+    assert "mew  [shadow]  month_end_window" in text
+    assert "drawdown 0.0% (halves at 6.0%, suspended at 10.0%), risk ok, flat" in text
+    assert f"rules asked for on {T}: open to close SPY 100%; overnight no decision logged" in text
+    assert f"last session:  {T}  PRE_OPEN=DONE, POST_OPEN=DONE, PRE_CLOSE=-, POST_CLOSE=-" in text
+    assert "for SPY (" in text and "alerts:        none on record" in text    # a clean morning records no alert
+
+
+def test_status_calendar_lines():
+    from qlab.live import cli_live
+    from qlab.live.settings import DEFAULT_SYSTEM
+
+    sched = DEFAULT_SYSTEM["schedule"]
+    lines, expected = cli_live._calendar_lines(ny("2026-11-23 08:45"), sched)
+    assert lines[0] == "now:           2026-11-23 08:45 New York"
+    assert "trading session, open 09:30, close 16:00" in lines[1] and "early close" not in lines[1]
+    assert expected == pd.Timestamp("2026-11-20")                        # before the close, Friday's bar is the latest due
+    _, expected = cli_live._calendar_lines(ny("2026-11-23 16:09"), sched)
+    assert expected == pd.Timestamp("2026-11-20")                        # the close is not due to be booked yet
+    _, expected = cli_live._calendar_lines(ny("2026-11-23 16:10"), sched)
+    assert expected == pd.Timestamp("2026-11-23")                        # from the post-close phase on, today's bar is due
+    lines, expected = cli_live._calendar_lines(ny("2026-11-26 10:00"), sched)        # Thanksgiving
+    assert "market closed (next session 2026-11-27)" in lines[1] and expected == pd.Timestamp("2026-11-25")
+    lines, expected = cli_live._calendar_lines(ny("2026-11-27 13:10"), sched)        # early close, 13:00
+    assert "close 13:00" in lines[1] and "early close" in lines[1] and expected == pd.Timestamp("2026-11-27")
+    lines, expected = cli_live._calendar_lines(ny("2026-11-21 23:00"), sched)        # a Saturday
+    assert "market closed (next session 2026-11-23)" in lines[1] and expected == pd.Timestamp("2026-11-20")
+
+
+def test_status_data_alert_and_age_lines(lab):  # noqa: F811
+    from qlab.live import cli_live
+
+    write_cache(end="2026-11-20")
+    tlt = make_settings([bot("me", "month_end_window", stage="shadow", params={"symbol": "TLT", "window": 3})])
+    assert "2026-11-20 for TLT (current)" in cli_live._data_line(tlt, pd.Timestamp("2026-11-20"))
+    assert "BEHIND: the last completed session is 2026-11-23" in cli_live._data_line(tlt, pd.Timestamp("2026-11-23"))
+    qqq = make_settings([bot("x", "month_end_window", params={"symbol": "QQQ"})])
+    assert "MISSING for QQQ" in cli_live._data_line(qqq, pd.Timestamp("2026-11-20"))
+    assert "no bot symbols" in cli_live._data_line(make_settings([]), pd.Timestamp("2026-11-20"))
+
+    state = lab.state()
+    try:
+        assert cli_live._alert_lines(state) == ["alerts:        none on record"]
+        state.record_alert("2026-11-19", "INFO", "Pre-open check passed, 2026-11-19")
+        assert cli_live._alert_lines(state) == ["alerts:        nothing above INFO for 2026-11-19"]
+        state.record_alert("2026-11-20", "WARNING", "PRE_OPEN skipped for 2026-11-20")
+        state.record_alert("2026-11-20", "ERROR", "Daily report could not be written")
+        lines = cli_live._alert_lines(state)
+        assert lines[0] == "alerts:        1 ERROR, 1 WARNING for 2026-11-19, 2026-11-20" and len(lines) == 3
+        assert lines[1] == "    2026-11-20 WARNING: PRE_OPEN skipped for 2026-11-20"       # oldest first
+        state.record_alert("2026-11-23", "INFO", "Pre-open check passed, 2026-11-23")
+        state.record_alert("2026-11-24", "INFO", "Pre-open check passed, 2026-11-24")
+        assert cli_live._alert_lines(state) == ["alerts:        nothing above INFO for 2026-11-23, 2026-11-24"]
+    finally:
+        state.close()
+
+    now = ny("2026-11-23 08:45")
+    assert cli_live._ago("2026-11-23T08:40:00-05:00", now) == " (5 min ago)"
+    assert cli_live._ago("2026-11-22T08:45:00-05:00", now) == " (24.0 h ago)"
+    assert cli_live._ago("2026-11-13T08:45:00-05:00", now) == " (10 days ago)"
+    assert cli_live._ago(None, now) == "" and cli_live._ago("not a time", now) == ""
+    assert cli_live._ago("2026-11-23T09:00:00-05:00", now) == ""        # a time in the future is not an age

@@ -208,6 +208,11 @@ class Notifier:
                     f"{b['id']} [{b['stage']}] day ${b.get('pnl_day', 0):+,.2f}, total ${b.get('pnl_total', 0):+,.2f}, "
                     f"dd {b.get('drawdown', 0):.1%}, fills {b.get('fills_today', 0)}" for b in rows)
                 fields.append({"name": label, "value": text})
+        decided = [f"{b['id']} [{b['stage']}]: {b['decided_night']}"
+                   for group in ("bots", "controls") for b in (report.get(group) or []) if b.get("decided_night")]
+        if decided:
+            fields.append({"name": "Held overnight by each bot's rules (shadow = logged only)",
+                           "value": "\n".join(decided)[:1000]})
         trades = report.get("trades") or []
         fields.append({"name": "Trades today", "value": f"{len(trades)} fill(s); {len(report.get('rejected_orders') or [])} order(s) rejected"})
         risk = report.get("risk", {})

@@ -77,6 +77,16 @@ def market_conditions(session: str) -> dict:
     return out
 
 
+def stance(decisions: list[dict], segment: str) -> str:
+    """What a bot's rules asked for in one segment of the day: 'SPY 100%', 'flat', or 'no decision logged'
+    (its order window was skipped, or its data was stale)."""
+    rows = [d for d in decisions if d["segment"] == segment]
+    if not rows:
+        return "no decision logged"
+    held = [f"{d['symbol']} {_f(d['weight']):.0%}" for d in rows if _f(d["weight"]) > 0]
+    return ", ".join(held) if held else "flat"
+
+
 def _bot_row(broker: SimBroker, state: StateStore, session: str, bot_id: str, spec, closes: dict) -> dict:
     snap = broker.snapshot(session, bot_id) or {}
     funded = broker.funded_amount(bot_id) if broker.is_funded(bot_id) else 0.0
@@ -90,6 +100,8 @@ def _bot_row(broker: SimBroker, state: StateStore, session: str, bot_id: str, sp
     positions = [{"symbol": s, "qty": p.qty, "avg_price": p.avg_price, "value": p.qty * _f(closes.get(s), p.avg_price),
                   "target_weight": p.target_weight} for s, p in broker.positions(bot_id).items()]
     decisions = state.decisions(session, bot_id)
+    logged = [{"phase": d["phase"], "segment": d["segment"], "target_session": d["target_session"],
+               "symbol": d["symbol"], "weight": _f(d["strategy_weight"]), "action": d["action"]} for d in decisions]
     return {
         "id": bot_id,
         "strategy": spec.strategy if spec else "(not in bots.yaml)",
@@ -101,6 +113,7 @@ def _bot_row(broker: SimBroker, state: StateStore, session: str, bot_id: str, sp
         "return_total": (equity / funded - 1.0) if funded else 0.0,
         "drawdown": _f(dd["dd"]), "risk_state": risk["state"], "size_mult": _f(risk["size_mult"], 1.0),
         "decisions_today": len(decisions),
+        "decisions": logged, "decided_day": stance(logged, "day"), "decided_night": stance(logged, "night"),
         "orders_today": len(orders),
         "rejected_today": sum(1 for o in orders if o.state is OrderState.REJECTED),
         "fills_today": len(today),
@@ -246,6 +259,13 @@ def render_markdown(r: dict) -> str:
     L += ["## Coin-flip controls", "",
           "Same instruments, sizing and costs as the real bots, with the signal replaced by chance. "
           "A real bot that cannot beat these has shown nothing.", ""] + _bot_table(r["controls"])
+    decided = [b for b in r["bots"] + r["controls"] if "decided_day" in b]
+    if decided:
+        L += ["## What each bot decided", "",
+              "The share of its own sleeve each bot's rules asked for. Shadow bots are logged only: nothing is bought "
+              "for them, and their results are measured by `qlab monitor`. A control bot's choice is a coin flip.", "",
+              "| Bot | Stage | Today, open to close | Overnight, into the next session |", "|---|---|---|---|"]
+        L += [f"| {b['id']} | {b['stage']} | {b['decided_day']} | {b['decided_night']} |" for b in decided] + [""]
     L += ["## Trades (simulated fills)", ""]
     if r["trades"]:
         L += ["| Bot | Side | Symbol | Shares | Fill | Official print | Cost | Auction | P&L on exit |", "|---|---|---|---:|---:|---:|---:|---|---:|"]

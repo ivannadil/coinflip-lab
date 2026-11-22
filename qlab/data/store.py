@@ -67,8 +67,8 @@ def refresh(symbols: list[str] | None = None, verbose: bool = True) -> dict:
         try:
             dtb3 = sources.fred_series("DTB3").to_frame("close")
             done["DTB3"] = _write("DTB3", dtb3, "fred")
-        except sources.DataError as exc:  # cross-check only; ^IRX is the working series
-            if verbose:
+        except Exception as exc:  # noqa: BLE001 - cross-check only (^IRX is the working series): it must
+            if verbose:           # never be the reason a refresh, and with it a tick phase, fails
                 print(f"  DTB3   skipped ({exc})")
     return done
 

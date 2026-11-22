@@ -8,10 +8,14 @@ Run commands from `~/coinflip-lab`. `Q` below stands for `.venv/bin/python -m ql
 | Layer | What | How it is started | Needs |
 |---|---|---|---|
 | The tick | Deterministic Python, no AI. Decides from New York time and the exchange calendar which phase is due. | launchd job every 5 minutes (`ops/install.sh --yes`) | Mac awake, you logged in |
-| Claude sessions | Morning check, evening review, weekly research, monthly review (`prompts/`) | Desktop scheduled tasks, or `ops/claude-session.sh` from launchd | Mac awake; Claude signed in |
+| Daily Claude check-ins | Morning check and evening review (`prompts/`). They look and report; they never trade or edit. | Two scheduled tasks in the Claude desktop app | Mac awake; the Claude app open |
+| Research sessions | Weekly research sprint, monthly review (`prompts/`) | **not scheduled**; run by hand or schedule later | your yes |
 | You | Accounts, keys, approvals, anything about real money | by hand | |
 
-**Nothing is installed until you say so.** `Q status` shows `scheduler: not installed` until then.
+**Switched on 2026-11-21, on the owner's yes:** the tick (launchd job `com.coinfliplab.tick`) and the two daily
+check-ins (`coinflip-morning-check`, weekdays about 05:45 Pacific; `coinflip-evening-review`, weekdays about
+13:25 Pacific). `Q status` shows `scheduler: launchd job installed and loaded`. Installing or changing any
+scheduled job still needs the owner's explicit yes each time.
 
 Tick phases (New York time; the calendar's real close is used, so 13:00 on early-close days):
 
@@ -27,6 +31,11 @@ post-close from 13:10. A window that passes while the Mac is asleep is **skipped
 
 Behaviour worth knowing:
 - With no bots listed and no positions the tick does nothing and prints nothing.
+- The tick's heartbeat is the `last tick` time in the paper database, shown by `Q status` with its age. There
+  is no separate health file. On a day the market is closed a tick only updates that time.
+- A sleeping Mac costs the live record, not the research record. `Q monitor` scores every bot from final
+  prices whether or not a tick ran. What a missed window loses is that day's logged decision (the proof that
+  the live path decides what the backtest would) and the control bots' simulated trades.
 - An order phase waits if an earlier close has not been booked yet or a held position has no fresh price.
 - Shadow bots log decisions and are never funded. Control (coin-flip) bots trade in the simulator and are
   reported in their own table. Control bots are never mirrored to a broker.
@@ -36,7 +45,10 @@ Behaviour worth knowing:
 
 ## Everyday commands
 
-    Q status                 # mode, kill switch, last tick, equity, each bot, open orders, Discord, scheduler
+    Q status                 # mode, today on the exchange calendar, kill switch, last tick and its age, last
+                             # session's phases, data freshness, alerts, equity, each bot (stage, drawdown
+                             # ladder, holdings, what its rules last asked for), open orders, Discord,
+                             # scheduler, free disk
     Q report                 # write and print the path of the last session's daily report
     Q dashboard              # rebuild reports/dashboard.html (open the file from Finder; it is not a web server)
     Q monitor                # each bot since promotion against its own history and its coin-flip twins
@@ -58,8 +70,9 @@ Behaviour worth knowing:
 - **Pause trading, keep everything else:** `Q kill --reason "why"`. No new entries; open positions are closed
   at the next auction. Undo with `Q unkill`.
 - **Remove the background job:** `ops/uninstall.sh`. The paper book, reports and data are left alone.
-- **Remove a scheduled Claude session:** delete it in the Claude desktop app (Code tab, Scheduled), or unload
-  its launchd job if you used the headless wrapper.
+- **Pause or remove a daily check-in:** in the Claude desktop app, Scheduled in the sidebar, open
+  "Coin-Flip Lab: morning check (paper)" or "Coin-Flip Lab: evening review (paper)" and pause or delete it.
+  Or ask Claude in any session to pause or delete `coinflip-morning-check` / `coinflip-evening-review`.
 
 ## The sleeping laptop
 
@@ -95,19 +108,39 @@ York time, and the default balance is $100,000 (the lab keeps its own $10,000 le
 
 ## Claude sessions on a schedule
 
-Prompts are in `prompts/`. Two ways to run them; both need the Mac awake.
+**What is installed (2026-11-21): two desktop scheduled tasks.** They appear under Scheduled in the Claude
+desktop app, next to your other tasks, and each run shows up as its own session you can open and read.
 
-**A. Desktop scheduled tasks (simplest, visible in the app).** In the Claude desktop app: Code tab >
-Scheduled > new task, "Only on this computer", working folder `~/coinflip-lab`, prompt = "Follow
-prompts/morning-check.md" (and so on). They run only while the app is open. Suggested times (Pacific):
-morning check 05:45 on weekdays; evening review 13:20 on weekdays; weekly research Saturday 10:00; monthly
-review first Saturday 13:00. Use a cheap model for the two daily ones.
+| Task | When (Pacific) | What it does |
+|---|---|---|
+| `coinflip-morning-check` | weekdays about 05:45 (08:45 New York) | follows `prompts/morning-check.md`: one `Q status`, a comparison with the last daily report, one note |
+| `coinflip-evening-review` | weekdays about 13:25 (16:25 New York) | follows `prompts/evening-review.md`: `Q status`, today's report, `Q monitor`, one note |
 
-**B. Headless, from launchd.** `ops/claude-session.sh morning-check` runs one session with an explicit
-allow-list, a model, a spending cap and a time limit. A tool call outside the allow-list is denied, not
-asked. Check `claude auth status` now and then: subscription logins expire.
+Things to know about them:
+- They run only while the Claude app is open and the Mac is awake. A run that was missed starts when the
+  app next opens, so a "morning" check can arrive at 09:00. The checklist judges by New York time, not by
+  the time it was meant to run.
+- On a holiday or a weekend-shifted run they see `today: market closed`, reply with one line and stop.
+- They use your Claude usage like any session (a few tool calls each). To make them cheaper, open the task
+  in the app and pick a smaller model.
+- They were saved in **Bypass permissions** mode, because the session that created them was in it: a run
+  does not stop to ask before a command. That is what lets a 05:45 run finish with nobody there. The task
+  prompts limit them to looking and reporting, but nothing reviews a run. To change the mode, edit the task
+  in the app; in a lower mode a run may pause until you answer it.
+- Their working folder is `~/Desktop/Claude`, not this folder, so this project's `.claude/` hook and
+  allow-list do not load for them. The limits are in the task prompt and the checklist instead.
+- Each run records its result with `Q note ...`, which appends to `reports/ops/notes.md` and goes to Discord
+  once a webhook is set. A run that ends in ERROR is told to send a push notification from the Claude app too.
 
-Either way, each session writes its summary with `Q note ...` to `reports/ops/notes.md` and to Discord.
+**Not scheduled: the weekly research sprint and the monthly review.** They are heavier (the research sprint
+can run for hours on a large model and edits this project). Run one by hand by opening a Claude Code session
+in this folder and saying "follow prompts/weekly-research.md", or ask for it to be scheduled.
+
+**The other route: headless, from launchd.** `ops/claude-session.sh morning-check` runs one session with an
+explicit allow-list, a model, a spending cap and a time limit; a tool call outside the allow-list is denied,
+not asked. It is not in use: the terminal `claude` on this Mac is not signed in (checked 2026-11-21). To use
+it, run `claude auth login` yourself in a terminal first, then check `claude auth status` now and then,
+because subscription logins expire.
 
 ## When something goes wrong
 
@@ -127,5 +160,5 @@ research ledger `var/lab.db`. Back them up by copying the files while no tick is
 ## Uninstall everything
 
     ops/uninstall.sh                 # the tick
-    # delete any scheduled Claude tasks in the app
+    # in the Claude app, Scheduled: delete the two "Coin-Flip Lab" tasks
     cd ~ && rm -rf ~/coinflip-lab    # the whole project (your choice; nothing else on the Mac depends on it)

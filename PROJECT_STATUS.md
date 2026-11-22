@@ -1,15 +1,17 @@
 # Project status
 
-Last updated: 2026-11-21 (first build and first research batch). Everything is paper trading.
+Last updated: 2026-11-21, evening (first build, first research batch, schedule switched on). Everything is
+paper trading.
 
 ## Where things stand in one paragraph
 
 The lab is built and tested. Twelve hypotheses were run through the full pipeline: ten are rejected, two
 (H004 month-end rebalancing flow, H007 month-end Treasuries) passed their gates, an independent audit, their
 single lockbox look and a red-team review, and are listed in **shadow** with a coin-flip control bot each.
-Neither is proven; the red team rated both "weakened" and H007 starts on watch. **Nothing is scheduled or
-running.** The tick, the scheduled Claude sessions, Discord and the broker paper account are staged and wait
-for the owner.
+Neither is proven; the red team rated both "weakened" and H007 starts on watch. **The daily schedule is on
+since the evening of 2026-11-21** (the owner's yes): the 5-minute tick runs under launchd, and two short
+Claude check-ins run on weekdays. The first live session is Monday 2026-11-23. The weekly research sprint and
+the monthly review are not scheduled. Discord and the broker paper account are not connected.
 
 ## What exists and how it was checked
 
@@ -22,13 +24,31 @@ for the owner.
 | Statistics (Newey-West t, coin-flip twins, bootstrap, PSR and DSR, PBO, Holm and BH, alpha regression) | working | each against a known answer |
 | Research pipeline (cards, ledger, gates, lockbox-once, reports, promotion) | working | integration test; 54 trials and 3 lockbox looks recorded |
 | Gate calibration | passing | 1 of 200 no-edge strategies passed G1 to G5 and G8 (0.5%; limit 5%) |
-| Paper simulator, risk manager, tick, reports, dashboard, Discord sender | working | 96 tests; 10-session replay with the real bot list, 40 of 40 phases, all decisions matched on final data |
+| Paper simulator, risk manager, tick, reports, dashboard, Discord sender | working | 100 tests; 10-session replay with the real bot list, 40 of 40 phases, all decisions matched on final data (re-run 2026-11-21 after the report change) |
+| `Q status` as the check-ins' fact sheet (calendar, tick age, data freshness, alerts, each bot's ladder and last decisions, disk) | working | tests for holidays, the early close, stale data and alert roll-up |
+| Daily report and digest say what each bot decided (shadow bots included) | working | test; seen on the replayed October month-end |
 | Alpaca paper adapter | built, disabled | offline guard tests only (refuses non-paper URL and non-PK keys); never connected |
 | Monitor (each bot since promotion against its history and its twins) | working | run on the post-cutoff slice |
-| Scheduled-session prompts and headless wrapper | written, not installed | wrapper syntax check only; no scheduled session has run |
-| launchd tick job | template and install script written, **not installed** | `ops/install.sh` without `--yes` prints the plan and changes nothing |
+| launchd tick job | **installed and loaded** (2026-11-21) | ran once through launchd on a closed-market day: exit 0, tick time recorded, empty error log. No live session has run yet |
+| Live price lookups (Yahoo through yfinance) | working on past data | official opens for 2026-11-20 match the cache; latest-price and VIX calls return and are rejected as stale on a weekend, as they should be. Never used inside a live window yet |
+| Daily Claude check-ins | **two desktop scheduled tasks created** (2026-11-21): `coinflip-morning-check`, `coinflip-evening-review` | see "Check-in test" below |
+| Weekly research and monthly review prompts; headless wrapper | written, not scheduled | wrapper syntax check only. The terminal `claude` on this Mac is not signed in, so the headless route cannot run until the owner signs it in |
 
-Tests: 118 passing (`.venv/bin/python -m pytest`).
+Tests: 122 passing (`.venv/bin/python -m pytest`).
+
+**Switch-on checks (2026-11-21, a Saturday, so no live session was possible):**
+- The tick ran three times under launchd (one forced, two on its own five-minute timer), exit code 0 each
+  time, nothing in the error log. A tick takes about 0.3 seconds when nothing is due.
+- A full data refresh in the bare environment launchd gives the job took 39 seconds: 23 series, all through
+  2026-11-20 (the FRED cross-check series was skipped, as before).
+- Monday's pre-open phase was rehearsed in a throwaway sandbox from Friday's bars, with the real bot list: it
+  ran clean. H004 (shadow) asks for SPY on Monday; H007 (shadow) is flat until its window opens on 11-25;
+  the two coin-flip controls queue simulated opening orders (IEF and TLT). The real book was not touched.
+- The morning check-in was run once from the app's scheduler: it read its checklist, ran `Q status`, saw the
+  market was closed, replied with one line, recorded no note, and finished in 14 seconds without asking for
+  anything. That run used the model the app picked (`claude-opus-4-6`). The session-day branch of the
+  checklist (reading the report, `Q monitor`, `Q note`) has not run in a scheduled session yet; the same
+  commands work by hand.
 
 ## Research
 
@@ -51,21 +71,30 @@ Lockbox figures (T4, 2022-01-03 to 2026-11-20, one look each): H004 +4.9% a year
 
 ## Needs you
 
-1. **A yes or no on switching on the schedule.** Installs the 5-minute tick (launchd) and the scheduled
-   Claude sessions. `ops/install.sh` shows exactly what the tick install does.
-2. **Discord webhook:** create it, then `ops/set-secret.sh DISCORD_WEBHOOK_URL` in a terminal.
-3. **Optional Alpaca paper account and keys** (`ops/set-secret.sh ALPACA_PAPER_KEY_ID`, then
+1. **Keep the Mac awake at the decision times, or decide not to.** Nothing runs with the lid closed. The two
+   survivors decide near the close, so the window that matters most is 12:20 to 13:15 Pacific on trading days
+   (09:20 to 10:15 on an early-close day such as 11-27); the pre-open window is 05:30 to 06:18 Pacific. A
+   missed window is logged and skipped. `OPERATIONS.md` has the options, including a scheduled wake that needs
+   your password.
+2. **Discord webhook:** create it, then `ops/set-secret.sh DISCORD_WEBHOOK_URL` in a terminal, then
+   `Q notify-test`. Until then every message goes to `var/logs/notifications.jsonl` and `reports/ops/notes.md`.
+3. **The check-ins' model and permission mode.** They were saved in Bypass permissions mode and ran on
+   `claude-opus-4-6` in the test. Both can be changed by editing the task in the Claude app (Scheduled).
+4. **A yes or no on scheduling the weekly research sprint and the monthly review.** Not scheduled. The
+   research sprint is the expensive one (hours, a large model, edits this project).
+5. **Optional Alpaca paper account and keys** (`ops/set-secret.sh ALPACA_PAPER_KEY_ID`, then
    `ALPACA_PAPER_SECRET_KEY`), then `execution.alpaca_paper.enabled: true` in `config/system.yaml`.
-4. **Sleeping laptop:** choose between keeping the Mac awake on market mornings and a scheduled wake
-   (`OPERATIONS.md`).
-5. **A decision on the proposed gate change** (validation mean at least 30% of development mean), described
+6. **A decision on the proposed gate change** (validation mean at least 30% of development mean), described
    at the end of the 2026-11-21 research log entry.
 
 ## Next (for the next working session)
 
-1. If the schedule is approved: install it, confirm the first tick, and watch the first month-end window.
+1. Read the first live session (Monday 2026-11-23): `Q status`, `reports/daily/2026-11-23.md`,
+   `reports/ops/notes.md`, `var/logs/tick.log`. Check which windows ran, that the opening fills of the
+   control bots were booked at the official open, that the near-close quotes were fresh, and what the
+   decision check found. Fix what the first live day shows before anything else.
    H004's November window is the last five sessions: 11-23, 11-24, 11-25, 11-27 (early close) and 11-30.
-   Its first decision was due at the close of 11-20, before the system existed, so the shadow log will start
+   Its first decision was due at the close of 11-20, before the system existed, so the shadow log starts
    inside the window. H007 holds 11-25, 11-27 and 11-30, entering at the close of 11-24. The market is closed
    on 11-26.
 2. Weekly research sprint (at most six new cards):
@@ -87,7 +116,15 @@ Lockbox figures (T4, 2022-01-03 to 2026-11-20, one look each): H004 +4.9% a year
   one-minute price was 16 bps from the official close. The daily parity check records this gap.
 - The simulator allows fractional shares; a real $10,000 account trading whole shares in the auctions could
   not match it exactly.
-- No tick has run on a live trading day yet, and no scheduled Claude session has run at all.
+- No tick has run on a live trading day yet (first one: 2026-11-23). The near-close price lookup has never
+  run inside a live window. One scheduled check-in has run, on a closed-market day.
+- The tick's data refresh downloads the whole 21-fund universe and fails closed if any one download fails,
+  even for a fund no listed bot uses. It retries on the next tick. A split into "needed" and "nice to have"
+  would be less brittle; not changed the night before the first live session.
+- The closing prices used to book the close are Yahoo's about ten minutes after the bell. If Yahoo corrects a
+  close later, the book keeps the earlier figure.
+- The daily check-ins run from `~/Desktop/Claude` in Bypass permissions mode, so this project's guard hook and
+  allow-list do not apply to them; their limits are written in the task prompt and the checklist.
 - The first hypotheses were proposed by a model that has read about markets up to mid-2026. Only data after
   that, and the forward record, are fully clean.
 - `claude --help` on this machine (2.1.287) does not list `--max-turns`; the wrapper relies on
