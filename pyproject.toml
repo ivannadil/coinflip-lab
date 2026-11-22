@@ -1,0 +1,32 @@
+[project]
+name = "qlab"
+version = "0.1.0"
+description = "Coin-Flip Lab: research pipeline and paper-trading system for a small portfolio of independently researched bots. Paper trading only."
+requires-python = ">=3.12"
+dependencies = [
+    "numpy",
+    "pandas",
+    "scipy",
+    "yfinance",
+    "exchange_calendars",
+    "pyyaml",
+    "requests",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning", "ignore::FutureWarning"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["qlab*"]
+
+[project.scripts]
+qlab = "qlab.cli:main"

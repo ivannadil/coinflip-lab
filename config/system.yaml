@@ -1,0 +1,32 @@
+# System settings for the live (paper) side. Everything here is simulation.
+execution:
+  mode: paper              # the only value the code accepts; anything else refuses to start
+  broker: sim              # sim = local simulator (book of record). alpaca_paper mirrors orders when enabled below.
+  fractional_shares: true  # false = whole shares only (rounds down and reports the gap)
+  cash_buffer: 0.005       # buys are sized 0.5% under target so a higher auction price does not leave them short of cash
+  alpaca_paper:
+    enabled: false         # needs ALPACA_PAPER_KEY_ID / ALPACA_PAPER_SECRET_KEY in .env as well
+    base_url: https://paper-api.alpaca.markets
+
+costs:                     # per side, in basis points of traded value (same model as the backtests)
+  half_spread_bps: 0.5
+  slippage_bps: 1.0
+
+data:
+  refresh_on_tick: true          # re-download daily bars before the open and after the close
+  quote_provider: yahoo          # unofficial and possibly delayed; quotes older than the limit fail closed
+  max_quote_age_seconds: 900
+
+schedule:                  # minutes relative to the session's real open and close (exchange calendar, New York time)
+  pre_open_start_min: 60
+  pre_open_end_min: 12
+  post_open_delay_min: 5
+  pre_close_start_min: 40
+  pre_close_end_min: 15
+  order_cutoff_before_close_min: 12
+  post_close_delay_min: 10
+
+notifications:
+  discord_enabled: true          # used only when DISCORD_WEBHOOK_URL is set in .env
+  trade_batch_max: 20            # fills listed per message; the rest are counted
+  daily_digest: true

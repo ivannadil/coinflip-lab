@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# secrets never enter git
+.env
+.env.*
+!.env.example
+# regenerable or machine-local state
+data/cache/
+var/
+*.log
+.DS_Store

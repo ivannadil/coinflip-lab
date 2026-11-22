@@ -1,0 +1,31 @@
+# The bots the daily tick runs. Empty until a hypothesis passes its gates.
+#
+# stage:
+#   shadow     decisions are logged, no orders are sent
+#   paper      orders go to the paper broker
+#   control    a coin-flip twin of a real bot, traded like paper and reported separately
+#   suspended  flat; exits only
+#   retired    flat; exits only, then its cash returns to the reserve
+#
+# capital_fraction is capped by max_bot_capital_fraction in risk.yaml.
+# dd_halve / dd_suspend are drawdowns of the bot's own sleeve, set from the
+# bootstrap drawdown distribution in its research report before it goes live.
+#
+# Example (commented out on purpose):
+#
+# bots:
+#   - id: tom_spy_v1
+#     strategy: turn_of_month          # a name in qlab.strategies.incubator.REGISTRY
+#     params: {symbol: SPY, pre: 1, post: 3}
+#     stage: shadow
+#     capital_fraction: 0.20
+#     dd_halve: 0.06
+#     dd_suspend: 0.10
+#     card: research/hypotheses/H003-turn-of-month.md
+#   - id: tom_spy_v1_coin
+#     strategy: turn_of_month
+#     params: {symbol: SPY, pre: 1, post: 3}
+#     stage: control
+#     control: {mode: auto, seed: 11}   # auto = strategy's own coin-flip twin, else a time-shifted copy
+#     capital_fraction: 0.20
+bots: []

@@ -1,0 +1,8 @@
+# Central risk limits. The risk manager can only shrink or block an order.
+# Nothing here ever raises size to win back a loss.
+virtual_equity: 10000            # simulated dollars. Not real money.
+max_bot_capital_fraction: 0.25   # no bot may be given more than this share of the account
+max_gross_exposure: 1.0          # total positions / equity. 1.0 = no leverage
+daily_loss_halt: 0.01            # at -1% on the day, no new entries until the next session (exits still allowed)
+portfolio_drawdown_review: 0.05  # at -5% from the high-water mark, entries stop until `qlab review-clear`
+min_order_value: 1.0             # orders smaller than this many dollars are dropped
