@@ -11,3 +11,7 @@ data/cache/
 var/
 *.log
 .DS_Store
+# the live side's running output: regenerable from var/paper.db, or a local log
+reports/daily/
+reports/dashboard.html
+reports/ops/
