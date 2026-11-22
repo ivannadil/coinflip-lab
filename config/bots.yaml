@@ -51,6 +51,7 @@ bots:
   card_sha: 3bae1cb2af3f
   code_sha: 16a73ec-dirty
   promoted: '2026-11-22T01:34:43+00:00'
+  behaviour_sha: 16a4bf72e91e118b
 - id: h004_month_end_rebalancing_flow_v1_coin
   strategy: rebalance_flow
   params:
@@ -65,6 +66,7 @@ bots:
     seed: 11
   capital_fraction: 0.2
   card: research/hypotheses/H004-month-end-rebalancing-flow.md
+  behaviour_sha: 30bfc1b0a608b0a2
 - id: h007_month_end_treasuries_tlt_v1
   strategy: month_end_window
   params:
@@ -79,6 +81,7 @@ bots:
   card_sha: f9aef59a752a
   code_sha: 16a73ec-dirty
   promoted: '2026-11-22T01:34:44+00:00'
+  behaviour_sha: d598da556ede5961
 - id: h007_month_end_treasuries_tlt_v1_coin
   strategy: month_end_window
   params:
@@ -91,3 +94,4 @@ bots:
     seed: 12
   capital_fraction: 0.1
   card: research/hypotheses/H007-month-end-treasuries-tlt.md
+  behaviour_sha: 8fbfebeba2396d42

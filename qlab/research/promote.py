@@ -3,11 +3,22 @@
 A bot entry is a frozen copy of a passed card (strategy name, version, parameters)
 plus its kill rules, taken from the bootstrap drawdown ranges in its own report.
 New bots start in shadow: decisions are logged and no orders are sent.
+
+"Frozen" is checked, not assumed. Each entry carries a behaviour fingerprint: a hash
+of the weights its code produces on a fixed, made-up price history. If someone later
+edits the strategy code a listed bot uses, the fingerprint no longer matches, a test
+fails and `qlab status` says so. A changed rule is a new hypothesis and a new bot,
+never an edit to a promoted one.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import re
+from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import yaml
 
 from .. import config
@@ -17,6 +28,78 @@ from .runner import PipelineError, _read_report
 BOTS_FILE = config.ROOT / "config" / "bots.yaml"
 AUDITS = config.RESEARCH / "audits"
 MAX_FRACTION = 0.25
+
+
+def _fingerprint_panel(symbols: list[str]):
+    """Three years of made-up prices on the real calendar. They exist only so that the same code
+    always produces the same weights. They say nothing about markets."""
+    from .. import cal
+    from ..data.panel import Panel
+
+    sess = cal.sessions("2019-01-02", "2021-12-31")
+    i = np.arange(len(sess), dtype=float)
+    opens, closes = {}, {}
+    for k, sym in enumerate(symbols):
+        r_night = 0.004 * np.sin(i * (0.37 + 0.11 * k)) + 0.002 * np.cos(i * 0.051 * (k + 1))
+        r_day = 0.007 * np.sin(i * (0.23 + 0.07 * k) + k) + 0.003 * np.cos(i * 0.013 * (k + 2))
+        o, c, prev = np.empty(len(sess)), np.empty(len(sess)), 100.0 * (k + 1)
+        for j in range(len(sess)):
+            o[j] = prev * (1.0 + r_night[j])
+            c[j] = o[j] * (1.0 + r_day[j])
+            prev = c[j]
+        opens[sym], closes[sym] = o, c
+    o, c = pd.DataFrame(opens, index=sess), pd.DataFrame(closes, index=sess)
+    fields = {"o": o, "c": c, "h": np.maximum(o, c) * 1.001, "l": np.minimum(o, c) * 0.999,
+              "v": pd.DataFrame(1e6, index=sess, columns=o.columns), "raw_o": o.copy(), "raw_c": c.copy()}
+    aux = {"RF": pd.Series(0.02, index=sess), "VIX": pd.Series(15.0 + 10.0 * np.abs(np.sin(i / 50.0)), index=sess)}
+    return Panel(sess, fields, aux)
+
+
+def behaviour_sha(entry: dict) -> str:
+    """Fingerprint of what a bot entry decides on the fixed made-up history. It changes when the code
+    or the parameters behind the bot's weights change, and for no other reason."""
+    from ..strategies import incubator
+
+    strat = incubator.make(entry["strategy"], entry.get("params") or {})
+    if isinstance(entry.get("control"), dict):
+        from ..live.control import ControlTwin
+
+        strat = ControlTwin(strat, seed=int(entry["control"].get("seed", 1)), mode=str(entry["control"].get("mode", "auto")))
+    wn, wd = strat.weights(_fingerprint_panel(list(strat.symbols)))
+    h = hashlib.sha256(json.dumps({"strategy": entry["strategy"], "params": entry.get("params") or {},
+                                   "control": entry.get("control")}, sort_keys=True, default=str).encode())
+    for w in (wn, wd):
+        h.update(",".join(str(col) for col in w.columns).encode())
+        # rounded so that noise in the last bits cannot change it; "+ 0.0" turns -0.0 into 0.0
+        h.update((np.round(np.nan_to_num(w.to_numpy(dtype=float)), 6) + 0.0).tobytes())
+    return h.hexdigest()[:16]
+
+
+def frozen_report(bots_file: Path | str | None = None) -> dict[str, str]:
+    """For each listed bot: 'unchanged', 'CHANGED' or 'not sealed' (promoted before fingerprints existed)."""
+    path = Path(bots_file) if bots_file else config.ROOT / "config" / "bots.yaml"
+    bots = (yaml.safe_load(path.read_text()) or {}).get("bots") or [] if path.exists() else []
+    out: dict[str, str] = {}
+    for b in bots:
+        if not b.get("behaviour_sha"):
+            out[b["id"]] = "not sealed"
+        else:
+            out[b["id"]] = "unchanged" if behaviour_sha(b) == b["behaviour_sha"] else "CHANGED"
+    return out
+
+
+def seal() -> list[str]:
+    """Give a fingerprint to every listed bot that has none. It never replaces one, so it cannot be
+    used to wave a changed rule through."""
+    header, bots = _header_and_bots()
+    sealed = []
+    for b in bots:
+        if not b.get("behaviour_sha"):
+            b["behaviour_sha"] = behaviour_sha(b)
+            sealed.append(b["id"])
+    if sealed:
+        _write(header, bots)
+    return sealed
 
 
 def _header_and_bots() -> tuple[str, list]:
@@ -77,6 +160,8 @@ def promote(hyp_id: str, capital_fraction: float = 0.20, with_control: bool = Tr
             "stage": "control", "control": {"mode": "auto", "seed": int(control_seed)},
             "capital_fraction": float(capital_fraction), "card": str(card.path.relative_to(config.ROOT)),
         })
+    for e in added:
+        e["behaviour_sha"] = behaviour_sha(e)
     _write(header, bots + added)
     ledger.set_status(con, hyp_id, "SHADOW",
                       f"promoted to shadow as {bot_id} ({capital_fraction:.0%} of virtual capital; halve at "

@@ -30,6 +30,8 @@ Run commands from the lab folder. If your working folder is not already `/Users/
    - `alerts:` shows no ERROR or CRITICAL. Repeat any WARNING in your own words.
    - Each bot: its stage, what its rules asked for (the `rules asked for` line), what it holds, and its
      drawdown against its ladder. A shadow bot never holds anything: its decisions are logged only.
+   - Each bot's line says `rules unchanged since promotion`. `CHANGED` means strategy code a listed bot uses
+     was edited after it was promoted: that is an ERROR, whatever else looks fine.
    - Equity and positions: if `reports/daily/` has a report, read the newest one and confirm that the equity
      and each bot's positions in `status` match its closing figures, apart from anything filled at today's
      open. Nothing trades overnight. No report yet means the system has not finished a session: say so.

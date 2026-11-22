@@ -119,6 +119,15 @@ def cmd_noise(args) -> int:
 
 def cmd_promote(args) -> int:
     from .research import promote, runner
+    if args.seal:
+        sealed = promote.seal()
+        print("  sealed: " + ", ".join(sealed) if sealed else "  every listed bot already has a behaviour fingerprint")
+        for bot_id, state in promote.frozen_report().items():
+            print(f"  {bot_id}: rules {state}")
+        return 0
+    if not args.id:
+        print("  usage: qlab promote H0xx   (or: qlab promote --seal)")
+        return 2
     try:
         for e in promote.promote(args.id, capital_fraction=args.capital, with_control=not args.no_control, control_seed=args.seed):
             print(f"  added {e['id']} ({e['stage']}, {e['capital_fraction']:.0%} of virtual capital)")
@@ -186,7 +195,9 @@ def main(argv: list[str] | None = None) -> int:
     n.set_defaults(fn=cmd_noise)
 
     pr = sub.add_parser("promote", help="add a hypothesis that passed lockbox, audit and red team to the bot list (shadow)")
-    pr.add_argument("id")
+    pr.add_argument("id", nargs="?")
+    pr.add_argument("--seal", action="store_true",
+                    help="fingerprint listed bots that have none (never replaces one); shows whether each bot's rules changed")
     pr.add_argument("--capital", type=float, default=0.20, help="share of virtual capital (max 0.25)")
     pr.add_argument("--no-control", action="store_true", help="do not add a coin-flip control bot")
     pr.add_argument("--seed", type=int, default=11)

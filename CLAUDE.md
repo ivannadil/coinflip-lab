@@ -56,6 +56,12 @@ first batch) and live paper trading. Only T5 can confirm anything. A backtest on
 - If a result surprises you in the good direction, suspect a bug first.
 - Rejected ideas stay in the ledger and the registry. Do not rescue one with a filter. A changed rule is a
   new hypothesis with a new card and a new id.
+- A promoted bot's rules are frozen. Never change the behaviour of a strategy class that a bot in
+  `config/bots.yaml` uses: write a new class. Each entry carries a behaviour fingerprint; `qlab status` says
+  `rules unchanged since promotion` and `tests/test_promoted_frozen.py` fails if the code drifted. Never
+  edit a fingerprint. `qlab promote --seal` only fills in missing ones.
+- No `data refresh` and no pipeline runs while the market is open (`qlab status` shows `today:`). A refresh
+  during a session stores a half-finished bar for today.
 - At most six new hypotheses a week.
 
 ## Commands (run from the repo root)
@@ -65,7 +71,8 @@ first batch) and live paper trading. Only T5 can confirm anything. A backtest on
     .venv/bin/python -m qlab.cli research run H0xx     # pre-lockbox gates for a committed card
     .venv/bin/python -m qlab.cli research lockbox H0xx # the one lockbox look (refused twice)
     .venv/bin/python -m qlab.cli noise-test            # gate calibration on no-edge strategies
-    .venv/bin/python -m qlab.cli status                # live system health and positions (paper)
+    .venv/bin/python -m qlab.cli status                # live system health, calendar, data freshness, bots (paper)
+    .venv/bin/python -m qlab.cli monitor               # each bot since promotion against its history and its twins
     .venv/bin/python -m qlab.cli tick                  # one idempotent step of the daily schedule
     .venv/bin/python -m pytest                         # all tests
 

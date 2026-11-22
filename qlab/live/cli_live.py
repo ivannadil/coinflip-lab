@@ -172,6 +172,12 @@ def cmd_status(args) -> int:
               f"reserve ${broker.reserve():,.2f})")
         if not settings.bots:
             print("bots:          none configured (config/bots.yaml is empty)")
+        try:
+            from ..research import promote
+
+            frozen = promote.frozen_report(paths.config_dir / "bots.yaml")
+        except Exception as exc:  # noqa: BLE001 - a broken check is a finding, not a reason to hide the book
+            frozen = {b.id: f"could not be checked ({type(exc).__name__})" for b in settings.bots}
         for b in settings.bots:
             risk = state.bot_risk(b.id)
             is_funded = broker.is_funded(b.id)
@@ -180,7 +186,7 @@ def cmd_status(args) -> int:
             ladder = (f"halves at {b.dd_halve:.1%}, suspended at {b.dd_suspend:.1%}"
                       if b.dd_halve is not None and b.dd_suspend is not None else "no drawdown ladder")
             pos = ", ".join(f"{s} {p.qty:.3f}" for s, p in broker.positions(b.id).items()) or "flat"
-            print(f"  {b.id}  [{b.stage}]  {b.strategy}")
+            print(f"  {b.id}  [{b.stage}]  {b.strategy}  (rules {frozen.get(b.id, 'not sealed')} since promotion)")
             print(f"      funded ${funded:,.0f}, drawdown {bot_dd:.1%} ({ladder}), risk {risk['state']}, {pos}")
             if session:
                 asked = [{"segment": d["segment"], "symbol": d["symbol"], "weight": d["strategy_weight"]}

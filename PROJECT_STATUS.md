@@ -1,7 +1,7 @@
 # Project status
 
-Last updated: 2026-11-21, evening (first build, first research batch, schedule switched on). Everything is
-paper trading.
+Last updated: 2026-11-21, late evening (first build, first research batch, schedule switched on, weekly
+research scheduled). Everything is paper trading.
 
 ## Where things stand in one paragraph
 
@@ -10,8 +10,9 @@ The lab is built and tested. Twelve hypotheses were run through the full pipelin
 single lockbox look and a red-team review, and are listed in **shadow** with a coin-flip control bot each.
 Neither is proven; the red team rated both "weakened" and H007 starts on watch. **The daily schedule is on
 since the evening of 2026-11-21** (the owner's yes): the 5-minute tick runs under launchd, and two short
-Claude check-ins run on weekdays. The first live session is Monday 2026-11-23. The weekly research sprint and
-the monthly review are not scheduled. Discord and the broker paper account are not connected.
+Claude check-ins run on weekdays. The first live session is Monday 2026-11-23. On a second yes the same
+evening the weekly research sprint was scheduled for Saturdays (first run 2026-11-28). The monthly review is
+not scheduled. Discord and the broker paper account are not connected.
 
 ## What exists and how it was checked
 
@@ -32,9 +33,11 @@ the monthly review are not scheduled. Discord and the broker paper account are n
 | launchd tick job | **installed and loaded** (2026-11-21) | ran once through launchd on a closed-market day: exit 0, tick time recorded, empty error log. No live session has run yet |
 | Live price lookups (Yahoo through yfinance) | working on past data | official opens for 2026-11-20 match the cache; latest-price and VIX calls return and are rejected as stale on a weekend, as they should be. Never used inside a live window yet |
 | Daily Claude check-ins | **two desktop scheduled tasks created** (2026-11-21): `coinflip-morning-check`, `coinflip-evening-review` | see "Check-in test" below |
-| Weekly research and monthly review prompts; headless wrapper | written, not scheduled | wrapper syntax check only. The terminal `claude` on this Mac is not signed in, so the headless route cannot run until the owner signs it in |
+| Weekly research sprint | **desktop scheduled task created** (2026-11-21): `coinflip-weekly-research`, Saturdays about 10:00 Pacific | rehearsed only, see "Switch-on checks". No real sprint has run as a scheduled task |
+| Promoted rules are frozen and checked | working | each bot entry carries a behaviour fingerprint; a test fails and `Q status` says CHANGED if strategy code a listed bot uses is edited (tested with a planted edit) |
+| Monthly review prompt; headless wrapper | written, not scheduled | wrapper syntax check only. The terminal `claude` on this Mac is not signed in, so the headless route cannot run until the owner signs it in |
 
-Tests: 122 passing (`.venv/bin/python -m pytest`).
+Tests: 126 passing (`.venv/bin/python -m pytest`).
 
 **Switch-on checks (2026-11-21, a Saturday, so no live session was possible):**
 - The tick ran three times under launchd (one forced, two on its own five-minute timer), exit code 0 each
@@ -49,6 +52,11 @@ Tests: 122 passing (`.venv/bin/python -m pytest`).
   anything. That run used the model the app picked (`claude-opus-4-6`). The session-day branch of the
   checklist (reading the report, `Q monitor`, `Q note`) has not run in a scheduled session yet; the same
   commands work by hand.
+- The research sprint was rehearsed from the app's scheduler with its dry-run flag set
+  (`var/SPRINT_DRY_RUN`, removed afterwards): it read its checklist, ran the preflight, noticed uncommitted
+  changes it had not made (mine, since committed), counted 126 tests, found it had web search, a page
+  reader and general-purpose agents (it will run the lab's roles by handing each agent its role file), and
+  stopped without writing anything.
 
 ## Research
 
@@ -71,28 +79,33 @@ Lockbox figures (T4, 2022-01-03 to 2026-11-20, one look each): H004 +4.9% a year
 
 ## Needs you
 
-1. **Keep the Mac awake at the decision times, or decide not to.** Nothing runs with the lid closed. The two
-   survivors decide near the close, so the window that matters most is 12:20 to 13:15 Pacific on trading days
-   (09:20 to 10:15 on an early-close day such as 11-27); the pre-open window is 05:30 to 06:18 Pacific. A
-   missed window is logged and skipped. `OPERATIONS.md` has the options, including a scheduled wake that needs
-   your password.
+The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
+
+1. **Keep the Mac awake at the decision times.** Plugged in, lid open, Claude app running. The window that
+   matters most is 12:20 to 12:45 Pacific on trading days (09:20 to 09:45 on an early-close day such as
+   11-27); the pre-open window is 05:30 to 06:18. A missed window is logged and skipped. A bot needs at
+   least ten shadow sessions with matching decisions before it can move to paper.
 2. **Discord webhook:** create it, then `ops/set-secret.sh DISCORD_WEBHOOK_URL` in a terminal, then
    `Q notify-test`. Until then every message goes to `var/logs/notifications.jsonl` and `reports/ops/notes.md`.
-3. **The check-ins' model and permission mode.** They were saved in Bypass permissions mode and ran on
-   `claude-opus-4-6` in the test. Both can be changed by editing the task in the Claude app (Scheduled).
-4. **A yes or no on scheduling the weekly research sprint and the monthly review.** Not scheduled. The
-   research sprint is the expensive one (hours, a large model, edits this project).
+3. **The scheduled tasks' model, permission mode and folder.** All three were saved in Bypass permissions
+   mode and run from `~/Desktop/Claude`; the morning check's test run used `claude-opus-4-6`. Each can be
+   changed by editing the task in the Claude app (Scheduled, the task, the pencil).
+4. **Promotions.** Nothing moves from shadow to paper, and no new idea enters the bot list, without the
+   owner's yes. The weekly sprint lists what is ready here.
 5. **Optional Alpaca paper account and keys** (`ops/set-secret.sh ALPACA_PAPER_KEY_ID`, then
    `ALPACA_PAPER_SECRET_KEY`), then `execution.alpaca_paper.enabled: true` in `config/system.yaml`.
 6. **A decision on the proposed gate change** (validation mean at least 30% of development mean), described
    at the end of the 2026-11-21 research log entry.
+7. **The monthly review** is not scheduled. Ask for it when wanted.
 
 ## Next (for the next working session)
 
 1. Read the first live session (Monday 2026-11-23): `Q status`, `reports/daily/2026-11-23.md`,
    `reports/ops/notes.md`, `var/logs/tick.log`. Check which windows ran, that the opening fills of the
    control bots were booked at the official open, that the near-close quotes were fresh, and what the
-   decision check found. Fix what the first live day shows before anything else.
+   decision check found. Fix what the first live day shows before anything else. (The scheduled research
+   sprint may only diagnose live-side problems and list them here; fixing the live code is for a session the
+   owner is watching.)
    H004's November window is the last five sessions: 11-23, 11-24, 11-25, 11-27 (early close) and 11-30.
    Its first decision was due at the close of 11-20, before the system existed, so the shadow log starts
    inside the window. H007 holds 11-25, 11-27 and 11-30, entering at the close of 11-24. The market is closed
@@ -123,8 +136,12 @@ Lockbox figures (T4, 2022-01-03 to 2026-11-20, one look each): H004 +4.9% a year
   would be less brittle; not changed the night before the first live session.
 - The closing prices used to book the close are Yahoo's about ten minutes after the bell. If Yahoo corrects a
   close later, the book keeps the earlier figure.
-- The daily check-ins run from `~/Desktop/Claude` in Bypass permissions mode, so this project's guard hook and
-  allow-list do not apply to them; their limits are written in the task prompt and the checklist.
+- The three scheduled Claude tasks run from `~/Desktop/Claude` in Bypass permissions mode, so this project's
+  guard hook, allow-list and agent files do not load for them; their limits are written in the task prompt
+  and the checklist. The research sprint reads the web and can run commands with nobody watching: that is
+  the largest exposure in the setup. It is fenced by its instructions, by the frozen-rules test, and by the
+  fact that everything it can reach here is paper.
+- The research sprint has only been rehearsed. Its first real run is Saturday 2026-11-28.
 - The first hypotheses were proposed by a model that has read about markets up to mid-2026. Only data after
   that, and the forward record, are fully clean.
 - `claude --help` on this machine (2.1.287) does not list `--max-turns`; the wrapper relies on
