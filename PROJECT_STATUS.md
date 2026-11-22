@@ -1,7 +1,7 @@
 # Project status
 
 Last updated: 2026-11-21, late evening (first build, first research batch, schedule switched on, weekly
-research scheduled). Everything is paper trading.
+research scheduled, Discord connected). Everything is paper trading.
 
 ## Where things stand in one paragraph
 
@@ -12,7 +12,8 @@ Neither is proven; the red team rated both "weakened" and H007 starts on watch. 
 since the evening of 2026-11-21** (the owner's yes): the 5-minute tick runs under launchd, and two short
 Claude check-ins run on weekdays. The first live session is Monday 2026-11-23. On a second yes the same
 evening the weekly research sprint was scheduled for Saturdays (first run 2026-11-28). The monthly review is
-not scheduled. Discord and the broker paper account are not connected.
+not scheduled. **Discord is connected** (the owner stored the webhook himself on 2026-11-21). The broker
+paper account is not connected; the built-in simulator is the book.
 
 ## What exists and how it was checked
 
@@ -40,6 +41,8 @@ not scheduled. Discord and the broker paper account are not connected.
 Tests: 126 passing (`.venv/bin/python -m pytest`).
 
 **Switch-on checks (2026-11-21, a Saturday, so no live session was possible):**
+- Discord: the owner's `Q notify-test` was delivered (HTTP 200), and so was an ops note sent from the bare
+  environment the background job runs in. Nothing in Discord was created or changed by Claude.
 - The tick ran three times under launchd (one forced, two on its own five-minute timer), exit code 0 each
   time, nothing in the error log. A tick takes about 0.3 seconds when nothing is due.
 - A full data refresh in the bare environment launchd gives the job took 39 seconds: 23 series, all through
@@ -85,8 +88,8 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
    matters most is 12:20 to 12:45 Pacific on trading days (09:20 to 09:45 on an early-close day such as
    11-27); the pre-open window is 05:30 to 06:18. A missed window is logged and skipped. A bot needs at
    least ten shadow sessions with matching decisions before it can move to paper.
-2. **Discord webhook:** create it, then `ops/set-secret.sh DISCORD_WEBHOOK_URL` in a terminal, then
-   `Q notify-test`. Until then every message goes to `var/logs/notifications.jsonl` and `reports/ops/notes.md`.
+2. ~~Discord webhook~~ Done by the owner on 2026-11-21. To move the messages to another channel, make a
+   webhook there and run `ops/set-secret.sh DISCORD_WEBHOOK_URL` again.
 3. **The scheduled tasks' model, permission mode and folder.** All three were saved in Bypass permissions
    mode and run from `~/Desktop/Claude`; the morning check's test run used `claude-opus-4-6`. Each can be
    changed by editing the task in the Claude app (Scheduled, the task, the pencil).

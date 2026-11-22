@@ -101,6 +101,12 @@ means a skipped trade, nothing worse. The daily report says which windows were m
 Each reads the value from the keyboard without showing it and writes `.env` readable only by you. Then
 `Q notify-test` sends a test message. Without a webhook, every message goes to `var/logs/notifications.jsonl`.
 
+The Discord webhook was set by the owner on 2026-11-21 and tested. What arrives in that channel, all labelled
+PAPER: a pre-open check on each trading morning, simulated fills (the control bots, until a real bot reaches
+paper stage), warnings and errors (a skipped window, stale data, a drawdown limit), the daily report after
+the close, and the notes of the Claude check-ins and the weekly research sprint. To send them somewhere else,
+make a webhook in that channel and run the first command again; the new address replaces the old one.
+
 Discord webhook: in your server, Server Settings > Integrations > Webhooks > New Webhook, pick the channel,
 Copy Webhook URL. Anyone with that URL can post to the channel, so treat it as a password.
 
