@@ -7,8 +7,11 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 
 from . import config
+
+_STARTED = time.time()  # when this process began; the tick warns when one run takes minutes
 
 
 def _guard() -> None:
@@ -220,6 +223,7 @@ def main(argv: list[str] | None = None) -> int:
         pass
 
     args = ap.parse_args(argv)
+    args.process_started = _STARTED
     handler = getattr(args, "fn", None) or getattr(args, "func")
     return int(handler(args) or 0)
 

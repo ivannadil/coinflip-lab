@@ -22,6 +22,9 @@ Rules that do not bend:
   * Orders come only from versioned strategy code. No model decides a trade here.
   * Every order passes the central risk manager, which can shrink or block, never grow.
   * One tick at a time (lock file), and re-running a phase cannot duplicate an order.
+  * A live run reads the clock after start-up and again before every decision, never
+    only at launch: on 2026-11-23 a run that took 13 minutes to get going acted on its
+    launch time and so let the closing window pass. A run that takes minutes warns.
 
 `replay(date)` walks the same four phases for a past session from cached data, in a
 sandbox that never touches the real paper book and never sends a notification.
@@ -33,6 +36,7 @@ import fcntl
 import logging
 import math
 import shutil
+import time
 from dataclasses import dataclass, field
 from logging.handlers import RotatingFileHandler
 
@@ -60,6 +64,7 @@ from .state import StateStore
 NY = "America/New_York"
 ORDER_PHASES = ("PRE_OPEN", "PRE_CLOSE")
 RETRY_BACKOFF_MIN = 30
+SLOW_TICK_SECONDS = 180     # a run longer than this sends a warning, at most once a day
 
 
 class TickBusy(RuntimeError):
@@ -76,6 +81,11 @@ def _as_ny(now) -> pd.Timestamp:
         return pd.Timestamp.now(tz=NY)
     ts = pd.Timestamp(now)
     return ts.tz_localize(NY) if ts.tzinfo is None else ts.tz_convert(NY)
+
+
+def _wall_clock() -> pd.Timestamp:
+    """The real time in New York. A live run calls this before every decision (tests replace it)."""
+    return pd.Timestamp.now(tz=NY)
 
 
 def _clean_weight(x) -> float:
@@ -152,11 +162,19 @@ class Runtime:
     log: logging.Logger
     mirror: object = None
     now: pd.Timestamp | None = None
+    live_clock: object = None  # callable on a live run; None on a replay or in a test (time stands still)
     _strategies: dict = field(default_factory=dict)
 
     def clock(self) -> str:
         ts = self.now if self.now is not None else pd.Timestamp.now(tz=NY)
         return ts.tz_convert("UTC").isoformat(timespec="seconds")
+
+    def time_now(self, fallback: pd.Timestamp) -> pd.Timestamp:
+        """The real time on a live run (read again now); `fallback` when time is simulated."""
+        if self.live_clock is None:
+            return fallback
+        self.now = self.live_clock()
+        return self.now
 
     def sched(self) -> dict:
         return self.settings.system["schedule"]
@@ -532,7 +550,7 @@ def _pre_open(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp, w: dict) -> dict:
         _, wd = strat.weights(ext)
         desired = {s: _clean_weight(wd.loc[T, s]) for s in strat.symbols}
         ref = {s: float(base.fields["raw_c"].loc[prev, s]) for s in strat.symbols}
-        _route(rt, book, bot, strat, TIF.OPG, "day", S, desired, ref, set(), now <= w["pre_open"][1])
+        _route(rt, book, bot, strat, TIF.OPG, "day", S, desired, ref, set(), rt.time_now(now) <= w["pre_open"][1])
     if bots and len(stale) == len(bots):
         return _retry(rt, S, "PRE_OPEN", f"last bar is not {_d(prev)} (data is stale)")
     if stale:
@@ -626,7 +644,8 @@ def _pre_close(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp, w: dict) -> dict
         desired = {s: _clean_weight(wn.loc[nxt, s]) for s in strat.symbols}
         ref = {s: fresh[s].price for s in need}
         proxy = set(strat.symbols) if strat.near_close_proxy else set()
-        _route(rt, book, bot, strat, TIF.CLS, "night", _d(nxt), desired, ref, proxy, now <= w["close_cutoff"])
+        _route(rt, book, bot, strat, TIF.CLS, "night", _d(nxt), desired, ref, proxy,
+               rt.time_now(now) <= w["close_cutoff"])
     if bots and len(stale) == len(bots):
         return _retry(rt, S, "PRE_CLOSE", "quotes are missing or older than the limit")
     if stale:
@@ -827,8 +846,18 @@ def _skip_window(rt: Runtime, S: str, phase: str, out: dict) -> None:
     out["skipped"].append(f"{S}:{phase}")
 
 
-def _tick_locked(rt: Runtime, now: pd.Timestamp) -> dict:
-    rt.now = now
+def _tick_locked(rt: Runtime, now: pd.Timestamp, clock=None) -> dict:
+    """Run what is due. With `clock` (a live run) the time is read again before every decision."""
+
+    def current() -> pd.Timestamp:
+        nonlocal now
+        if clock is not None:
+            now = clock()
+        rt.now = now
+        return now
+
+    rt.live_clock = clock
+    current()
     out: dict = {"now": now.isoformat(), "session": None, "market": "closed", "ran": [], "skipped": [],
                  "pending": [], "failed": []}
     today = now.tz_localize(None).normalize()
@@ -836,8 +865,9 @@ def _tick_locked(rt: Runtime, now: pd.Timestamp) -> dict:
 
     # 1) bookkeeping for earlier sessions that never had their close booked (e.g. the Mac was asleep)
     for s in rt.state.unfinished_sessions(before=_d(today)):
-        if not _backoff(rt, s, "POST_CLOSE", now):
-            _run_phase(rt, s, "POST_CLOSE", lambda s=s: _post_close(rt, pd.Timestamp(s), now), out)
+        t = current()
+        if not _backoff(rt, s, "POST_CLOSE", t):
+            _run_phase(rt, s, "POST_CLOSE", lambda s=s, t=t: _post_close(rt, pd.Timestamp(s), t), out)
 
     # 2) today's session
     if not cal.is_session(today):
@@ -859,39 +889,70 @@ def _tick_locked(rt: Runtime, now: pd.Timestamp) -> dict:
         return fn
 
     if not rt.state.phase_final(S, "PRE_OPEN"):
-        if w["pre_open"][0] <= now <= w["pre_open"][1]:
-            _run_phase(rt, S, "PRE_OPEN", order_phase("PRE_OPEN", lambda: _pre_open(rt, today, now, w)), out)
-        elif now > w["pre_open"][1]:
+        t = current()
+        if w["pre_open"][0] <= t <= w["pre_open"][1]:
+            _run_phase(rt, S, "PRE_OPEN", order_phase("PRE_OPEN", lambda: _pre_open(rt, today, t, w)), out)
+        elif t > w["pre_open"][1]:
             _skip_window(rt, S, "PRE_OPEN", out)
-    if not rt.state.phase_final(S, "POST_OPEN") and now >= w["post_open_from"]:
-        _run_phase(rt, S, "POST_OPEN", lambda: _post_open(rt, today, now), out)
+    if not rt.state.phase_final(S, "POST_OPEN"):
+        t = current()
+        if t >= w["post_open_from"]:
+            _run_phase(rt, S, "POST_OPEN", lambda: _post_open(rt, today, t), out)
     if not rt.state.phase_final(S, "PRE_CLOSE"):
-        if w["pre_close"][0] <= now <= w["pre_close"][1]:
-            _run_phase(rt, S, "PRE_CLOSE", order_phase("PRE_CLOSE", lambda: _pre_close(rt, today, now, w)), out)
-        elif now > w["pre_close"][1]:
+        t = current()
+        if w["pre_close"][0] <= t <= w["pre_close"][1]:
+            _run_phase(rt, S, "PRE_CLOSE", order_phase("PRE_CLOSE", lambda: _pre_close(rt, today, t, w)), out)
+        elif t > w["pre_close"][1]:
             _skip_window(rt, S, "PRE_CLOSE", out)
-    if not rt.state.phase_final(S, "POST_CLOSE") and now >= w["post_close_from"] \
-            and not _backoff(rt, S, "POST_CLOSE", now):
-        _run_phase(rt, S, "POST_CLOSE", lambda: _post_close(rt, today, now), out)
+    if not rt.state.phase_final(S, "POST_CLOSE"):
+        t = current()
+        if t >= w["post_close_from"] and not _backoff(rt, S, "POST_CLOSE", t):
+            _run_phase(rt, S, "POST_CLOSE", lambda: _post_close(rt, today, t), out)
+    out["now"] = current().isoformat()
     return out
 
 
+def _check_speed(rt: Runtime, out: dict, started: float) -> None:
+    """Warn, at most once a day, when one run took minutes: the scheduler starts no other run meanwhile."""
+    took = max(0.0, time.time() - started)
+    out["seconds"] = round(took, 1)
+    if took < SLOW_TICK_SECONDS:
+        return
+    day = out.get("session") or _d(rt.now.tz_localize(None))
+    _alert(rt, day, "WARNING", f"Slow tick: one run took {took / 60:.0f} minutes",
+           f"A run normally takes a few seconds; this one took {took / 60:.1f} minutes, and no other run starts "
+           "while one is going. The Mac is probably short of memory or busy. Each run still acts on the real time, "
+           "but an order window can be missed if runs keep taking this long.", key="slow_tick")
+
+
 def tick(now=None, *, paths: Paths | None = None, settings: Settings | None = None, quotes=None,
-         refresh="default", notifier=None) -> dict:
-    """Run whatever is due right now. Safe to call as often as you like."""
+         refresh="default", notifier=None, started: float | None = None) -> dict:
+    """Run whatever is due right now. Safe to call as often as you like.
+
+    With `now` (tests, replays) that one time is used throughout. Without it this is a live run:
+    the clock is read after start-up and again before each decision, so a run that was slow to
+    get going acts on the real time, not on its launch time. `started` is when the process began
+    (epoch seconds, from the command line); a live run that took minutes sends a warning.
+    """
+    started = time.time() if started is None else float(started)
+    fixed = now is not None
     paths = (paths or Paths.live()).ensure()
     settings = settings or load_settings(paths)
     _require_paper(settings)
-    now = _as_ny(now)
     try:
         with _lock(paths):
             rt = build_runtime(paths, settings, quotes=quotes, refresh=refresh, notifier=notifier)
             try:
-                return _tick_locked(rt, now)
+                if fixed:
+                    return _tick_locked(rt, _as_ny(now))
+                out = _tick_locked(rt, _wall_clock(), clock=_wall_clock)
+                _check_speed(rt, out, started)
+                return out
             finally:
                 rt.close()
     except TickBusy:
-        return {"now": now.isoformat(), "busy": True, "ran": [], "skipped": [], "pending": [], "failed": []}
+        when = _as_ny(now) if fixed else _wall_clock()
+        return {"now": when.isoformat(), "busy": True, "ran": [], "skipped": [], "pending": [], "failed": []}
 
 
 def replay(session_date, to=None, *, bots: list[BotSpec] | None = None, bots_file=None, fresh: bool = False,

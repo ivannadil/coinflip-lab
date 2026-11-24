@@ -1,7 +1,7 @@
 # Project status
 
-Last updated: 2026-11-21, late evening (first build, first research batch, schedule switched on, weekly
-research scheduled, Discord connected). Everything is paper trading.
+Last updated: 2026-11-23, evening (first live day; the tick fixed after it missed the closing window).
+Everything is paper trading.
 
 ## Where things stand in one paragraph
 
@@ -9,8 +9,10 @@ The lab is built and tested. Twelve hypotheses were run through the full pipelin
 (H004 month-end rebalancing flow, H007 month-end Treasuries) passed their gates, an independent audit, their
 single lockbox look and a red-team review, and are listed in **shadow** with a coin-flip control bot each.
 Neither is proven; the red team rated both "weakened" and H007 starts on watch. **The daily schedule is on
-since the evening of 2026-11-21** (the owner's yes): the 5-minute tick runs under launchd, and two short
-Claude check-ins run on weekdays. The first live session is Monday 2026-11-23. On a second yes the same
+since the evening of 2026-11-21** (the owner's yes): the tick runs under launchd (every 2 minutes since
+2026-11-23), and two short Claude check-ins run on weekdays. The first live session, Monday 2026-11-23, ran
+three of its four phases; the closing window was missed and the cause fixed that evening (see "First live
+day" below). On a second yes the same
 evening the weekly research sprint was scheduled for Saturdays (first run 2026-11-28). The monthly review is
 not scheduled. **Discord is connected** (the owner stored the webhook himself on 2026-11-21). The broker
 paper account is not connected; the built-in simulator is the book.
@@ -31,14 +33,32 @@ paper account is not connected; the built-in simulator is the book.
 | Daily report and digest say what each bot decided (shadow bots included) | working | test; seen on the replayed October month-end |
 | Alpaca paper adapter | built, disabled | offline guard tests only (refuses non-paper URL and non-PK keys); never connected |
 | Monitor (each bot since promotion against its history and its twins) | working | run on the post-cutoff slice |
-| launchd tick job | **installed and loaded** (2026-11-21) | ran once through launchd on a closed-market day: exit 0, tick time recorded, empty error log. No live session has run yet |
+| launchd tick job | **installed and loaded** (2026-11-21); **reinstalled 2026-11-23** at app priority (`ProcessType Interactive`, was `Background`), every 2 minutes (was 5) | first live day below; after the reinstall, three runs under the new job exited 0 with an empty error log |
+| Live runs read the clock after start-up and before each decision; a run over 3 minutes warns | working (2026-11-23) | tests: a 13-minute start-up still runs the closing phase; a cutoff passing mid-phase refuses the order; one slow-run warning a day |
 | Live price lookups (Yahoo through yfinance) | working on past data | official opens for 2026-11-20 match the cache; latest-price and VIX calls return and are rejected as stale on a weekend, as they should be. Never used inside a live window yet |
 | Daily Claude check-ins | **two desktop scheduled tasks created** (2026-11-21): `coinflip-morning-check`, `coinflip-evening-review` | see "Check-in test" below |
 | Weekly research sprint | **desktop scheduled task created** (2026-11-21): `coinflip-weekly-research`, Saturdays about 10:00 Pacific | rehearsed only, see "Switch-on checks". No real sprint has run as a scheduled task |
 | Promoted rules are frozen and checked | working | each bot entry carries a behaviour fingerprint; a test fails and `Q status` says CHANGED if strategy code a listed bot uses is edited (tested with a planted edit) |
 | Monthly review prompt; headless wrapper | written, not scheduled | wrapper syntax check only. The terminal `claude` on this Mac is not signed in, so the headless route cannot run until the owner signs it in |
 
-Tests: 126 passing (`.venv/bin/python -m pytest`).
+Tests: 130 passing (`.venv/bin/python -m pytest`).
+
+**First live day (Monday 2026-11-23):**
+- PRE_OPEN, POST_OPEN and POST_CLOSE ran. The two coin-flip controls bought IEF and TLT at the official open.
+  All six Discord messages were delivered; both check-ins ran (05:46 and 13:26 Pacific). The decision check
+  recomputed 6 decisions on final data: 0 differed. Paper equity $10,014.08 (+0.14%), from the controls only.
+- PRE_CLOSE was SKIPPED: no run happened inside 15:20 to 15:45 New York. The Mac was awake (no sleep in
+  `pmset -g log`). A run launched at 15:11:32 took 13 minutes; `tick()` read the clock before start-up, so it
+  acted as if it were 15:11 and did nothing, and launchd started no other run until 15:50. The job had
+  `ProcessType Background`, which lets macOS throttle it, and the Mac was swapping. Earlier that day runs were
+  19 to 36 minutes apart three more times.
+- Effects: no overnight decision logged for either shadow bot; the controls held IEF and TLT overnight because
+  their exits at the close never went out (the next open puts them back on their rules).
+- Fixed that evening, on the owner's yes: the clock is read after start-up and before each decision (and
+  again for the order cutoff), a run over 3 minutes posts a "Slow tick" warning once a day, and the job was
+  reinstalled at app priority every 2 minutes.
+- SPY fell 3.6% on 11-20 and rose 4.7% on 11-23; a fresh Yahoo download matched the cache. The cached
+  11-23 close (722.51, taken at 16:13) differs from Yahoo's later figure (722.29) by 3 bp.
 
 **Switch-on checks (2026-11-21, a Saturday, so no live session was possible):**
 - Discord: the owner's `Q notify-test` was delivered (HTTP 200), and so was an ops note sent from the bare
@@ -87,7 +107,8 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 1. **Keep the Mac awake at the decision times.** Plugged in, lid open, Claude app running. The window that
    matters most is 12:20 to 12:45 Pacific on trading days (09:20 to 09:45 on an early-close day such as
    11-27); the pre-open window is 05:30 to 06:18. A missed window is logged and skipped. A bot needs at
-   least ten shadow sessions with matching decisions before it can move to paper.
+   least ten shadow sessions with matching decisions before it can move to paper. (On 11-23 the window was
+   missed with the Mac awake, because the job ran at background priority; fixed that evening.)
 2. ~~Discord webhook~~ Done by the owner on 2026-11-21. To move the messages to another channel, make a
    webhook there and run `ops/set-secret.sh DISCORD_WEBHOOK_URL` again.
 3. **The scheduled tasks' model, permission mode and folder.** All three were saved in Bypass permissions
@@ -103,10 +124,11 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
 ## Next (for the next working session)
 
-1. Read the first live session (Monday 2026-11-23): `Q status`, `reports/daily/2026-11-23.md`,
-   `reports/ops/notes.md`, `var/logs/tick.log`. Check which windows ran, that the opening fills of the
-   control bots were booked at the official open, that the near-close quotes were fresh, and what the
-   decision check found. Fix what the first live day shows before anything else. (The scheduled research
+1. Read Tuesday 2026-11-24, the first day with the fixed tick: `Q status`, `reports/daily/2026-11-24.md`,
+   `reports/ops/notes.md`, `var/logs/tick.log`. Check that PRE_CLOSE ran inside 15:20 to 15:45 New York (it
+   has never run live), that its near-close quotes were fresh, whether any "Slow tick" warning was sent, and
+   how far apart runs were (`log show --predicate 'eventMessage CONTAINS "service inactive:
+   com.coinfliplab.tick"'`). H007's first decision of the month is due in that window. (The scheduled research
    sprint may only diagnose live-side problems and list them here; fixing the live code is for a session the
    owner is watching.)
    H004's November window is the last five sessions: 11-23, 11-24, 11-25, 11-27 (early close) and 11-30.

@@ -5,6 +5,9 @@ notifier can only write to a file. Times are New York times.
 """
 import json
 import math
+import plistlib
+import time
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -209,6 +212,88 @@ def test_only_one_tick_runs_at_a_time(lab):  # noqa: F811
         out = lab.tick(f"{T} 15:30", s)
     assert out.get("busy") is True and out["ran"] == []
     assert f"{T}:PRE_CLOSE" in lab.tick(f"{T} 15:31", s)["ran"]
+
+
+# ---------------------------------------------------------------------- the real clock
+class FakeClock:
+    """Stands in for the wall clock on a live run; a test moves `t` to make time pass."""
+
+    def __init__(self, when: str):
+        self.t = ny(when)
+
+    def __call__(self):
+        return self.t
+
+
+def live_tick(lab_, settings, quotes=None, started=None):
+    """A run the way the scheduler starts one: no `now`, so the tick reads the (fake) clock itself."""
+    from qlab.notify.discord import Notifier
+
+    q = quotes if quotes is not None else qmod.ReplayQuotes(pd.Timestamp(T))
+    return tick_mod.tick(paths=lab_.paths, settings=settings, quotes=q, refresh=None,
+                         notifier=Notifier(lab_.paths, env={}), started=started)
+
+
+def test_a_run_that_is_slow_to_start_acts_on_the_real_time(lab, monkeypatch):  # noqa: F811
+    # 2026-11-23: a run launched at 15:11 took 13 minutes to get going, still believed it was 15:11,
+    # and did nothing; no other run started before 15:50, so the closing window passed.
+    write_cache()
+    s = make_settings([overnight()])
+    clock = FakeClock(f"{T} 15:11")
+    monkeypatch.setattr(tick_mod, "_wall_clock", clock)
+    real_build = tick_mod.build_runtime
+
+    def slow_build(*a, **kw):
+        clock.t = ny(f"{T} 15:24")                     # thirteen minutes pass while the run starts up
+        return real_build(*a, **kw)
+
+    monkeypatch.setattr(tick_mod, "build_runtime", slow_build)
+    out = live_tick(lab, s)
+    assert f"{T}:PRE_CLOSE" in out["ran"] and out["now"].startswith(f"{T}T15:24")
+    b = lab.broker()
+    (o,) = b.orders(session=T)
+    assert o.tif is TIF.CLS and o.state is OrderState.ACCEPTED
+    b.close()
+
+
+def test_a_close_order_is_refused_when_the_cutoff_passes_during_the_phase(lab, monkeypatch):  # noqa: F811
+    write_cache()
+    s = make_settings([overnight()])
+    clock = FakeClock(f"{T} 15:44")                    # inside the window (15:20 to 15:45)
+    monkeypatch.setattr(tick_mod, "_wall_clock", clock)
+
+    class SlowQuotes(qmod.ReplayQuotes):
+        def latest(self, symbols, now):
+            clock.t = ny(f"{T} 15:49")                 # the quotes took five minutes: past the 15:48 cutoff
+            return super().latest(symbols, now)
+
+    out = live_tick(lab, s, quotes=SlowQuotes(pd.Timestamp(T)))
+    detail = out["detail"][f"{T}:PRE_CLOSE"]
+    assert detail["orders"] == 0 and detail["rejected"] == 1
+    b = lab.broker()
+    (o,) = b.orders(session=T)
+    assert o.state is OrderState.REJECTED and "cutoff" in o.reason
+    b.close()
+
+
+def test_a_slow_run_warns_once_a_day_and_a_quick_one_says_nothing(lab, monkeypatch):  # noqa: F811
+    write_cache()
+    s = make_settings([overnight()])
+    monkeypatch.setattr(tick_mod, "_wall_clock", FakeClock(f"{T} 11:00"))      # nothing is due at 11:00
+    quick = live_tick(lab, s)
+    assert quick["seconds"] < tick_mod.SLOW_TICK_SECONDS
+    assert not [n for n in lab.notifications() if "Slow tick" in n["title"]]
+    for _ in range(2):
+        assert live_tick(lab, s, started=time.time() - 13 * 60)["seconds"] >= 13 * 60
+    slow = [n for n in lab.notifications() if "Slow tick" in n["title"]]
+    assert len(slow) == 1 and slow[0]["severity"] == "WARNING" and "13 minutes" in slow[0]["title"]
+
+
+def test_the_scheduler_job_runs_often_at_app_priority():
+    tpl = Path(__file__).resolve().parents[1] / "ops" / "launchd" / "com.coinfliplab.tick.plist.template"
+    job = plistlib.loads(tpl.read_text().replace("__REPO__", "/tmp/lab").encode())
+    assert job["ProcessType"] == "Interactive"         # Background let one run take 13 minutes (2026-11-23)
+    assert job["StartInterval"] <= 120                 # about twelve runs inside each 25-minute order window
 
 
 def test_refuses_any_mode_but_paper(lab, monkeypatch):  # noqa: F811

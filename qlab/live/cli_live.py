@@ -40,7 +40,7 @@ def _paths(args) -> Paths:
 
 
 def cmd_tick(args) -> int:
-    out = tick_mod.tick()
+    out = tick_mod.tick(started=getattr(args, "process_started", None))
     if out.get("busy"):
         return 0
     if out["ran"] or out["skipped"] or out["failed"] or args.verbose:
@@ -281,7 +281,7 @@ def register(subparsers) -> None:
         p.set_defaults(func=func)
         return p
 
-    p = add("tick", cmd_tick, "run whatever phase is due now (the scheduler calls this every 5 minutes)")
+    p = add("tick", cmd_tick, "run whatever phase is due now (the scheduler calls this every 2 minutes)")
     p.add_argument("--verbose", action="store_true", help="print a line even when nothing was due")
     p = add("replay", cmd_replay, "re-run past session(s) from cached data in a sandbox (never the real book)")
     p.add_argument("--date", required=True, help="first session, YYYY-MM-DD")

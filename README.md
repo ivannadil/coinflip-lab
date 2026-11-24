@@ -13,7 +13,7 @@ A separate red-team agent, whose whole job is to show a result is false, rated b
 
 ## How it was built
 
-I set the goal and the ground rules: beat a coin flip honestly, paper money only, commit every hypothesis before testing it, and look at the lockbox once. Claude Code agents wrote the code and do the research under those rules, which are written out in `CLAUDE.md` and `docs/MASTER-PROMPT.md`. A job that runs every five minutes handles the paper book on trading days, and scheduled check-ins review it. 126 tests cover the engine, the statistics and the safety switches.
+I set the goal and the ground rules: beat a coin flip honestly, paper money only, commit every hypothesis before testing it, and look at the lockbox once. Claude Code agents wrote the code and do the research under those rules, which are written out in `CLAUDE.md` and `docs/MASTER-PROMPT.md`. A job that runs every two minutes handles the paper book on trading days, and scheduled check-ins review it. 126 tests cover the engine, the statistics and the safety switches.
 
 ## Where to look
 

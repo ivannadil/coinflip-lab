@@ -7,7 +7,7 @@ Run commands from `~/coinflip-lab`. `Q` below stands for `.venv/bin/python -m ql
 
 | Layer | What | How it is started | Needs |
 |---|---|---|---|
-| The tick | Deterministic Python, no AI. Decides from New York time and the exchange calendar which phase is due. | launchd job every 5 minutes (`ops/install.sh --yes`) | Mac awake, you logged in |
+| The tick | Deterministic Python, no AI. Decides from New York time and the exchange calendar which phase is due. | launchd job every 2 minutes, at app priority (`ops/install.sh --yes`) | Mac awake, you logged in |
 | Daily Claude check-ins | Morning check and evening review (`prompts/`). They look and report; they never trade or edit. | Two scheduled tasks in the Claude desktop app | Mac awake; the Claude app open |
 | Weekly research sprint | `prompts/weekly-research.md`: reviews the live week, reads, registers and tests up to six new ideas, writes the week up. Never touches the live side. | A scheduled task in the Claude desktop app, Saturdays about 10:00 Pacific | Mac awake; the Claude app open |
 | Monthly review | `prompts/monthly-review.md` | **not scheduled**; run by hand or schedule later | your yes |
@@ -32,6 +32,15 @@ In Pacific time on a normal day: pre-open 05:30 to 06:18, post-open from 06:35, 
 post-close from 13:10. A window that passes while the Mac is asleep is **skipped and logged, never chased**.
 
 Behaviour worth knowing:
+- A run reads the clock after start-up and again before each decision. On 2026-11-23 a run launched at
+  15:11 New York took 13 minutes to get going, still believed it was 15:11, and did nothing; launchd started
+  no other run before 15:50, so the closing window passed with the Mac awake. The job then ran as
+  `ProcessType Background`, which lets macOS throttle it on a busy Mac. Since that evening it is `Interactive`
+  (the priority an app gets) and starts every 2 minutes, about twelve chances inside each 25-minute window.
+- A run that takes more than 3 minutes posts a "Slow tick" WARNING, at most once a day. See how far apart
+  runs really were with
+  `log show --last 6h --predicate 'eventMessage CONTAINS "service inactive: com.coinfliplab.tick"' --style compact`
+  (one line per finished run).
 - With no bots listed and no positions the tick does nothing and prints nothing.
 - The tick's heartbeat is the `last tick` time in the paper database, shown by `Q status` with its age. There
   is no separate health file. On a day the market is closed a tick only updates that time.

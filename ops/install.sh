@@ -1,5 +1,5 @@
 #!/bin/bash
-# Install the 5-minute tick as a per-user launchd job. PAPER TRADING ONLY.
+# Install the 2-minute tick as a per-user launchd job. PAPER TRADING ONLY.
 # Nothing is changed unless you pass --yes.
 set -euo pipefail
 
@@ -13,8 +13,9 @@ cat <<EOF
 This installs a background job for your user account only:
 
   what     $REPO/.venv/bin/python -m qlab.cli tick
-  when     every 5 minutes while this Mac is awake and you are logged in
-           (the tick itself decides from New York time whether anything is due)
+  when     every 2 minutes while this Mac is awake and you are logged in
+           (the tick itself decides from New York time whether anything is due),
+           at app priority so macOS does not slow it down when the Mac is busy
   writes   $TARGET
   logs     $REPO/var/logs/tick.out.log and tick.err.log
   mode     paper trading only: simulated orders in a local book

@@ -2,10 +2,13 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Coin-Flip Lab tick. PAPER TRADING ONLY.
-  Runs every 5 minutes while this Mac is awake and you are logged in. Each run works
+  Runs every 2 minutes while this Mac is awake and you are logged in. Each run works
   out from New York time and the exchange calendar whether anything is due, so the
   job is correct in any time zone and across daylight-saving changes. A run that
   falls while the Mac sleeps is not made up, except bookkeeping, which catches up.
+  ProcessType is Interactive, the priority an app gets. It was Background until
+  2026-11-23, when macOS slowed one run to 13 minutes on a busy Mac and the closing
+  order window passed with no run inside it.
   No secrets belong in this file: they live in .env (owner-only, git-ignored).
   ops/install.sh replaces __REPO__ with the project folder.
 -->
@@ -23,11 +26,11 @@
     <key>WorkingDirectory</key>
     <string>__REPO__</string>
     <key>StartInterval</key>
-    <integer>300</integer>
+    <integer>120</integer>
     <key>RunAtLoad</key>
     <false/>
     <key>ProcessType</key>
-    <string>Background</string>
+    <string>Interactive</string>
     <key>StandardOutPath</key>
     <string>__REPO__/var/logs/tick.out.log</string>
     <key>StandardErrorPath</key>
