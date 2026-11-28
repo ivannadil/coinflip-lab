@@ -366,9 +366,95 @@ class CoinFlipControl(Strategy):
         return w.copy(), w.copy()
 
 
+# ---------------------------------------------------------------- added 2026-11-28 (weekly sprint)
+# New classes only. Nothing above this line changed: a listed bot's class is frozen.
+
+class RebalanceFlowOneSide(RebalanceFlow):
+    """One side of the month-end rebalancing rule, the other side held in cash.
+
+    Same simulated 60/40 drift signal and window as RebalanceFlow. side="stock" owns
+    the stock fund only on the sessions where the parent rule would own it (stocks
+    underweight); side="bond" owns the bond fund only where the parent would own it
+    (stocks overweight). Every other session is cash.
+    """
+    name = "rebalance_flow_side"
+    defaults = {**RebalanceFlow.defaults, "side": "stock"}
+
+    def _drop_other(self, wn, wd):
+        side = self.params["side"]
+        if side not in ("stock", "bond"):
+            raise ValueError(side)
+        other = self.params["bond"] if side == "stock" else self.params["stock"]
+        wn[other] = 0.0
+        wd[other] = 0.0
+        return wn, wd
+
+    def weights(self, panel):
+        return self._drop_other(*super().weights(panel))
+
+    def null_weights(self, panel, rng):
+        """Coin-flip twin: the parent's twin (same window sessions, a monthly coin picks
+        stock or bond), with the other side's picks left in cash. So in each month the
+        coin decides whether this side is held over the whole window. Tests the drift
+        signal against the plain month-end calendar."""
+        return self._drop_other(*super().null_weights(panel, rng))
+
+
+def load_macro_dates(reports=("CPI", "EMPSIT")) -> pd.DatetimeIndex:
+    """BLS release dates. Rows marked scheduled == 0 (delayed or moved releases) are
+    left out: their dates were not on the calendar a month ahead. Empty means 'not
+    known to be moved' (1994 to 1996, all opened and read) and is kept."""
+    df = pd.read_csv(config.REFERENCE / "macro_release_dates.csv", parse_dates=["date"])
+    df = df[df["report"].isin(list(reports))]
+    df = df[df["scheduled"].fillna(1) != 0]
+    return pd.DatetimeIndex(df["date"]).normalize().unique()
+
+
+class MacroEventDay(EventDay):
+    """Own the asset from the close before a scheduled CPI or Employment Situation
+    release (08:30 New York, before the open) to the close of the release day.
+    reports: "CPI", "EMPSIT" or "CPI,EMPSIT". segment and VIX filter as EventDay."""
+    name = "macro_event_day"
+    defaults = {"symbol": "SPY", "reports": "CPI,EMPSIT", "segment": "both", "vix_min_pct": None,
+                "vix_window": 252}
+
+    def _flags(self, panel):
+        reports = tuple(r.strip() for r in str(self.params["reports"]).split(","))
+        return pd.Series(panel.sessions.isin(load_macro_dates(reports)), index=panel.sessions)
+
+
+class MonthlyTrend(Strategy):
+    """Slow trend reference (a benchmark, not an original edge): at each month-end
+    close compare the asset's adjusted close with the mean of its last `months`
+    month-end closes (that month included). If above, own the asset from the next
+    open to the open after the following month-end; otherwise cash. Decided after
+    the close, acted on at the next open, so no near-close assumption is needed."""
+    name = "monthly_trend"
+    defaults = {"symbol": "SPY", "months": 10}
+
+    @property
+    def symbols(self):
+        return [self.params["symbol"]]
+
+    def weights(self, panel):
+        sym, k = self.params["symbol"], int(self.params["months"])
+        c = panel.fields["c"][sym]
+        me = (cal.month_positions(panel.sessions)["from_end"] == 1).to_numpy()
+        me_close = c[me]
+        sig_me = (me_close > me_close.rolling(k, min_periods=k).mean()).astype(float)
+        sig_me[me_close.rolling(k, min_periods=k).mean().isna()] = 0.0
+        day = sig_me.reindex(panel.sessions).shift(1).ffill().fillna(0.0)
+        night = day.shift(1).fillna(0.0)
+        wn, wd = self._zeros(panel)
+        wd[sym] = day.to_numpy()
+        wn[sym] = night.to_numpy()
+        return wn, wd
+
+
 REGISTRY = {cls.name: cls for cls in (
     OvernightHold, ConditionalOvernight, TurnOfMonth, MonthEndWindow, EventDay, RebalanceFlow, DipBuy,
     SectorIntramonthMomentum, RandomWindows, CoinFlipControl,
+    RebalanceFlowOneSide, MacroEventDay, MonthlyTrend,
 )}
 
 
