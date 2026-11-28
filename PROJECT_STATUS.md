@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-11-23, evening (first live day; the tick fixed after it missed the closing window).
+Last updated: 2026-11-27, evening (first live week reviewed; four small fixes from that review).
 Everything is paper trading.
 
 ## Where things stand in one paragraph
@@ -41,7 +41,7 @@ paper account is not connected; the built-in simulator is the book.
 | Promoted rules are frozen and checked | working | each bot entry carries a behaviour fingerprint; a test fails and `Q status` says CHANGED if strategy code a listed bot uses is edited (tested with a planted edit) |
 | Monthly review prompt; headless wrapper | written, not scheduled | wrapper syntax check only. The terminal `claude` on this Mac is not signed in, so the headless route cannot run until the owner signs it in |
 
-Tests: 130 passing (`.venv/bin/python -m pytest`).
+Tests: 139 passing (`.venv/bin/python -m pytest`).
 
 **First live day (Monday 2026-11-23):**
 - PRE_OPEN, POST_OPEN and POST_CLOSE ran. The two coin-flip controls bought IEF and TLT at the official open.
@@ -59,6 +59,23 @@ Tests: 130 passing (`.venv/bin/python -m pytest`).
   reinstalled at app priority every 2 minutes.
 - SPY fell 3.6% on 11-20 and rose 4.7% on 11-23; a fresh Yahoo download matched the cache. The cached
   11-23 close (722.51, taken at 16:13) differs from Yahoo's later figure (722.29) by 3 bp.
+
+**First live week (2026-11-23 to 11-27), and four fixes from its review:**
+- 15 of 16 phases ran; since the tick fix the closing phase ran within two minutes of its window opening
+  every day. The decision check recomputed 42 decisions on final data: 0 differed. Paper equity $10,021.09
+  (+0.21%), all from the two controls. All 10 check-ins ran and all 19 Discord messages were delivered.
+- Fixed on the owner's yes, 2026-11-27, none of them touching a trade:
+  1. Notes: the evening note of 11-25 printed ",029.77" for "$10,029.77" because the text went in double
+     quotes. `qlab note --text -` now reads standard input, and all four prompts pass the text through a
+     quoted heredoc (`tests/test_note.py`).
+  2. Monitor: the two controls had no `promoted` date, so `qlab monitor` always gave them 0 sessions. A
+     control now takes the date of the bot it twins, and `promote` writes the date on new controls
+     (`tests/test_monitor_dates.py`).
+  3. VIX: Cboe's own file has 35 rows dated on closed days (Thanksgiving 2026-11-26 among them) and a few
+     extreme intraday prints (2026-11-23 low 15.39). Research already used only the close, reindexed to
+     sessions; `qlab data check` now reports both (`validate.check_index`, `tests/test_vix_quality.py`).
+  4. Release calendar: `data/reference/macro_release_dates.csv` now carries the BLS-scheduled CPI and
+     payrolls dates for December 2026 through December 2027, each read on two bls.gov pages (see its README).
 
 **Switch-on checks (2026-11-21, a Saturday, so no live session was possible):**
 - Discord: the owner's `Q notify-test` was delivered (HTTP 200), and so was an ops note sent from the bare
@@ -124,20 +141,20 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
 ## Next (for the next working session)
 
-1. Read Tuesday 2026-11-24, the first day with the fixed tick: `Q status`, `reports/daily/2026-11-24.md`,
-   `reports/ops/notes.md`, `var/logs/tick.log`. Check that PRE_CLOSE ran inside 15:20 to 15:45 New York (it
-   has never run live), that its near-close quotes were fresh, whether any "Slow tick" warning was sent, and
-   how far apart runs were (`log show --predicate 'eventMessage CONTAINS "service inactive:
-   com.coinfliplab.tick"'`). H007's first decision of the month is due in that window. (The scheduled research
-   sprint may only diagnose live-side problems and list them here; fixing the live code is for a session the
-   owner is watching.)
-   H004's November window is the last five sessions: 11-23, 11-24, 11-25, 11-27 (early close) and 11-30.
-   Its first decision was due at the close of 11-20, before the system existed, so the shadow log starts
-   inside the window. H007 holds 11-25, 11-27 and 11-30, entering at the close of 11-24. The market is closed
-   on 11-26.
+1. Read Monday 2026-11-30, the last session of both November windows: `Q status`,
+   `reports/daily/2026-11-30.md`, `reports/ops/notes.md`, `var/logs/tick.log`. H004 (SPY) and H007 (TLT)
+   hold through the close and then go flat; at PRE_CLOSE (15:20 to 15:45 New York) every bot's overnight
+   target is flat, so H004's control sells its 21.713 IEF in the closing auction and H007's control stays
+   flat. Check that PRE_CLOSE ran, that the IEF sale was booked at the official close, and that the decision
+   check found no difference. After that close each bot has 5 sessions since promotion, so `Q monitor` gives
+   its first numbers (controls included, since the 11-27 fix). Then every bot is flat until the close of
+   12-23 (H004's December window and H007's control) and of 12-28 (H007). (The scheduled research sprint may
+   only diagnose live-side problems and list them here; fixing the live code is for a session the owner is
+   watching.)
 2. Weekly research sprint (at most six new cards):
    - H013 macro-announcement days: the release calendar now exists
-     (`data/reference/macro_release_dates.csv`). Write the runnable card, commit, run.
+     (`data/reference/macro_release_dates.csv`, history from 1994 plus the scheduled dates through 2027).
+     Write the runnable card, commit, run.
    - The fourth-to-last-session lead and the split of H004 into its stock and bond sides, each as its own
      card with a t hurdle of 3 because they were noticed in data.
    - A slow trend-following reference sleeve, as a benchmark and not as an original edge.

@@ -52,6 +52,15 @@ Most pages were read through WebFetch, which summarizes with a small model, so f
 9. **Cboe's VIX CSV is free and needs no key.**
    - `https://cdn-api.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv` returns OHLC from 1990-01-02 to 2026-11-20 (curl).
    - The Cboe page says it is "updated daily": https://www.cboe.com/tradable_products/vix/vix_historical_data/
+   - **Checked 2026-11-27: the file has rows dated on days the exchange was closed and a few extreme
+     intraday prints.** The lab's copy matched a fresh download exactly, so both come from Cboe, not from the
+     lab's processing. 35 of 9,325 rows fall on closed days, mostly U.S. holidays (2025-11-27 and 2026-11-26,
+     Thanksgiving, among them). 14 bars have a low more than 25% under the lower of open and close, or a high
+     more than 50% over the higher. Some are real spikes (2024-08-05, high 65.73); some look like bad prints
+     (2026-11-23: low 15.39 against an open of 31.38 and a close of 26.62). Research uses only the VIX close,
+     reindexed to exchange sessions in `qlab/data/panel.py`, so closed-day rows never reach a panel.
+     `qlab data check` lists both kinds (`validate.check_index`), and `tests/test_vix_quality.py` holds them.
+     No live bot reads VIX.
 10. **launchd runs a missed calendar job once on wake.**
     - The local man page says: "Unlike cron which skips job invocations when the computer is asleep, launchd will start the job the next time the computer wakes up. If multiple intervals transpire... coalesced into one event" (local man launchd.plist, Darwin 25.6).
     - Jobs do not fire while the Mac sleeps. Scheduling a wake is a separate step (see F).

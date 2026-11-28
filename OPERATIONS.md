@@ -154,8 +154,9 @@ Things to know about all three:
   made them), so this project's `.claude/` hook, allow-list and agent files do not load for them. To make
   one run inside the lab instead, edit the task and pick `coinflip-lab` in your home folder in the
   **Local folder** row. That matters most for the research sprint, which is written to work either way.
-- Each run records its result with `Q note ...`, which appends to `reports/ops/notes.md` and goes to Discord
-  once a webhook is set. A daily run that ends in ERROR is told to send a push notification from the Claude
+- Each run records its result with `Q note ... --text -`, the text on standard input through a quoted
+  heredoc (`<<'NOTE'`) so dollar signs survive the shell. It appends to `reports/ops/notes.md` and goes to
+  Discord once a webhook is set. A daily run that ends in ERROR is told to send a push notification from the Claude
   app too; the research sprint sends one when it finishes.
 
 The daily check-ins:

@@ -1,15 +1,21 @@
 # macro_release_dates.csv
 
-US CPI and Employment Situation (nonfarm payrolls) release dates. Retrieved 2026-11-21. 786 rows: 393 CPI, 393 EMPSIT.
+US CPI and Employment Situation (nonfarm payrolls) release dates. Retrieved 2026-11-21; the scheduled dates for December 2026 through December 2027 were added on 2026-11-27. 812 rows: 406 CPI, 406 EMPSIT.
 Columns: `date,report,time_et,scheduled,source_url,note`. Rows are sorted by date, then report; dates are unique within each report.
 
 ## Coverage
 | Report | First row | Last row | Notes |
 |---|---|---|---|
-| CPI | 1994-02-17 (January 1994 data) | 2026-11-10 (October 2026 data) | |
-| EMPSIT | 1994-02-04 (January 1994 data) | 2026-11-06 (October 2026 data) | |
+| CPI | 1994-02-17 (January 1994 data) | 2027-12-10 (November 2027 data) | released through 2026-11-10; scheduled from 2026-12-10 |
+| EMPSIT | 1994-02-04 (January 1994 data) | 2027-12-03 (November 2027 data) | released through 2026-11-06; scheduled from 2026-12-04 |
 
-The BLS archive starts with the January 1994 reference month. The releases dated January 1994 (December 1993 data) are not in the archive and are not in the file, so 1994 has 11 rows per report, not 12. The December 2026 releases (EMPSIT 2026-12-04 and CPI 2026-12-10 per the BLS schedule) have not happened yet and are not included. The target of 1994 through 2026 was reached, except for those January 1994 releases.
+The BLS archive starts with the January 1994 reference month. The releases dated January 1994 (December 1993 data) are not in the archive and are not in the file, so 1994 has 11 rows per report, not 12. The target of 1994 through 2026 was reached, except for those January 1994 releases. Rows dated after 2026-11-27 are planned dates, not releases that have happened: see "Scheduled rows" below.
+
+## Scheduled rows (added 2026-11-27)
+- 26 rows: CPI and EMPSIT for each reference month from November 2026 to November 2027, all 08:30 ET, `scheduled` 1, and the note "scheduled date from the bls.gov schedule read 2026-11-27; not yet released then".
+- Read with the web-fetch tool from https://www.bls.gov/schedule/news_release/cpi.htm and `.../empsit.htm`, cross-checked against https://www.bls.gov/schedule/2026/12_sched_list.htm (December 2026) and https://www.bls.gov/schedule/2027/home.htm (2027). Every date appeared on two pages and they agreed. The yearly pages show "Last Modified Date: November 09, 2026" and say the calendar "is updated as needed". No page marked a date as tentative.
+- Every weekday the pages printed matched the date. All 13 EMPSIT dates are Fridays.
+- Why they are here: a strategy that trades on release days needs the coming dates, and a backtest never reads a date after the session it is simulating. If BLS moves one of these releases, change its date, set `scheduled` to 0 and say why in `note`.
 
 ## Method
 1. BLS blocks scripts: `curl` with a browser user agent returned HTTP 403 for every bls.gov page tried (schedule and news-release archive). FRED/ALFRED release-date pages returned 404 or no date list (`fred.stlouisfed.org/release/dates?rid=10`, `alfred.stlouisfed.org/release/dates?rid=50`). FRED/ALFRED were therefore not used. No downloaded files were used in the build, so nothing was parsed from disk.
@@ -38,9 +44,9 @@ Meaning: 1 = released on the regularly scheduled date, 0 = delayed or moved, emp
 - The 2018-19 shutdown: no 2018 or 2019 release date differs from the BLS yearly schedule page, and none of the pages I read mentions a delay, so those rows are 1. I did not research the shutdown itself.
 
 ## Known gaps and oddities
-- October 2025 data: BLS did not publish an October 2025 Employment Situation report (the index and the 2025-11-20 page say so) and did not publish an October 2025 CPI (index page). There is therefore no row for them. 2025 and 2026 have 11 rows per report (2026 because December 2026 is still ahead; 2025 because of the missing October reports). 2025-12-16 EMPSIT carried the October establishment data in the November release.
-- Years not equal to 12 per report: 1994 (11, January release missing from the archive), 2025 (11, no October releases), 2026 (11, year not finished).
-- No weekend dates. EMPSIT falls on a Friday in 378 of 393 rows (96.18%). The 15 other rows: 1997-07-03, 1998-07-02, 2003-07-03, 2008-07-03, 2009-07-02, 2014-07-03, 2015-07-02, 2020-07-02, 2025-07-03 and 2026-07-02 (all Thursdays before a Friday July 4 holiday, as the schedule pages list them); 1998-11-05 (Thu, 1:30 pm, see above); and the shutdown moves 2013-10-22 (Tue), 2025-11-20 (Thu), 2025-12-16 (Tue) and 2026-02-11 (Wed).
+- October 2025 data: BLS did not publish an October 2025 Employment Situation report (the index and the 2025-11-20 page say so) and did not publish an October 2025 CPI (index page). There is therefore no row for them. 2025 has 11 rows per report because of the missing October reports; 2026 has 12, its December rows being scheduled dates. 2025-12-16 EMPSIT carried the October establishment data in the November release.
+- Years not equal to 12 per report: 1994 (11, January release missing from the archive), 2025 (11, no October releases).
+- No weekend dates. EMPSIT falls on a Friday in 391 of 406 rows (96.31%). The 15 other rows: 1997-07-03, 1998-07-02, 2003-07-03, 2008-07-03, 2009-07-02, 2014-07-03, 2015-07-02, 2020-07-02, 2025-07-03 and 2026-07-02 (all Thursdays before a Friday July 4 holiday, as the schedule pages list them); 1998-11-05 (Thu, 1:30 pm, see above); and the shutdown moves 2013-10-22 (Tue), 2025-11-20 (Thu), 2025-12-16 (Tue) and 2026-02-11 (Wed).
 - A file `second_source_check.json` appeared in this folder while I was working. I did not create it and did not touch it.
 
 ## Rows or years I am unsure about

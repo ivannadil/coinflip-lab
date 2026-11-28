@@ -127,6 +127,16 @@ def _check_evidence(hyp_id: str) -> None:
         raise PipelineError(f"{hyp_id}: the red team's verdict is BROKEN")
 
 
+def _control_entry(entry: dict, seed: int) -> dict:
+    """The coin-flip twin of a bot being promoted: same rules and sizing, the signal left to chance,
+    listed at the same moment so `qlab monitor` scores both over the same sessions."""
+    return {
+        "id": entry["id"] + "_coin", "strategy": entry["strategy"], "params": dict(entry.get("params") or {}),
+        "stage": "control", "control": {"mode": "auto", "seed": int(seed)},
+        "capital_fraction": float(entry["capital_fraction"]), "card": entry["card"], "promoted": entry["promoted"],
+    }
+
+
 def promote(hyp_id: str, capital_fraction: float = 0.20, with_control: bool = True, control_seed: int = 11) -> list[dict]:
     """Add a hypothesis that passed its lockbox, audit and red team to the bot list, in shadow."""
     con = ledger.connect()
@@ -155,11 +165,7 @@ def promote(hyp_id: str, capital_fraction: float = 0.20, with_control: bool = Tr
     }
     added = [entry]
     if with_control:
-        added.append({
-            "id": bot_id + "_coin", "strategy": card.meta["strategy"], "params": dict(card.meta.get("params") or {}),
-            "stage": "control", "control": {"mode": "auto", "seed": int(control_seed)},
-            "capital_fraction": float(capital_fraction), "card": str(card.path.relative_to(config.ROOT)),
-        })
+        added.append(_control_entry(entry, control_seed))
     for e in added:
         e["behaviour_sha"] = behaviour_sha(e)
     _write(header, bots + added)

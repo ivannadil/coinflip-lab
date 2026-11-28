@@ -16,8 +16,15 @@ rules. You may not raise any limit.
 5. Process: incidents this month and whether each has a fix and a test; disk use; database backup age.
 6. Every third month: run `qlab noise-test`, re-verify the facts in `data/reference/DATA_SOURCES.md` that
    decisions depend on, and note any gate that looks too loose or too tight as a proposal for the owner.
-7. Write `reports/monthly/<yyyy-mm>.md` in plain language, update `PROJECT_STATUS.md`, send the short version
-   with `qlab note --kind monthly --level INFO --text "..."`, and commit.
+7. Write `reports/monthly/<yyyy-mm>.md` in plain language, update `PROJECT_STATUS.md`, and commit. Then send
+   the short version on standard input through a quoted heredoc, in exactly this shape, so the shell leaves
+   dollar signs and apostrophes alone. The closing NOTE must stand alone at the very start of its line:
+
+```
+.venv/bin/python -m qlab.cli note --kind monthly --level INFO --text - <<'NOTE'
+<four to six plain sentences>
+NOTE
+```
 
 A bot is PAPER-PROVEN only when every incubation condition in `docs/MASTER-PROMPT.md` section 7 holds. That is
 the highest status this project grants, and it is not advice to trade real money.

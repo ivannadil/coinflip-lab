@@ -158,17 +158,26 @@ def cmd_monitor(args) -> int:
 
 
 def cmd_note(args) -> int:
-    """Append an operator note to reports/ops/notes.md and send it as a notification."""
+    """Append an operator note to reports/ops/notes.md and send it as a notification.
+
+    `--text -` reads the note from standard input. The check-ins pass it through a quoted
+    heredoc, because inside double quotes the shell turned "$10,029.77" into ",029.77"
+    (the evening note of 2026-11-25).
+    """
     from datetime import datetime, timezone
+    text = sys.stdin.read().strip() if args.text == "-" else args.text
+    if not text.strip():
+        print("refusing: the note is empty")
+        return 2
     path = config.REPORTS / "ops" / "notes.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).isoformat(timespec="minutes")
     with path.open("a") as fh:
-        fh.write(f"\n## {stamp} {args.kind} [{args.level}] (PAPER)\n\n{args.text}\n")
+        fh.write(f"\n## {stamp} {args.kind} [{args.level}] (PAPER)\n\n{text}\n")
     try:
         from .live.paths import Paths
         from .notify.discord import Notifier
-        res = Notifier(Paths.live().ensure()).send(args.level, f"{args.kind.capitalize()} note", args.text)
+        res = Notifier(Paths.live().ensure()).send(args.level, f"{args.kind.capitalize()} note", text)
         print("note recorded;", "sent to Discord" if res.get("delivered") else "written to the local notification log")
     except Exception as exc:  # noqa: BLE001 - a notification problem must not lose the note
         print(f"note recorded; notification failed ({exc})")
@@ -213,7 +222,8 @@ def main(argv: list[str] | None = None) -> int:
     nt = sub.add_parser("note", help="record an operator note and send it as a notification")
     nt.add_argument("--kind", default="note")
     nt.add_argument("--level", default="INFO", choices=["INFO", "WARNING", "ERROR", "CRITICAL"])
-    nt.add_argument("--text", required=True)
+    nt.add_argument("--text", required=True,
+                    help="the note, or - to read it from standard input (pass it with a quoted heredoc, <<'NOTE')")
     nt.set_defaults(fn=cmd_note)
 
     try:  # live / operations commands

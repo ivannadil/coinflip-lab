@@ -785,3 +785,29 @@ date,report,time_et,scheduled,source_url,note
 2026-10-14,CPI,08:30,1,https://www.bls.gov/bls/news-release/cpi.htm;https://www.bls.gov/schedule/2026/home.htm,
 2026-11-06,EMPSIT,08:30,1,https://www.bls.gov/bls/news-release/empsit.htm;https://www.bls.gov/schedule/2026/home.htm,
 2026-11-10,CPI,08:30,1,https://www.bls.gov/bls/news-release/cpi.htm;https://www.bls.gov/schedule/2026/home.htm,
+2026-12-04,EMPSIT,08:30,1,https://www.bls.gov/schedule/news_release/empsit.htm;https://www.bls.gov/schedule/2026/12_sched_list.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2026-12-10,CPI,08:30,1,https://www.bls.gov/schedule/news_release/cpi.htm;https://www.bls.gov/schedule/2026/12_sched_list.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-01-08,EMPSIT,08:30,1,https://www.bls.gov/schedule/news_release/empsit.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-01-13,CPI,08:30,1,https://www.bls.gov/schedule/news_release/cpi.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-02-05,EMPSIT,08:30,1,https://www.bls.gov/schedule/news_release/empsit.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-02-11,CPI,08:30,1,https://www.bls.gov/schedule/news_release/cpi.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-03-05,EMPSIT,08:30,1,https://www.bls.gov/schedule/news_release/empsit.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-03-10,CPI,08:30,1,https://www.bls.gov/schedule/news_release/cpi.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-04-02,EMPSIT,08:30,1,https://www.bls.gov/schedule/news_release/empsit.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-04-13,CPI,08:30,1,https://www.bls.gov/schedule/news_release/cpi.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-05-07,EMPSIT,08:30,1,https://www.bls.gov/schedule/news_release/empsit.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-05-12,CPI,08:30,1,https://www.bls.gov/schedule/news_release/cpi.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-06-04,EMPSIT,08:30,1,https://www.bls.gov/schedule/news_release/empsit.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-06-10,CPI,08:30,1,https://www.bls.gov/schedule/news_release/cpi.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-07-02,EMPSIT,08:30,1,https://www.bls.gov/schedule/news_release/empsit.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-07-14,CPI,08:30,1,https://www.bls.gov/schedule/news_release/cpi.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-08-06,EMPSIT,08:30,1,https://www.bls.gov/schedule/news_release/empsit.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-08-11,CPI,08:30,1,https://www.bls.gov/schedule/news_release/cpi.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-09-03,EMPSIT,08:30,1,https://www.bls.gov/schedule/news_release/empsit.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-09-14,CPI,08:30,1,https://www.bls.gov/schedule/news_release/cpi.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-10-08,EMPSIT,08:30,1,https://www.bls.gov/schedule/news_release/empsit.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-10-14,CPI,08:30,1,https://www.bls.gov/schedule/news_release/cpi.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-11-05,EMPSIT,08:30,1,https://www.bls.gov/schedule/news_release/empsit.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-11-10,CPI,08:30,1,https://www.bls.gov/schedule/news_release/cpi.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-12-03,EMPSIT,08:30,1,https://www.bls.gov/schedule/news_release/empsit.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then
+2027-12-10,CPI,08:30,1,https://www.bls.gov/schedule/news_release/cpi.htm;https://www.bls.gov/schedule/2027/home.htm,scheduled date from the bls.gov schedule read 2026-11-27; not yet released then

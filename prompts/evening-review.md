@@ -38,8 +38,16 @@ Run commands from the lab folder. If your working folder is not already `/Users/
 5. One sentence on the market's day from the report's Market section (SPY move, VIX level), and whether
    anything about it was unusual for the bots that had decisions.
 
-6. Record it:
-   `.venv/bin/python -m qlab.cli note --kind evening --level INFO --text "<four to six plain sentences>"`
+6. Record it. Pass the text on standard input through a quoted heredoc, in exactly this shape, so the shell
+   leaves dollar signs and apostrophes alone (inside double quotes "$10,029.77" became ",029.77" on 11-25).
+   The closing NOTE must stand alone at the very start of its line, with no spaces before it:
+
+```
+.venv/bin/python -m qlab.cli note --kind evening --level INFO --text - <<'NOTE'
+<four to six plain sentences>
+NOTE
+```
+
    Write for someone who is learning. Say it is paper trading. Use WARNING or ERROR when a written limit was
    reached, a check failed, the decision check found a difference, or a bot is outside its expected range, and
    name the written rule that applies. Recommend nothing beyond what the written rules say.

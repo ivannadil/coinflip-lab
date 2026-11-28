@@ -67,6 +67,46 @@ def check_daily(name: str, df: pd.DataFrame, jump: float = 0.25) -> dict:
     }
 
 
+def check_index(name: str, df: pd.DataFrame, low_gap: float = 0.25, high_gap: float = 0.50) -> dict:
+    """Checks for an index with open, high, low and close only (VIX from Cboe).
+
+    Cboe's own file has rows dated on some exchange holidays (35 of 9,325 on 2026-11-27, Thanksgiving
+    2026-11-26 among them) and a few extreme intraday prints (2026-11-23: low 15.39 against an open of
+    31.38 and a close of 26.62). Research uses only the close, lined up with exchange sessions
+    (`panel.build_panel`), so these are reported, not used. The series is optional, so only bars that
+    cannot be real fail it.
+    """
+    issues: list[str] = []
+    hard: list[str] = []
+    sess = cal.sessions(df.index[0], df.index[-1])
+    extra = df.index.difference(sess)
+    missing = sess.difference(df.index)
+    if len(extra):
+        issues.append(f"{len(extra)} rows on days the exchange was closed (latest {extra[-1].date()}); "
+                      "research panels drop them")
+    if len(missing):
+        issues.append(f"{len(missing)} missing sessions (first {missing[0].date()})")
+    if df.index.duplicated().any():
+        hard.append("duplicate dates")
+    if not df.index.is_monotonic_increasing:
+        hard.append("dates out of order")
+    px = df[["open", "high", "low", "close"]]
+    if (px <= 0).any().any():
+        hard.append(f"{int((px <= 0).any(axis=1).sum())} bars with non-positive prices")
+    if (df["high"] < df["low"] - 1e-9).any():
+        hard.append(f"{int((df['high'] < df['low'] - 1e-9).sum())} bars with high < low")
+    body_lo, body_hi = df[["open", "close"]].min(axis=1), df[["open", "close"]].max(axis=1)
+    odd = (df["low"] < (1.0 - low_gap) * body_lo) | (df["high"] > (1.0 + high_gap) * body_hi)
+    if odd.any():
+        latest = ", ".join(str(d.date()) for d in df.index[odd][-3:])
+        issues.append(f"{int(odd.sum())} bars with a high or low far outside the open and close "
+                      f"(latest {latest}); only the close is used")
+    return {
+        "name": name, "rows": int(len(df)), "first": str(df.index[0].date()), "last": str(df.index[-1].date()),
+        "hard_failures": hard, "warnings": issues, "ok": not hard,
+    }
+
+
 def stale(name: str, df: pd.DataFrame, asof=None, max_lag_sessions: int = 1) -> bool:
     """True when the last bar is older than it should be on the given date."""
     asof = pd.Timestamp(asof or pd.Timestamp.today()).normalize()
@@ -92,6 +132,8 @@ def run_all(write: bool = True) -> dict:
         df = store.load(name)
         if {"open", "adj_close"}.issubset(df.columns) and not name.startswith("^"):
             out[name] = check_daily(name, df)
+        elif {"open", "high", "low", "close"}.issubset(df.columns) and "adj_close" not in df.columns:
+            out[name] = check_index(name, df)
         else:
             out[name] = {"name": name, "rows": int(len(df)), "first": str(df.index[0].date()),
                          "last": str(df.index[-1].date()), "hard_failures": [], "warnings": [], "ok": True}

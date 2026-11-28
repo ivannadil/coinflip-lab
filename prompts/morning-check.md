@@ -37,8 +37,16 @@ Run commands from the lab folder. If your working folder is not already `/Users/
      open. Nothing trades overnight. No report yet means the system has not finished a session: say so.
    - `disk free:` is above 5 GB.
 
-3. Record the result:
-   `.venv/bin/python -m qlab.cli note --kind morning --level INFO --text "<three plain sentences>"`
+3. Record the result. Pass the text on standard input through a quoted heredoc, in exactly this shape, so
+   the shell leaves dollar signs and apostrophes alone (inside double quotes "$10,029.77" became ",029.77").
+   The closing NOTE must stand alone at the very start of its line, with no spaces before it:
+
+```
+.venv/bin/python -m qlab.cli note --kind morning --level INFO --text - <<'NOTE'
+<three plain sentences>
+NOTE
+```
+
    The sentences: the health of the system and the New York time you checked; the book (equity, what each bot
    holds or would hold today, orders queued or filled at the open); what needs the owner, or that nothing
    does. Write for someone who is learning. Say it is paper trading.

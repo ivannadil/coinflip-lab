@@ -44,12 +44,30 @@ def _window_returns(x: np.ndarray, n: int, n_boot: int, seed: int) -> np.ndarray
     return out
 
 
-def check_bot(entry: dict, since: str | None = None, n_boot: int = 4000) -> dict:
+def promoted_date(entry: dict, bots: list[dict]) -> str | None:
+    """When a bot joined the list. A control listed without a date of its own (the first two were)
+    takes the date of the bot it twins: its id without "_coin", or the same card. Without this the
+    monitor measured the controls from the last session, so it always said "0 sessions"."""
+    if entry.get("promoted"):
+        return str(entry["promoted"])
+    if entry.get("stage") != "control":
+        return None
+    twin_of = str(entry.get("id", "")).removesuffix("_coin")
+    for b in bots:
+        if b is entry or b.get("stage") == "control" or not b.get("promoted"):
+            continue
+        if b.get("id") == twin_of or (entry.get("card") and b.get("card") == entry.get("card")):
+            return str(b["promoted"])
+    return None
+
+
+def check_bot(entry: dict, since: str | None = None, n_boot: int = 4000, promoted: str | None = None) -> dict:
     strategy = _strategy(entry)
     panel = panel_for(strategy, strategy.symbols, None)
     wn, wd = strategy.weights(panel)
     res = run_backtest(wn, wd, panel, CostModel())
-    start = pd.Timestamp(since or str(entry.get("promoted", ""))[:10] or panel.sessions[-1]).tz_localize(None)
+    listed = str(promoted or entry.get("promoted") or "")[:10]
+    start = pd.Timestamp(since or listed or panel.sessions[-1]).tz_localize(None)
     live = res.daily_excess[res.daily_excess.index > start]
     hist = res.daily_excess[res.daily_excess.index <= start]
     out = {"id": entry["id"], "stage": entry.get("stage"), "since": str(start.date()), "sessions": int(len(live)),
@@ -95,4 +113,5 @@ def check_bot(entry: dict, since: str | None = None, n_boot: int = 4000) -> dict
 def check_all(since: str | None = None) -> list[dict]:
     path = config.ROOT / "config" / "bots.yaml"
     bots = (yaml.safe_load(path.read_text()) or {}).get("bots") or []
-    return [check_bot(b, since) for b in bots if b.get("stage") in ("shadow", "paper", "control")]
+    return [check_bot(b, since, promoted=promoted_date(b, bots))
+            for b in bots if b.get("stage") in ("shadow", "paper", "control")]

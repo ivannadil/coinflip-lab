@@ -91,8 +91,16 @@ and red-teamers the card and the data, never your conclusion.
    registry; write `reports/weekly/<date>.md` for a reader who is learning: what was read, what was tested,
    what died and why, what (if anything) advanced, what the live week showed, what the next questions are.
    Copy that file to `/Users/ishanv/Desktop/Claude/coinflip-lab/weekly/<date>.md`, the owner's reading
-   folder. Commit. Then send the short version:
-   `Q note --kind weekly --level INFO --text "<four to six plain sentences>"`
-   and, if you have a PushNotification tool, one line starting "Coin-Flip Lab (paper): weekly research".
+   folder. Commit. Then send the short version on standard input through a quoted heredoc, in exactly this
+   shape, so the shell leaves dollar signs and apostrophes alone (inside double quotes "$10,029.77" became
+   ",029.77"). The closing NOTE must stand alone at the very start of its line:
+
+```
+.venv/bin/python -m qlab.cli note --kind weekly --level INFO --text - <<'NOTE'
+<four to six plain sentences>
+NOTE
+```
+
+   Then, if you have a PushNotification tool, send one line starting "Coin-Flip Lab (paper): weekly research".
 
 If nothing passed, say so plainly. That is a normal week.
