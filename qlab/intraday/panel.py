@@ -11,10 +11,11 @@ NaN prices and zero volume.
 What a rule may read: o, h, l, c, vw, v and px(), each only up to the minute before the one
 it is deciding for (section 3 of research/CONVENTIONS-INTRADAY.md).
 
-    fill_open() and last_price() belong to the engine. A rule cannot read them.
-    Before a symbol's first trade of the day fill_open() holds a price from the future
-    (the order waits for the first open), and last_price() is the end of the day.
-    A rule is handed panel.for_rules(): the same data, read-only, on which those two raise.
+    fill_open(), last_price() and first_trade_minute() belong to the engine. A rule cannot
+    read them. Before a symbol's first trade of the day fill_open() holds a price from the
+    future (the order waits for the first open), last_price() is the end of the day, and
+    first_trade_minute() says when the open will come.
+    A rule is handed panel.for_rules(): the same data, read-only, on which those three raise.
 
 Prices and volumes are raw: not adjusted for splits or dividends. So values of two
 different days must never be compared directly (a split or a dividend would look like a
@@ -27,7 +28,9 @@ move). Three daily fields from the daily store link the days:
                    (1.0 before the first split). It only counts splits so far, so it says
                    nothing about the future. A raw volume of day a is put on day b's share
                    basis by multiplying it by split_factor[b] / split_factor[a]; a raw price
-                   by multiplying it by split_factor[a] / split_factor[b].
+                   by multiplying it by split_factor[a] / split_factor[b]. Its level depends
+                   on where the panel starts (1.0 on the first session): only ratios between
+                   two days mean anything, and those do not depend on the start.
 """
 from __future__ import annotations
 
@@ -189,7 +192,9 @@ class MinutePanel:
         return self._last_price(self.px())
 
     def first_trade_minute(self) -> np.ndarray:
-        """D x N integers: the first minute of the day with a trade, or -1 if there is none."""
+        """For the engine and the look-ahead test only; a rule cannot read it (it says when the
+        open will come). D x N integers: the first minute of the day with a trade, or -1 if
+        there is none."""
         traded = ~np.isnan(self.o) & ~self._outside()[:, :, None]
         return np.where(traded.any(axis=1), traded.argmax(axis=1), -1)
 
@@ -214,8 +219,9 @@ class MinutePanel:
     # ------------------------------------------------------------ what a rule is handed
     def for_rules(self) -> "MinutePanel":
         """A view of the same data for a rule: nothing is copied, the arrays cannot be written
-        to, and fill_open() and last_price() raise RuntimeError. The look-ahead test, the twin
-        test's custom twins and every runner hand a rule this view, never the full panel."""
+        to, and fill_open(), last_price() and first_trade_minute() raise RuntimeError. The
+        look-ahead test, the twin test's custom twins and every runner hand a rule this view,
+        never the full panel."""
         return self._view(0, len(self.days), for_rules=True)
 
     def _view(self, a: int, b: int, for_rules: bool = False, aux: dict | None = None) -> "MinutePanel":
@@ -262,8 +268,8 @@ class _RulesView(MinutePanel):
     """What MinutePanel.for_rules() returns: the panel as a rule may see it."""
 
     _REFUSAL = ("{}() belongs to the engine and a rule cannot read it: before a symbol's first trade of the day "
-                "fill_open() holds a price from the future, and last_price() is the end of the day. "
-                "A rule reads o, h, l, c, vw, v and px().")
+                "fill_open() holds a price from the future, last_price() is the end of the day, and "
+                "first_trade_minute() says when the open will come. A rule reads o, h, l, c, vw, v and px().")
 
     def fill_open(self) -> np.ndarray:
         raise RuntimeError(self._REFUSAL.format("fill_open"))
@@ -276,6 +282,9 @@ class _RulesView(MinutePanel):
 
     def _last_price(self, px: np.ndarray) -> np.ndarray:
         raise RuntimeError(self._REFUSAL.format("last_price"))
+
+    def first_trade_minute(self) -> np.ndarray:
+        raise RuntimeError(self._REFUSAL.format("first_trade_minute"))
 
     def for_rules(self) -> "MinutePanel":
         return self

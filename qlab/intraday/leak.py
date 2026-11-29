@@ -22,13 +22,22 @@ of the panel, corrupt everything a decision made by then is not allowed to know:
       that does not trade that day.
 
 The rule's weights for all earlier days, and for day d up to and including minute m, must
-not change. Each point is tried twice: once multiplying by random factors, once blanking
-(to NaN; volume to 0, split_factor to 1). `known`, and split_factor of day d and earlier,
-are not corrupted. Blanking also shows the rule can run live, where the rest of the day does
-not exist yet. Returns (overnight, day_return) are multiplied by a factor of the opposite
-sign, because a rule that only reads the sign of a return would not notice a positive
-factor. The rule is always handed panel.for_rules(): read-only, and without the engine's
-fill_open() and last_price().
+not change. Each point is tried three times:
+
+  scramble  everything listed is multiplied by random factors;
+  blank     everything listed is blanked (to NaN; volume to 0, split_factor to 1). This also
+            shows the rule can run live, where the rest of the day does not exist yet;
+  thin      each corrupted minute is blanked with probability one half, for all symbols
+            together, and the rest are multiplied by random factors, so that which later
+            minutes have a bar changes too. The daily fields are multiplied as in scramble.
+            (Neither of the first two can make a bar appear to be missing while later ones
+            are there, which is what a rule that asks "does anything trade soon?" reads.)
+
+`known`, and split_factor of day d and earlier, are not corrupted. Returns (overnight,
+day_return) are multiplied by a factor of the opposite sign, because a rule that only reads
+the sign of a return would not notice a positive factor. The rule is always handed
+panel.for_rules(): read-only, and without the engine's fill_open(), last_price() and
+first_trade_minute().
 
 Points tested:
 
@@ -38,8 +47,7 @@ Points tested:
      one is at minute 0, where nothing of the day is known. A rule can look ahead there to
          get in or to stay out, so these go in turn to a day on which the rule holds nothing
          in the first minute, a day on which it holds something, and the final day (the live
-         case: today is still empty). The days it is in at the open are all tried again as
-         change points; the days it is out are tried only here.
+         case: today is still empty).
      one is at a minute where the rule changes its holding. The minutes of the day at which
          the rule ever buys or sells are taken in random order, a buy and a sale in turn,
          each on a random day on which it happens, and every such minute gets a point before
@@ -47,7 +55,10 @@ Points tested:
      one is spread over the day: the session is cut into as many equal slices as there are
          such points, and each slice gets one random minute on a random day.
 2. Every minute of deep_days whole days, drawn at random from the days on which the rule
-   holds something (from all days if it never trades).
+   holds something (from all days if it never trades), and of idle_days whole days drawn
+   from the days on which it holds nothing (if there are any). The idle days are there for a
+   rule that stays out of a day because of what happens later in it: such a rule has no
+   weight change to try on that day.
 3. Every point at which the rule's own weight changes, on every day: each minute m where
    W[d, m] differs from W[d, m-1] (with W[d, -1] = 0). If there are more than
    max_change_points of them, that many are drawn at random; the result gives both counts.
@@ -58,12 +69,13 @@ How points 2 and 3 are kept fast. All the points of one day are done together. T
 first tried on a short panel: the day, the 80 sessions before it and the one after it. That
 is valid only if the rule behaves the same there, so the rule's weights for the day on the
 short panel are compared with its weights on the full panel (one call). If they differ (the
-rule needs more history), the day's points are tried on the panel from the first session to
-the day after it instead. Within a day the minutes are taken from the latest to the
-earliest, so each step only has to corrupt the minutes down to the next point of one
-working copy: at minute m everything from m onward is corrupted, exactly as the definition
-asks, and each corruption costs one call to the rule. No panel is copied per point: the rule
-sees read-only windows on the working copy, which is put back after each day.
+rule needs more history), a panel with 400 sessions before the day is tried under the same
+check, and if that differs too, the panel from the first session to the day after it.
+Within a day the minutes are taken from the latest to the earliest, so each step only has to
+corrupt the minutes down to the next point of one working copy: at minute m everything from
+m onward is corrupted, exactly as the definition asks, and each corruption costs one call to
+the rule. No panel is copied per point: the rule sees read-only windows on the working copy,
+which is put back after each day.
 """
 from __future__ import annotations
 
@@ -75,42 +87,62 @@ import pandas as pd
 from .panel import DAILY_FIELDS, OBSERVED_FIELDS, MinutePanel
 
 ATOL = 1e-12                # "unchanged" allows for rounding noise only
-HISTORY_SESSIONS = 80       # sessions kept before the day on its short panel
+HISTORY_SESSIONS = (80, 400)                    # sessions before the day on the short panel, then on the longer one
+MODES = ("scramble", "blank", "thin")           # the three corruptions every point is tried with
 BLANK = {"v": 0.0, "split_factor": 1.0}         # what a blanked value becomes; everything else becomes NaN
 RETURNS = ("overnight", "day_return")           # multiplied by a factor of the opposite sign
 
 
-def _spoil(part: np.ndarray, name: str, rng: np.random.Generator, blank: bool) -> None:
-    """Corrupt part of one field in place: blank it, or multiply it by random factors."""
-    if blank:
+def _spoil(part: np.ndarray, name: str, rng: np.random.Generator, mode: str) -> None:
+    """Corrupt part of one daily field in place: blank it, or multiply it by random factors
+    (thinning is about which minutes have a bar: the daily fields are multiplied)."""
+    if mode == "blank":
         part[...] = BLANK.get(name, np.nan)
     else:
         factors = rng.uniform(0.5, 1.5, size=part.shape)
         part *= -factors if name in RETURNS else factors
 
 
-def _spoil_series(panel: MinutePanel, d: int, rng: np.random.Generator, blank: bool) -> None:
+def _spoil_bars(panel: MinutePanel, where, rng: np.random.Generator, mode: str) -> None:
+    """Corrupt the observed fields of the minutes that `where` selects (an index over days and
+    minutes), in place. Thinning blanks each of those minutes with probability one half, the
+    same minutes in every field and for every symbol, and multiplies the others."""
+    gone = None
+    for name in OBSERVED_FIELDS:
+        part = getattr(panel, name)[where]          # a window on the array: ... x symbols
+        if mode == "blank":
+            part[...] = BLANK.get(name, np.nan)
+            continue
+        part *= rng.uniform(0.5, 1.5, size=part.shape)
+        if mode == "thin":
+            if gone is None:
+                gone = rng.random(part.shape[:-1]) < 0.5
+            part[gone] = BLANK.get(name, np.nan)
+
+
+def _spoil_series(panel: MinutePanel, d: int, rng: np.random.Generator, mode: str) -> None:
     """Corrupt every aux series from day d onward (each series is replaced, never changed in place)."""
     for name, series in panel.aux.items():
         values = series.to_numpy(dtype=float, copy=True)
-        _spoil(values[d:], "aux", rng, blank)
+        _spoil(values[d:], "aux", rng, mode)
         panel.aux[name] = pd.Series(values, index=series.index, name=series.name)
 
 
-def _spoil_later_days(panel: MinutePanel, d: int, end: int, rng: np.random.Generator, blank: bool) -> None:
+def _spoil_later_days(panel: MinutePanel, d: int, end: int, rng: np.random.Generator, mode: str) -> None:
     """Corrupt, in place, the arrays' part that stays unknown through the whole of day d: every
     field of the later days up to `end`, and day d's own day_return. (split_factor of day d
     itself is known that day and is left alone.)"""
-    for name in (*OBSERVED_FIELDS, *DAILY_FIELDS):
-        _spoil(getattr(panel, name)[d + 1:end], name, rng, blank)
-    _spoil(panel.day_return[d], "day_return", rng, blank)
+    _spoil_bars(panel, slice(d + 1, end), rng, mode)
+    for name in DAILY_FIELDS:
+        _spoil(getattr(panel, name)[d + 1:end], name, rng, mode)
+    _spoil(panel.day_return[d], "day_return", rng, mode)
 
 
-def _spoil_overnight(panel: MinutePanel, d: int, symbols: np.ndarray, rng: np.random.Generator, blank: bool) -> None:
+def _spoil_overnight(panel: MinutePanel, d: int, symbols: np.ndarray, rng: np.random.Generator, mode: str) -> None:
     """Corrupt overnight[d, i] for the symbols flagged in `symbols`. Changes `panel` in place."""
     if symbols.any():
         gaps = panel.overnight[d, symbols]
-        _spoil(gaps, "overnight", rng, blank)
+        _spoil(gaps, "overnight", rng, mode)
         panel.overnight[d, symbols] = gaps
 
 
@@ -120,15 +152,14 @@ def _own_copy(panel: MinutePanel) -> MinutePanel:
 
 
 def _corrupt(panel: MinutePanel, d: int, m: int, first_trade: np.ndarray, rng: np.random.Generator,
-             blank: bool) -> MinutePanel:
+             mode: str) -> MinutePanel:
     """A copy of the panel with everything unknown at the start of minute m of day d corrupted.
-    first_trade is panel.first_trade_minute()."""
+    first_trade is the full panel's first_trade_minute(); mode is one of MODES."""
     p = _own_copy(panel)
-    for name in OBSERVED_FIELDS:
-        _spoil(getattr(p, name)[d, m:], name, rng, blank)
-    _spoil_later_days(p, d, len(p.days), rng, blank)
-    _spoil_series(p, d, rng, blank)
-    _spoil_overnight(p, d, (first_trade[d] < 0) | (first_trade[d] >= m), rng, blank)
+    _spoil_bars(p, (d, slice(m, None)), rng, mode)
+    _spoil_later_days(p, d, len(p.days), rng, mode)
+    _spoil_series(p, d, rng, mode)
+    _spoil_overnight(p, d, (first_trade[d] < 0) | (first_trade[d] >= m), rng, mode)
     return p
 
 
@@ -269,35 +300,35 @@ def _walk_days(strategy, panel: MinutePanel, W0: np.ndarray, minutes_of: dict[in
         return failures, done
     D = len(panel.days)
     work = _own_copy(panel)                         # the one working copy: corrupted two days at a time, then put back
-    first_trade = panel.first_trade_minute()
+    first_trade = MinutePanel.first_trade_minute(panel)
     aux_values = {name: series.to_numpy(dtype=float) for name, series in panel.aux.items()}
     for d in sorted(minutes_of):
         minutes = sorted(minutes_of[d], reverse=True)               # from the latest to the earliest
-        start, end = max(0, d - HISTORY_SESSIONS), min(D, d + 2)
-        base, problem = _baseline(strategy, panel, start, end)
-        if problem is None and start > 0 and not _same(base[d - start], W0[d]):
-            start = 0                               # the rule needs more history than the short panel has
+        end = min(D, d + 2)
+        for back in (*HISTORY_SESSIONS, d):         # 80 sessions before the day, then 400, then all there are
+            start = max(0, d - back)
             base, problem = _baseline(strategy, panel, start, end)
+            if problem is not None or start == 0 or _same(base[d - start], W0[d]):
+                break                               # (otherwise the rule needs more history than this panel has)
         if problem is not None:
             failures.append(problem)
             continue
         j = d - start                               # the day's place on the panel used
-        for blank in (False, True):
-            _spoil_later_days(work, d, end, rng, blank)
-            _spoil_overnight(work, d, first_trade[d] < 0, rng, blank)        # no trade that day: the gap is never known
+        for mode in MODES:
+            _spoil_later_days(work, d, end, rng, mode)
+            _spoil_overnight(work, d, first_trade[d] < 0, rng, mode)         # no trade that day: the gap is never known
             aux = {}
             for name, values in aux_values.items():
                 spoiled = values[start:end].copy()
-                _spoil(spoiled[j:], "aux", rng, blank)
+                _spoil(spoiled[j:], "aux", rng, mode)
                 aux[name] = pd.Series(spoiled, index=panel.days[start:end], name=name)
             window = work._view(start, end, for_rules=True, aux=aux)
             upto = int(panel.n_minutes[d])
             for m in minutes:
-                for name in OBSERVED_FIELDS:
-                    _spoil(getattr(work, name)[d, m:upto], name, rng, blank)     # minutes m to the last point join the unknown
-                _spoil_overnight(work, d, (first_trade[d] >= m) & (first_trade[d] < upto), rng, blank)
+                _spoil_bars(work, (d, slice(m, upto)), rng, mode)   # minutes m to the last point join the unknown
+                _spoil_overnight(work, d, (first_trade[d] >= m) & (first_trade[d] < upto), rng, mode)
                 upto = m
-                problem = _verdict(strategy, copy.copy(window), base, window.days, j, m, "blank" if blank else "scramble")
+                problem = _verdict(strategy, copy.copy(window), base, window.days, j, m, mode)
                 if problem is not None:
                     failures.append(problem)
             for name in (*OBSERVED_FIELDS, *DAILY_FIELDS):
@@ -306,10 +337,11 @@ def _walk_days(strategy, panel: MinutePanel, W0: np.ndarray, minutes_of: dict[in
     return failures, done
 
 
-def check(strategy, panel: MinutePanel, n_points: int = 12, deep_days: int = 3, max_change_points: int = 3000,
-          seed: int = 5) -> dict:
+def check(strategy, panel: MinutePanel, n_points: int = 12, deep_days: int = 3, idle_days: int = 2,
+          max_change_points: int = 3000, seed: int = 5) -> dict:
     """The look-ahead test: n_points random (day, minute) points and the panel's very last
-    minute, every minute of deep_days whole days, and every point at which the rule's own
+    minute; every minute of deep_days whole days on which the rule holds something and of
+    idle_days whole days on which it holds nothing; and every point at which the rule's own
     weight changes, up to max_change_points of them (see the module docstring).
 
     Returns {"ok": bool, "failures": [...], "points_tested": int, "change_points_total": int,
@@ -333,19 +365,20 @@ def check(strategy, panel: MinutePanel, n_points: int = 12, deep_days: int = 3, 
     failures = []
     # 1. random points over the whole panel, plus its very last minute
     points = _pick_points(W0, panel, n_points, rng) + [(D - 1, int(panel.n_minutes[-1]) - 1)]
-    first_trade = panel.first_trade_minute()
+    first_trade = MinutePanel.first_trade_minute(panel)
     for d, m in points:
-        for blank in (False, True):
-            corrupted = _corrupt(panel, d, m, first_trade, rng, blank).for_rules()
-            problem = _verdict(strategy, corrupted, W0, panel.days, d, m, "blank" if blank else "scramble")
+        for mode in MODES:
+            corrupted = _corrupt(panel, d, m, first_trade, rng, mode).for_rules()
+            problem = _verdict(strategy, corrupted, W0, panel.days, d, m, mode)
             if problem is not None:
                 failures.append(problem)
-    # 2. every minute of a few whole days on which the rule holds something
-    holds = np.nonzero((W0 != 0).any(axis=(1, 2)))[0]
-    pool = holds if len(holds) else np.arange(D)
+    # 2. every minute of a few whole days: days on which the rule holds something, and days on which it holds nothing
+    holds = (W0 != 0).any(axis=(1, 2))
+    busy, idle = np.nonzero(holds)[0], np.nonzero(~holds)[0]
     minutes_of: dict[int, set[int]] = {}
-    for day in rng.choice(pool, size=min(max(int(deep_days), 0), len(pool)), replace=False):
-        minutes_of[int(day)] = set(range(int(panel.n_minutes[day])))
+    for pool, wanted in ((busy if len(busy) else np.arange(D), deep_days), (idle, idle_days)):
+        for day in rng.choice(pool, size=min(max(int(wanted), 0), len(pool)), replace=False):
+            minutes_of[int(day)] = set(range(int(panel.n_minutes[day])))
     # 3. every point at which the rule's weight changes, up to max_change_points of them
     change_days, change_minutes = _change_points(W0, panel)
     total = len(change_days)

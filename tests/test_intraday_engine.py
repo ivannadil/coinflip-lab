@@ -1,6 +1,6 @@
 """Truth tests for the intraday engine: cases where the right answer is known in advance.
 
-Expected values are written out by hand from research/CONVENTIONS-INTRADAY.md (version 1.1), or
+Expected values are written out by hand from research/CONVENTIONS-INTRADAY.md (version 1.3), or
 come from a slow copy of the specification written with plain loops (`_reference`). Synthetic
 data only, except two tests at the end that check the loader's bookkeeping on stored minute bars
 (shapes, prices in the right slots, the split factor; no trading rule is ever computed on real
@@ -848,9 +848,10 @@ class _CheatPxThisMinute(_OneSymbol):
 
 
 def _day_ends(panel) -> tuple[np.ndarray, np.ndarray]:
-    """(first traded open, last traded price) of each day for the first symbol, from o and px()."""
+    """(first traded open, last traded price) of each day for the first symbol, from o and px().
+    (A rule cannot ask the panel for first_trade_minute(): it finds the first bar itself.)"""
     rows = np.arange(len(panel.days))
-    first = panel.o[rows, np.maximum(panel.first_trade_minute()[:, 0], 0), 0]
+    first = panel.o[rows, np.argmax(~np.isnan(panel.o[:, :, 0]), axis=1), 0]        # NaN on a day with no bar
     return first, panel.px()[rows, panel.n_minutes - 1, 0]
 
 
@@ -1133,7 +1134,7 @@ def _leak_panel(seed: int = 1, **kw) -> MinutePanel:
     return p
 
 
-RANDOM_POINTS_ONLY = dict(deep_days=0, max_change_points=0)     # the twelve random points and the last minute
+RANDOM_POINTS_ONLY = dict(deep_days=0, idle_days=0, max_change_points=0)     # the twelve random points and the last minute
 
 
 @pytest.mark.parametrize("cheat", CHEATS, ids=lambda s: f"{s.name}{s.params or ''}")
@@ -1166,7 +1167,7 @@ def test_honest_rules_pass_the_lookahead_test(honest):
             out = leak.check(honest, p, seed=seed)               # and whole days, and every change of weight
             assert out["ok"] is True and out["failures"] == [], (honest.name, out["failures"][:2])
             assert out["change_points_total"] == out["change_points_tested"] == changes
-            assert 13 + 62 <= out["points_tested"] <= 13 + 90 + changes
+            assert 13 + 62 <= out["points_tested"] <= 13 + 90 + 60 + changes      # three busy days, two idle ones
 
 
 def test_honest_rules_do_not_change_when_the_future_is_cut_off():
@@ -1189,14 +1190,16 @@ def test_lookahead_test_reports_what_it_did():
     assert all(isinstance(f, str) for f in out["failures"]) and any("minute 0" in f for f in out["failures"])
     clock = _HonestClock()                                       # in at minute 3, out at minute 9, every day: 120 changes
     assert leak.check(clock, p, n_points=5, **RANDOM_POINTS_ONLY)["points_tested"] == 6
-    # the order is n_points, deep_days, max_change_points, seed
-    assert leak.check(clock, p, 5, 2, 40, 9) == leak.check(clock, p, n_points=5, deep_days=2, max_change_points=40, seed=9)
-    out = leak.check(clock, p, 5, 0, 40, 9)
+    # the order is n_points, deep_days, idle_days, max_change_points, seed
+    assert leak.check(clock, p, 5, 2, 1, 40, 9) == leak.check(clock, p, n_points=5, deep_days=2, idle_days=1,
+                                                               max_change_points=40, seed=9)
+    out = leak.check(clock, p, 5, 0, 0, 40, 9)
     assert out == {"ok": True, "failures": [], "points_tested": 6 + 40, "change_points_total": 120, "change_points_tested": 40}
-    out = leak.check(clock, p, 5, 0, 3000, 9)                    # under the cap: every one of them
+    out = leak.check(clock, p, 5, 0, 0, 3000, 9)                 # under the cap: every one of them
     assert (out["points_tested"], out["change_points_total"], out["change_points_tested"]) == (6 + 120, 120, 120)
-    out = leak.check(clock, p, 5, 2, 3000, 9)                    # a change point on a whole day is one point, not two
+    out = leak.check(clock, p, 5, 2, 0, 3000, 9)                 # a change point on a whole day is one point, not two
     assert out["points_tested"] == 6 + 120 + 2 * 30 - 2 * 2 and out["change_points_tested"] == 120
+    assert leak.check(clock, p, 5, 2, 2, 3000, 9)["points_tested"] == out["points_tested"]     # it trades every day: no idle day
     assert leak.check(clock, p, seed=3) == leak.check(clock, p, seed=3)
     with pytest.raises(ValueError):
         leak.check(clock, p, n_points=0)
@@ -1247,16 +1250,18 @@ def test_rules_are_handed_the_view_without_the_engines_helpers():
         assert getattr(p, name).flags.writeable
     assert view.days.equals(p.days) and view.symbols == p.symbols and list(view.aux) == ["VIX"] and list(view.known) == ["early_close"]
     np.testing.assert_array_equal(view.px(), p.px())
-    np.testing.assert_array_equal(view.first_trade_minute(), p.first_trade_minute())
+    with pytest.raises(RuntimeError) as refused:                 # it would tell a rule when the open will come
+        view.first_trade_minute()
+    assert "belongs to the engine" in str(refused.value)
     # every copy of the view is still the view
     for piece in (view.copy(), view.truncate_days(7), view.slice_days(3, 9)):
         assert piece.for_rules() is piece
-        with pytest.raises(RuntimeError):
-            piece.fill_open()
-        with pytest.raises(RuntimeError):
-            piece.last_price()
+        for helper in (piece.fill_open, piece.last_price, piece.first_trade_minute):
+            with pytest.raises(RuntimeError):
+                helper()
     assert view.slice_days(3, 9).days.equals(p.days[3:9])
     p.fill_open(), p.last_price(), p.copy().fill_open(), p.slice_days(1, 4).last_price()      # the full panel still answers
+    assert p.first_trade_minute().shape == (60, 1) and p.copy().first_trade_minute().shape == (60, 1)
 
     # an honest rule gives the same weights on the view as on the panel
     for rule in HONEST:
@@ -1305,55 +1310,77 @@ def test_the_corruption_touches_exactly_what_section_3_lists():
     p.known["fomc"] = pd.Series([0, 1, 0, 0, 1, 0], index=p.days)
     first = p.first_trade_minute()
     assert first.tolist() == [[0, 0], [0, 0], [-1, 0], [0, 4], [0, 0], [0, 0]]
+    assert leak.MODES == ("scramble", "blank", "thin")
     rng = np.random.default_rng(0)
 
     def untouched(a, b):
         np.testing.assert_array_equal(a, b)
 
-    def spoiled(now, was, blank, blank_value=NAN):
+    def spoiled(now, was, mode, blank_value=NAN):
+        """Every value that was there has changed: blanked, or multiplied by something other than 1."""
         real = ~np.isnan(was) & (was != 0)
-        if blank and np.isnan(blank_value):
+        if mode == "blank" and np.isnan(blank_value):
             assert np.isnan(now).all()
-        elif blank:
+        elif mode == "blank":
             assert (now == blank_value).all()
         else:
-            assert (now[real] != was[real]).all() and np.isnan(now[np.isnan(was)]).all()      # every real value changed
+            assert (now[real] != was[real]).all() and np.isnan(now[np.isnan(was)]).all()
 
     for d, m in ((3, 4), (3, 5), (3, 0), (2, 3), (0, 0), (5, 9), (4, 5)):
-        for blank in (False, True):
-            q = leak._corrupt(p, d, m, first, rng, blank)
+        for mode in leak.MODES:
+            q = leak._corrupt(p, d, m, first, rng, mode)
             for name in ("o", "h", "l", "c", "vw", "v"):
                 a, b = getattr(p, name), getattr(q, name)
                 untouched(b[:d], a[:d])                          # earlier days
                 untouched(b[d, :m], a[d, :m])                    # today before minute m
-                spoiled(np.concatenate([b[d, m:].ravel(), b[d + 1:].ravel()]),
-                        np.concatenate([a[d, m:].ravel(), a[d + 1:].ravel()]), blank, 0.0 if name == "v" else NAN)
+                later, was = np.concatenate([b[d, m:], b[d + 1:].reshape(-1, 2)]), np.concatenate([a[d, m:], a[d + 1:].reshape(-1, 2)])
+                if mode == "thin":                               # each minute: blanked for every symbol, or multiplied
+                    gone = (later == 0).all(axis=1) if name == "v" else np.isnan(later).all(axis=1)
+                    had = (was != 0).any(axis=1) if name == "v" else ~np.isnan(was).all(axis=1)
+                    spoiled(later[~gone], was[~gone], "scramble")
+                    if had.sum() >= 20:
+                        assert 0.2 < gone[had].mean() < 0.8      # about half of the minutes that had a bar
+                else:
+                    spoiled(later, was, mode, 0.0 if name == "v" else NAN)
+            if mode == "thin":                                   # the same minutes are gone in every field and symbol
+                gone = np.isnan(q.c[d:]).all(axis=2)
+                gone[0, :m] = False
+                for name in ("o", "h", "l", "vw"):
+                    assert (np.isnan(getattr(q, name)[d:])[gone]).all() and (q.v[d:][gone] == 0).all()
+                still = ~np.isnan(p.c[d:]) & ~gone[:, :, None]
+                assert not np.isnan(q.c[d:][still]).any() and (q.v[d:][still] > 0).all()
             # overnight: later days, and today for each symbol whose first trade is at minute m or later (or never comes)
+            daily = "blank" if mode == "blank" else "scramble"   # thinning multiplies the daily fields
             untouched(q.overnight[:d], p.overnight[:d])
-            spoiled(q.overnight[d + 1:], p.overnight[d + 1:], blank)
+            spoiled(q.overnight[d + 1:], p.overnight[d + 1:], daily)
             for i in range(2):
                 if first[d, i] < 0 or first[d, i] >= m:
-                    spoiled(q.overnight[d, i:i + 1], p.overnight[d, i:i + 1], blank)
+                    spoiled(q.overnight[d, i:i + 1], p.overnight[d, i:i + 1], daily)
                 else:
                     assert q.overnight[d, i] == p.overnight[d, i]
-            if not blank:                                        # a return keeps its size but changes sign
+            if mode != "blank":                                  # a return keeps its size but changes sign
                 assert (np.sign(q.overnight[d + 1:]) == -np.sign(p.overnight[d + 1:])).all()
                 assert (np.sign(q.day_return[d:]) == -np.sign(p.day_return[d:])).all()
             untouched(q.day_return[:d], p.day_return[:d])        # today's close-to-close return is not known today
-            spoiled(q.day_return[d:], p.day_return[d:], blank)
+            spoiled(q.day_return[d:], p.day_return[d:], daily)
             untouched(q.split_factor[:d + 1], p.split_factor[:d + 1])        # split_factor: later days only
-            spoiled(q.split_factor[d + 1:], p.split_factor[d + 1:], blank, 1.0)
+            spoiled(q.split_factor[d + 1:], p.split_factor[d + 1:], daily, 1.0)
             untouched(q.aux["VIX"].to_numpy()[:d], p.aux["VIX"].to_numpy()[:d])
-            spoiled(q.aux["VIX"].to_numpy()[d:], p.aux["VIX"].to_numpy()[d:], blank)
+            spoiled(q.aux["VIX"].to_numpy()[d:], p.aux["VIX"].to_numpy()[d:], daily)
             for name in p.known:                                 # known is never corrupted
                 assert q.known[name].equals(p.known[name])
             assert q.n_minutes.tolist() == p.n_minutes.tolist() and q.days.equals(p.days)
     # day 3: BBB first trades at minute 4. At minute 4 its gap is still unknown; at minute 5 it is known
-    assert leak._corrupt(p, 3, 4, first, rng, True).overnight[3].tolist()[0] == p.overnight[3, 0]
-    assert np.isnan(leak._corrupt(p, 3, 4, first, rng, True).overnight[3, 1])
-    assert leak._corrupt(p, 3, 5, first, rng, True).overnight[3].tolist() == p.overnight[3].tolist()
-    assert np.isnan(leak._corrupt(p, 3, 0, first, rng, True).overnight[3]).all()
-    assert np.isnan(leak._corrupt(p, 2, 9, first, rng, True).overnight[2, 0])                # AAA never trades on day 2
+    assert leak._corrupt(p, 3, 4, first, rng, "blank").overnight[3].tolist()[0] == p.overnight[3, 0]
+    assert np.isnan(leak._corrupt(p, 3, 4, first, rng, "blank").overnight[3, 1])
+    assert leak._corrupt(p, 3, 5, first, rng, "blank").overnight[3].tolist() == p.overnight[3].tolist()
+    assert np.isnan(leak._corrupt(p, 3, 0, first, rng, "blank").overnight[3]).all()
+    assert np.isnan(leak._corrupt(p, 2, 9, first, rng, "blank").overnight[2, 0])             # AAA never trades on day 2
+    # thinning on a big stretch: half the minutes go, all symbols together
+    wide = random_minute_panel(n_days=3, n_slots=390, symbols=("AAA", "BBB", "CCC"), seed=1)
+    q = leak._corrupt(wide, 0, 0, wide.first_trade_minute(), np.random.default_rng(1), "thin")
+    gone = np.isnan(q.c)
+    assert (gone.all(axis=2) | ~gone.any(axis=2)).all() and 0.45 < gone.mean() < 0.55
 
 
 def test_lookahead_points_cover_the_first_minute_and_the_decisions():
@@ -1441,9 +1468,20 @@ def test_a_rule_that_stays_out_from_the_open_because_of_later_bars_is_caught():
     assert not W[23].any() and W[22, 0, 0] == 1.0 and W.any(axis=(1, 2)).sum() == 59
     for seed in range(10):
         out = leak.check(StaysOut(), p, seed=seed)
-        assert out["ok"] is False and all(str(p.days[23].date()) in f and "minute 0" in f for f in out["failures"]), seed
+        assert out["ok"] is False and out["failures"], seed
         assert leak.check(StaysOut(), p, seed=seed, **RANDOM_POINTS_ONLY)["ok"] is False
         assert leak.check(StaysOut(honest=True), p, seed=seed)["ok"] is True
+    # multiplying or blanking cannot make an open look late on the days it trades: with those two alone, every
+    # failure is on the day it sat out. (Thinning can, by removing the first bar, and shows it on other days too.)
+    original = leak.MODES
+    try:
+        leak.MODES = ("scramble", "blank")
+        for seed in range(5):
+            out = leak.check(StaysOut(), p, seed=seed)
+            assert out["ok"] is False and all(f" from {p.days[23].date()} minute " in f for f in out["failures"])
+    finally:
+        leak.MODES = original
+    assert any(f" from {p.days[23].date()} minute " not in f for f in leak.check(StaysOut(), p)["failures"])
 
 
 class _Scheduled(_OneSymbol):
@@ -1540,53 +1578,86 @@ def test_a_peek_on_one_rare_day_is_caught():
     assert sum(missed) >= 4                                      # twelve points and three whole days mostly miss it
 
 
-def test_a_rule_that_needs_a_long_history_is_tried_on_the_long_panel():
+class _LongMemory(_OneSymbol):
+    """Holds nothing in the first `needs` sessions of whatever panel it is given; after that it re-decides
+    at minutes 3 and 8 from the bar before (at `peek_at` from the same minute's bar). `seen` collects the
+    length of every panel it is shown."""
+    name = "long_memory"
+    defaults = {"needs": 100, "peek_at": None, "refuses": False}
+    seen: list = []
+
+    def weights(self, panel):
+        self.seen.append(len(panel.days))
+        if len(panel.days) < self.params["needs"] and self.params["refuses"]:
+            raise RuntimeError("not enough history")
+        W = _Scheduled(minutes=(3, 8), yes_or_no=False, peek_at=self.params["peek_at"]).weights(panel)
+        W[:self.params["needs"]] = 0.0
+        return W
+
+
+def test_a_rule_that_needs_a_long_history_is_tried_on_a_longer_panel():
     """A short panel is used only when the rule gives the same weights for the day on it. A rule that needs
-    more than 80 sessions does not, so its points are tried on the panel from the first session."""
+    more than 80 sessions does not, so its points are tried on a longer panel."""
     p = random_minute_panel(n_days=130, n_slots=12, seed=6, early_close={110: 7})
-    seen = []
-
-    class LongMemory(_OneSymbol):
-        """Holds nothing in the first `needs` sessions of whatever panel it is given; after that it re-decides
-        at minutes 3 and 8 from the bar before (at `peek_at` from the same minute's bar)."""
-        name = "long_memory"
-        defaults = {"needs": 100, "peek_at": None, "refuses": False}
-
-        def weights(self, panel):
-            seen.append(len(panel.days))
-            if len(panel.days) < self.params["needs"] and self.params["refuses"]:
-                raise RuntimeError("not enough history")
-            W = _Scheduled(minutes=(3, 8), yes_or_no=False, peek_at=self.params["peek_at"]).weights(panel)
-            W[:self.params["needs"]] = 0.0
-            return W
-
-    honest = LongMemory()
+    seen = _LongMemory.seen
+    honest = _LongMemory()
     assert honest.weights(p)[100:].any() and not honest.weights(p)[:100].any()
     seen.clear()
-    out = leak.check(honest, p, n_points=3, deep_days=0, seed=2)
+    out = leak.check(honest, p, n_points=3, deep_days=0, idle_days=0, seed=2)
     # two decisions a day on thirty days; the early close on day 110 ends before the second
     assert out == {"ok": True, "failures": [], "points_tested": 4 + 59, "change_points_total": 59, "change_points_tested": 59}
-    lengths = seen[1 + 2 * 4:]                                   # after the rule's own weights and the four random points
+    lengths = seen[1 + 3 * 4:]                                   # after the rule's own weights and the four random points
     for d in range(100, 130):                                    # each day: once on the short panel (the rule is empty
-        points = 1 if d == 110 else 2                            # there), then on the panel from the first session:
-        short = min(d + 2, 130) - (d - 80)                       # once clean, and twice for each of its points
-        long = min(d + 2, 130)
-        day, lengths = lengths[:2 + 2 * points], lengths[2 + 2 * points:]
-        assert day == [short] + [long] * (1 + 2 * points), (d, day)
+        points = 1 if d == 110 else 2                            # there), then on the panel from the first session (the
+        short = min(d + 2, 130) - (d - 80)                       # day has fewer than 400 sessions before it): once
+        long = min(d + 2, 130)                                   # clean, and three times for each of its points
+        day, lengths = lengths[:2 + 3 * points], lengths[2 + 3 * points:]
+        assert day == [short] + [long] * (1 + 3 * points), (d, day)
     assert lengths == []
     for peek_at in (3, 8):                                       # and a peek is caught there, whatever the seed
         for seed in range(6):
-            out = leak.check(LongMemory(peek_at=peek_at), p, seed=seed)
+            out = leak.check(_LongMemory(peek_at=peek_at), p, seed=seed)
             assert out["ok"] is False and out["change_points_tested"] == 59
-    # a rule with a short memory stays on the short panel: one call clean, two per point, never the long panel
+    # a rule with a short memory stays on the short panel: one call clean, three per point, never a longer panel
     seen.clear()
-    out = leak.check(LongMemory(needs=0), p, n_points=3, deep_days=0, seed=2)
-    assert out["ok"] is True and out["change_points_total"] == 259 and max(seen[9:]) == 82
-    assert len(seen[9:]) == 130 + 2 * 259
+    out = leak.check(_LongMemory(needs=0), p, n_points=3, deep_days=0, idle_days=0, seed=2)
+    assert out["ok"] is True and out["change_points_total"] == 259 and max(seen[13:]) == 82
+    assert len(seen[13:]) == 130 + 3 * 259
     # a rule that fails on a short panel instead of holding nothing does not pass, and none of its days is tried
-    out = leak.check(LongMemory(refuses=True), p, n_points=3, seed=2)
+    out = leak.check(_LongMemory(refuses=True), p, n_points=3, seed=2)
     assert out["ok"] is False and all("RuntimeError" in f for f in out["failures"])
     assert out["points_tested"] == 4 and out["change_points_tested"] == 0 and out["change_points_total"] == 59
+
+
+def test_a_400_session_panel_is_tried_before_the_whole_history():
+    """80 sessions before the day, then 400, then all of them: each under the same check, that the rule's
+    weights for the day are the same as on the full panel."""
+    p = random_minute_panel(n_days=700, n_slots=10, seed=8)
+    seen = _LongMemory.seen
+    for needs, steps in ((100, {650: [82, 402]}),                 # a 100-session memory: the 400-session panel will do
+                         (450, {650: [82, 402, 652]}),            # a 450-session memory: only the whole history will
+                         (0, {650: [82]})):                       # no memory: the short panel
+        rule = _LongMemory(needs=needs)
+        W0 = rule.weights(p)
+        for d, expected in steps.items():
+            seen.clear()
+            failures, done = leak._walk_days(rule, p, W0, {d: {3, 8}}, np.random.default_rng(0))
+            assert failures == [] and done == {d}
+            assert seen == expected + [expected[-1]] * (3 * 2), (needs, seen)     # then every corruption on the panel that passed
+    # a day with fewer than 400 sessions before it goes from the short panel straight to the whole history
+    rule = _LongMemory(needs=100)
+    W0 = rule.weights(p)
+    seen.clear()
+    leak._walk_days(rule, p, W0, {300: {3}}, np.random.default_rng(0))
+    assert seen == [82, 302] + [302] * 3
+    seen.clear()
+    leak._walk_days(_LongMemory(needs=0), p, W0, {40: {3}}, np.random.default_rng(0))       # near the start: one panel
+    assert seen == [42] * 4
+    # the whole test on such a rule: honest passes, a peek is caught on the 400-session panels
+    seen.clear()
+    out = leak.check(_LongMemory(needs=100), p, n_points=3, deep_days=1, idle_days=1, max_change_points=40, seed=1)
+    assert out["ok"] is True and out["change_points_tested"] == 40 and max(seen[13:]) <= 402
+    assert leak.check(_LongMemory(needs=100, peek_at=8), p, max_change_points=200, seed=1)["ok"] is False
 
 
 def test_points_of_a_day_are_tried_together_on_views_of_one_working_copy():
@@ -1606,42 +1677,49 @@ def test_points_of_a_day_are_tried_together_on_views_of_one_working_copy():
 
     rule = Watched()
     rule.held_days = p.days[[100, 150, 199]]
-    out = leak.check(rule, p, n_points=3, deep_days=3, seed=1)   # its three days whole; their change points are among them
+    out = leak.check(rule, p, n_points=3, deep_days=3, idle_days=0, seed=1)      # its three days whole
     assert out == {"ok": True, "failures": [], "points_tested": 4 + 12 + 7 + 12, "change_points_total": 6,
-                   "change_points_tested": 6}
+                   "change_points_tested": 6}                    # (their change points are among those minutes)
     full = [x for x in seen if x[0] == 200]
     short = [x for x in seen if x[0] != 200]
-    assert len(full) == 1 + 2 * 4                                # the rule's own weights, then two passes per point
+    assert len(full) == 1 + 3 * 4                                # the rule's own weights, then three passes per point
     # each short panel: the day, the 80 sessions before it and the one after (none after the panel's last day)
     assert {(n, first, last) for n, first, last, _ in short} == {(82, p.days[20], p.days[101]),
                                                                   (82, p.days[70], p.days[151]),
                                                                   (81, p.days[119], p.days[199])}
-    assert len(short) == 3 * 1 + 2 * (12 + 7 + 12)               # once clean, then two passes over every minute
+    assert len(short) == 3 * 1 + 3 * (12 + 7 + 12)               # once clean, then three passes over every minute
     assert len({id(x[3]) for x in seen}) == len(seen)            # a different panel object every time
     assert all(x[3].for_rules() is x[3] and not x[3].o.flags.writeable for x in seen)        # always the rules view
     # without whole days: the change points alone, in (minute 3) and out (minute 6) on each of the three days
     seen.clear()
-    out = leak.check(rule, p, n_points=3, deep_days=0, seed=1)
+    out = leak.check(rule, p, n_points=3, deep_days=0, idle_days=0, seed=1)
     assert (out["points_tested"], out["change_points_tested"]) == (4 + 6, 6)
-    assert len([x for x in seen if x[0] != 200]) == 3 * 1 + 2 * 6
+    assert len([x for x in seen if x[0] != 200]) == 3 * 1 + 3 * 6
+    # whole days on which it holds nothing: two of the 197, twelve minutes each (none of them is day 150)
+    out = leak.check(rule, p, n_points=3, deep_days=0, idle_days=2, seed=1)
+    assert out["points_tested"] == 4 + 6 + 2 * 12 and out["ok"] is True
     # more whole days than days it trades: each such day once. A rule that never trades: days from the whole panel
-    assert leak.check(rule, p, n_points=3, deep_days=10, seed=1)["points_tested"] == 4 + 31
+    assert leak.check(rule, p, n_points=3, deep_days=10, idle_days=0, seed=1)["points_tested"] == 4 + 31
     rule.held_days = pd.DatetimeIndex([])
-    out = leak.check(rule, p, n_points=3, deep_days=2, seed=1)
+    out = leak.check(rule, p, n_points=3, deep_days=2, idle_days=0, seed=1)
     assert out["points_tested"] in (4 + 24, 4 + 19) and out["change_points_total"] == 0
-    assert leak.check(rule, p, n_points=3, deep_days=0, seed=1)["points_tested"] == 4
+    assert leak.check(rule, p, n_points=3, deep_days=0, idle_days=0, seed=1)["points_tested"] == 4
+    assert leak.check(rule, p, n_points=3, deep_days=0, idle_days=3, seed=1)["points_tested"] in (4 + 36, 4 + 31)
+    rule.held_days = p.days                                      # in the market every day: there is no idle day to draw
+    assert leak.check(rule, p, n_points=3, deep_days=0, idle_days=5, max_change_points=0, seed=1)["points_tested"] == 4
     # near the start of the panel there are fewer than 80 sessions before the day
     rule.held_days = p.days[[5]]
     seen.clear()
-    assert leak.check(rule, p, n_points=3, deep_days=1, seed=1)["ok"] is True
+    assert leak.check(rule, p, n_points=3, deep_days=1, idle_days=0, seed=1)["ok"] is True
     assert {x[0] for x in seen} == {200, 7}
 
     # the walk itself: the listed minutes of a day, from the latest to the earliest
     peeks = _Scheduled(minutes=tuple(range(1, 12)), yes_or_no=False, peek_at=9)
     W0 = peeks.weights(p)
     failures, done = leak._walk_days(peeks, p, W0, {100: {11, 10, 9, 4}, 150: {2, 6}}, np.random.default_rng(0))
-    assert done == {100, 150} and len(failures) == 2             # minute 9 of day 100, in both passes; nothing else
+    assert done == {100, 150} and len(failures) == 3             # minute 9 of day 100, in all three passes; nothing else
     assert all(str(p.days[100].date()) in f and "minute 9" in f for f in failures)
+    assert [f.split()[0] for f in failures] == ["scramble", "blank", "thin"]
     assert leak._walk_days(_HonestPxMomentum(), p, _HonestPxMomentum().weights(p), {150: set(range(7))},
                            np.random.default_rng(0)) == ([], {150})
     assert leak._walk_days(peeks, p, W0, {}, np.random.default_rng(0)) == ([], set())
@@ -1661,6 +1739,93 @@ def test_points_of_a_day_are_tried_together_on_views_of_one_working_copy():
             return self.cache[id(panel)][1]
 
     assert leak.check(Remembers(), p, max_change_points=50)["ok"] is False
+
+
+def test_a_rule_that_stays_out_because_of_a_later_bar_is_caught():
+    """The rule would enter at minute 6 every day and hold to the close, but stays out on days when the bar
+    of minute 15 falls. Its honest twin reads the bar of minute 5 instead."""
+    p = _leak_panel(1)
+
+    class StaysOutOnABadDay(_OneSymbol):
+        name = "stays_out_on_a_bad_day"
+        defaults = {"reads": 15, "bad": "falls"}                 # reads 15: a later bar. reads 5: the bar before the entry
+
+        def weights(self, panel):
+            k = self.params["reads"]
+            if self.params["bad"] == "falls":
+                bad = panel.c[:, k, 0] < panel.o[:, k, 0]
+            else:                                                # "flat": the bar closes exactly where it opened
+                bad = panel.c[:, k, 0] == panel.o[:, k, 0]
+            held = np.zeros(panel.o.shape[:2], dtype=bool)
+            held[~bad, 6:] = True
+            return self._finish(panel, held)
+
+    cheat, honest = StaysOutOnABadDay(), StaysOutOnABadDay(reads=5)
+    W = cheat.weights(p)
+    idle = ~W.any(axis=(1, 2))
+    assert 15 < idle.sum() < 45 and (W[~idle][:, 6:16, 0] == 1.0).all()
+    for seed in range(12):
+        out = leak.check(cheat, p, seed=seed)
+        assert out["ok"] is False and out["failures"], seed
+        assert leak.check(honest, p, seed=seed)["ok"] is True
+
+    # Why whole days are also drawn from the days a rule sits out. This one stays out when the later bar is
+    # flat. No corruption can make a bar flat, so on the days it trades nothing shows; on a day it sat out,
+    # with the later bar gone or changed, it gets in. Only a point on such a day, between the would-be entry
+    # and the bar it read, can show it.
+    flat_days = [7, 19, 33, 48, 55]
+    p.c[flat_days, 15, 0] = p.o[flat_days, 15, 0]
+    cheat, honest = StaysOutOnABadDay(bad="flat"), StaysOutOnABadDay(bad="flat", reads=5)
+    assert np.nonzero(~cheat.weights(p).any(axis=(1, 2)))[0].tolist() == flat_days
+    sat_out = {str(day.date()) for day in p.days[flat_days]}
+    for seed in range(12):
+        out = leak.check(cheat, p, seed=seed)
+        assert out["ok"] is False and out["failures"], seed
+        for failure in out["failures"]:                          # each one on a day it sat out, from minute 6 to minute 15
+            day, minute = failure.split(" from ")[1].split(":")[0].split(" minute ")
+            assert day in sat_out and 6 <= int(minute) <= 15, failure
+        assert leak.check(honest, p, seed=seed)["ok"] is True
+    passed = [leak.check(cheat, p, seed=seed, idle_days=0)["ok"] for seed in range(12)]
+    assert sum(passed) >= 7                                      # without the idle days it mostly gets through
+
+
+def test_thinning_catches_a_rule_that_reads_whether_bars_are_about_to_be_missing():
+    """At minute 10 the rule asks whether any trade occurs in minutes 10 to 14, and holds from minute 10 if
+    so. Its code looks for the first bar from minute 10 on, and when there is none at all it gets position 0:
+    an all-missing stretch counts as "yes". Multiplying prices removes no bar, and blanking removes them all
+    (which the code reads as "yes"), so neither changes its answer. Thinning removes about half of the later
+    bars: when minutes 10 to 14 all go and a later one stays, the answer turns to "no"."""
+    p = random_minute_panel(n_days=400, n_slots=20, seed=7)
+
+    class AnyTradeSoon(_OneSymbol):
+        name = "any_trade_soon"
+        defaults = {"honest": False}
+
+        def weights(self, panel):
+            bar = ~np.isnan(panel.c[:, :, 0])
+            if self.params["honest"]:                            # the same question about minutes 5 to 9, already over
+                yes = bar[:, 5:10].any(axis=1)
+            else:
+                yes = np.argmax(bar[:, 10:], axis=1) < 5         # 0 when there is no bar at all: the code's "yes"
+            held = np.zeros(bar.shape, dtype=bool)
+            held[yes, 10:] = True
+            return self._finish(panel, held)
+
+    cheat, honest = AnyTradeSoon(), AnyTradeSoon(honest=True)
+    assert cheat.weights(p)[:, 10:].all() and honest.weights(p)[:, 10:].all()       # every minute trades: always "yes"
+    for seed in range(5):
+        out = leak.check(cheat, p, seed=seed)
+        assert out["ok"] is False and out["failures"], seed
+        assert all(f.startswith("thin ") for f in out["failures"])      # only thinning shows it
+        assert leak.check(honest, p, seed=seed)["ok"] is True
+    # with the first two corruptions alone it passes
+    original = leak.MODES
+    try:
+        leak.MODES = ("scramble", "blank")
+        assert all(leak.check(cheat, p, seed=seed)["ok"] is True for seed in range(5))
+    finally:
+        leak.MODES = original
+    assert leak.check(cheat, p)["ok"] is False
 
 
 # =====================================================================================

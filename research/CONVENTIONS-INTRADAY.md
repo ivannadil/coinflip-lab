@@ -1,4 +1,4 @@
-# Measurement conventions for intraday tests (version 1.2, 2026-11-29)
+# Measurement conventions for intraday tests (version 1.3, 2026-11-29)
 
 The daily conventions are in `CONVENTIONS.md`. This page defines how a rule that trades inside the day is
 simulated and measured. An auditor should be able to reproduce any intraday number from a hypothesis card,
@@ -7,7 +7,7 @@ the cached minute files and this page, without reading the engine. Everything is
 Version 1 covers rules that are **flat overnight**: every position is closed by the end of the regular
 session. Long-only, no leverage, as everywhere in this lab.
 
-Versions 1.1 and 1.2 (the same night as 1.0, before any real test) close holes in the look-ahead test that
+Versions 1.1 to 1.3 (the same night as 1.0, before any real test) close holes in the look-ahead test that
 the independent tests found, add four panel fields that drafted rules needed, make costs depend on the time
 of day, and settle the sentences two independent readers found loose. The lists of changes are at the end.
 
@@ -56,13 +56,18 @@ Helpers (methods):
 - `last_price()` returns D x N: the last traded price of the session (`px` at the session's last minute).
 - `first_trade_minute()` returns D x N integers: the first minute of the day with a trade, or -1 if none.
 - `copy()`, and `truncate_days(k)` (the first k sessions), and `slice_days(a, b)` (sessions a to b-1).
-- `for_rules()` returns a view of the same data on which `fill_open()` and `last_price()` raise
-  `RuntimeError`. The look-ahead test, the twin test's custom twins and every runner hand a rule this view,
-  never the full panel.
+- `for_rules()` returns a read-only view of the same data on which `fill_open()`, `last_price()` and
+  `first_trade_minute()` raise `RuntimeError`. The look-ahead test, the twin test's custom twins and every
+  runner hand a rule this view, never the full panel.
 
-**`fill_open()` and `last_price()` belong to the engine. A rule cannot read them**: before a symbol's first
-trade of the day `fill_open()` holds a price from the future, and `last_price()` is the end of the day.
-A rule reads `o, h, l, c, vw, v` and `px()`.
+**`fill_open()`, `last_price()` and `first_trade_minute()` belong to the engine. A rule cannot read them**:
+before a symbol's first trade of the day `fill_open()` holds a price from the future, `last_price()` is the
+end of the day, and `first_trade_minute()` says when the open will come. A rule reads `o, h, l, c, vw, v`
+and `px()`.
+
+`split_factor` starts at 1.0 on the panel's first session and multiplies in each split that takes effect on
+a later session of the panel, so its level depends on where the panel starts. Only ratios between two days
+are meaningful, and those do not depend on the start.
 
 Cross-day comparisons must not mix raw prices or volumes from different days (a split or a dividend would
 look like a move). Yesterday's close on today's price scale is
@@ -89,20 +94,25 @@ held in symbol i **during** minute m of day d. The trade that changes the holdin
 - Weights are finite, between 0 and 1, and sum to at most 1 across symbols in every minute. Weights at
   minutes at or beyond `n_minutes[d]` must be 0.
 
-The look-ahead test is `qlab.intraday.leak.check(strategy, panel, n_points=12, deep_days=3,
+The look-ahead test is `qlab.intraday.leak.check(strategy, panel, n_points=12, deep_days=3, idle_days=2,
 max_change_points=3000, seed=5)`. A test point is a (day, minute) pair. For a point (d, m) it corrupts, in a
 copy of the panel: every observed field (`o, h, l, c, vw, v`) of day d from minute m onward and of every
 later day; `overnight`, `day_return`, `split_factor` and `aux` of every later day; `day_return` and `aux` of
 day d itself; and `overnight[d, i]` for every symbol whose first trade of day d is at minute m or later, or
-that does not trade that day. It does this twice: once multiplying by random factors, once blanking to NaN
-(volume to 0, `split_factor` to 1). `known`, and `split_factor` of day d and earlier, are not corrupted. The
+that does not trade that day. It does this three times: once multiplying by random factors; once blanking to
+NaN (volume to 0, `split_factor` to 1); and once "thinning", which blanks a random half of the corrupted
+minutes (each minute of day d from m onward and of later days is blanked with probability one half, for all
+symbols together) and multiplies the rest by random factors, so that which later minutes have a bar changes
+too. `known`, and `split_factor` of day d and earlier, are not corrupted. The
 rule's weights for all earlier days and for day d up to and including minute m must be unchanged. The rule
 is always given the `for_rules()` view.
 
 Points tested:
 1. `n_points` random points over the whole panel, plus the panel's very last minute.
 2. **Every minute of `deep_days` whole days**, drawn at random from the days on which the rule holds
-   something (if it never trades, from all days).
+   something (if it never trades, from all days), **and of `idle_days` whole days** drawn from the days on
+   which it holds nothing (if there are any). The idle days are there for a rule that stays out of a day
+   because of what happens later in it: such a rule has no weight change to try on that day.
 3. **Every point at which the rule's own weight changes**, on every day: each minute m where `W[d, m]`
    differs from `W[d, m-1]` (with `W[d, -1] = 0`). If there are more than `max_change_points` of them, that
    many are drawn at random and the result says so. A rule that looks ahead at one decision, or only on a
@@ -112,8 +122,8 @@ Points tested:
 To keep points 2 and 3 fast, a point on day d is first tried on a short panel: day d, the 80 sessions before
 it and the one after it (`slice_days`). That is valid only if the rule behaves the same there, so the test
 first compares the rule's weights for day d on the short panel with its weights on the full panel. If they
-differ (the rule needs more history), the point is tried on the panel from the first session to the day
-after d instead.
+differ (the rule needs more history), a panel of 400 sessions before d is tried next under the same check,
+and if that differs too, the panel from the first session to the day after d.
 
 It returns `{"ok": bool, "failures": [...], "points_tested": int, "change_points_total": int,
 "change_points_tested": int}`.
@@ -271,3 +281,11 @@ in the order of `panel.symbols` restricted to its own symbols (the engine is giv
 4. `overnight[d, i]` is never usable on a day symbol i does not trade (section 3).
 5. Cost table: the earlier year wins a tie, string year keys are accepted, and a symbol on a day it does not
    trade costs zero (section 5). Twin test: "the first 20 twins" means all of them when n is below 20.
+
+## Changes from version 1.2 to 1.3 (2026-11-29, before any real test)
+
+1. `first_trade_minute()` also raises on the rules view; `split_factor`'s level is relative to the panel's
+   first session (section 2).
+2. Look-ahead test: a third corruption that removes a random half of the later bars; whole-day sweeps also
+   on days the rule sits out (`idle_days`); a 400-session panel is tried before the full history
+   (section 3).
