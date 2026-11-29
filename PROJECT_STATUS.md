@@ -1,7 +1,8 @@
 # Project status
 
-Last updated: 2026-11-29, early afternoon (league 1: no champion; slate 2's nine ideas ran on the owner's yes and
-were all rejected; slate 3, "more creative", in research). Read `RESEARCH_LOG.md` from 2026-11-29 on.
+Last updated: 2026-11-29, afternoon (league 1: no champion; slates 2 and 3, seventeen more ideas, all rejected;
+the owner's stock-scanner idea is planned in `docs/STOCK-SCANNER-PLAN.md` and waits for his yes on downloads and
+short selling). Read `RESEARCH_LOG.md` from 2026-11-29 on.
 Everything is paper trading.
 
 ## Where things stand in one paragraph
@@ -172,12 +173,24 @@ even weeks of the FOMC cycle: +8.96% a year, t 3.88, beat 99.8% of its twins, al
 recomputations match to four decimals. On the owner's "if none of them still work, turn up the creativity a
 notch", slate 3 started from `research/drafts/slate-3/BRIEF.md`.
 
+## Slate 3 (2026-11-29) in one paragraph
+
+On the owner's "turn up the creativity a notch": eight daily rules from flows and calendars (risk-control
+re-levering, the mid-month payday, tax-date settlement, VIX settlement Wednesdays, new moons) and from combinations
+(an SPY/IEF vote, a walk-forward sector forecast), plus EFA the night after a US fall. Registered as H029 to H036;
+all rejected. Best: H035, the SPY/IEF vote, +8.58% a year, t 3.31, but no better than its twins (p 0.094) and no
+alpha. Clean-room checks of H030 and H035 match. Next, per the owner: the stock scanner (league 4), which needs his
+yes on two downloads and on short selling.
+
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
-0. **Done 2026-11-29: league 1.** Approved and run (see "League 1" above); no survivor. The arena is not
-   approved and would need its own yes and a new background job.
+0. **The stock scanner (league 4), `docs/STOCK-SCANNER-PLAN.md`.** Three decisions: (a) download a dated S&P 500
+   member list (GitHub, MIT licence, about 1 MB); (b) download minute bars for about 700 stocks since 2016 through
+   the Alpaca keys (about 15 to 18 GB of the 37 GB free, an overnight job), or the 200 most traded only (about a
+   third); (c) short selling in the simulation, or long-only as now. League 1 and slates 2 and 3 are done (above);
+   the arena is not approved.
 1. **Keep the Mac awake at the decision times.** Plugged in, lid open, Claude app running. The window that
    matters most is 12:20 to 12:45 Pacific on trading days (09:20 to 09:45 on an early-close day such as
    11-27); the pre-open window is 05:30 to 06:18. A missed window is logged and skipped. A bot needs at

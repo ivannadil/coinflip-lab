@@ -395,3 +395,35 @@ the engine matches to four decimals (`research/audits/batch3_cleanroom.py`). Eve
 
 Since none of the nine passed, the owner's instruction applies: a third slate, more creative, from a new brief
 committed before any of its research.
+
+## 2026-11-29 (afternoon): slate 3, "more creative", all eight rejected
+
+Two scouts (eight notes: payment and tax calendars, settlement and roll calendars, predictable rebalancing,
+behavioural calendars, lead-lag among the funds, combination forecasts, small frozen models, the bond close and
+gold fix) found that most creative ground is untested or dead: daylight saving, Jewish holidays and the gold autumn
+effect are DEAD; lunar phases WEAKENED; Social Security, VIX settlement and tax dates untested for prices. The
+analyst wrote eight daily drafts (no intraday idea reached the 300-trade rule), coded by one agent and tested by
+another (122 tests, 21 of 21 mutants caught). T05's settlement calendar and T06's moon formula were checked
+against published dates before registration. Registered as H029 to H036 and run in one batch:
+
+| Card | Rule | A year after costs | t | Twins p | Failed |
+|---|---|---|---|---|---|
+| H029 | SPY on days a model risk-control fund must buy back exposure | +0.04% | 0.10 | 0.098 | seven gates |
+| H030 | EFA the night after a large SPY fall | +2.87% | 1.87 | 0.018 | G2, G8, G9 |
+| H031 | SPY the session after the mid-month payday | +1.46% | 1.80 | 0.008 | G2, G6, G8, G9 |
+| H032 | SPY in the settlement window before tax dates | -0.23% | -0.33 | 0.499 | eight gates |
+| H033 | SPY on VIX settlement Wednesdays | -0.16% | -0.36 | 0.719 | seven gates |
+| H034 | SPY in the half of the lunar month around new moons | +6.09% | 2.90 | 0.190 | G3, G8, G9 |
+| H035 | Monthly SPY/IEF split by a vote of LQD's month and the T-bill rate | +8.58% | 3.31 | 0.094 | G3, G8 |
+| H036 | The three sectors with the best walk-forward combination forecast | +7.98% | 2.24 | 0.629 | G2, G3, G8, G9 |
+
+The rules that made money (H034, H035, H036) did so by being in stocks much of the time; none beat its twins
+convincingly or earned alpha over the funds it held. A clean-room recomputation of H030 and H035 without the
+engine matches to four decimals (the first H035 check differed by 0.006 points a year; the fault was in the check's
+handling of the panel's last month, fixed). In all, 32 daily ideas and 18 intraday rules have now been tested;
+two (H004, H007) remain in shadow.
+
+The owner's next instruction applies: "At the end if NOTHING still works then maybe we come up with certain rules
+that if any stocks go out of, we do certain stuff like buy or sell ... we monitor ALL of the stocks".
+`docs/STOCK-SCANNER-PLAN.md` sets out what that needs: a dated S&P 500 member list and minute bars for about 700
+stocks (two downloads, his yes), a day-at-a-time engine, measured stock spreads, and his decision on short selling.
