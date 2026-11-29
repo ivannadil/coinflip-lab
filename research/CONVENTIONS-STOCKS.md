@@ -1,0 +1,209 @@
+# Measurement conventions for stock tests (league 4, version 1.0, 2026-11-29)
+
+The daily conventions are in `CONVENTIONS.md` and the intraday ones in `CONVENTIONS-INTRADAY.md`. This page defines
+how a rule that picks among many stocks is simulated and measured. An auditor should be able to reproduce any number
+from a draft, the cached files and this page, without reading the engine. Everything is paper trading. Long-only, no
+leverage, no shorting, as everywhere in this lab. Written before any league-4 rule exists or any stock price was read
+for a rule.
+
+What is new compared with the intraday engine: hundreds of stocks (not 21 funds), a universe that changes every
+month, positions that may be held overnight and for days, dividends, splits and spin-offs on individual stocks,
+stocks that stop trading, and a coin-flip twin that swaps the stock instead of the day.
+
+## 1. Data
+
+- **Keys.** A stock is identified by a key from `qlab.data.stocks.spells()`: the ticker for a membership spell still
+  running at the member list's last row, `<TICKER>_<YYYYMMDD>` for one that ended (the date is its last day). The
+  same company may appear under two keys (FB_20220608 and META); they are treated as different stocks.
+- **Minute bars**: `qlab.data.stocks.load_minute(key)` (raw prices; columns o, h, l, c, v, n, vw; regular session;
+  index = start of the minute, New York time). Not every key has every year: only the years in `minute_plan()`.
+- **Daily bars**: `qlab.data.stocks.load_daily(key)`: raw o, h, l, c, v, n, vw, and `c_split`, `c_div` (the close
+  adjusted for splits only and for dividends only); `data/cache/stocks/daily_all/<KEY>.csv.gz` holds `c_all` (adjusted
+  for splits, dividends and spin-offs). The daily bar's open and close are the official open and close.
+- **Universe**: `data/reference/sp500/top200.csv`. `U[d, k] = 1` when key k is in the top 200 of day d's month AND
+  its spell covers day d (`start <= d < end`). The month's list is fixed at its first session from earlier data, so
+  U is known in advance and may be used on any day.
+- **Funds** (references, not tradable in league 4): the 21 funds' minute bars (`qlab.data.minute.load`) and daily
+  files (`qlab.data.store.load`), on the same grid.
+- **T-bill and VIX**: as in `CONVENTIONS.md`.
+
+### 1a. Corporate actions, derived from the daily file
+
+All three come from ratios of adjusted to raw closes. Adjusted closes are rounded to the cent, so ratios carry noise
+of about `0.01 / price`; the derivation must not turn that noise into events.
+
+- Split factor `fs[d] = c_split[d] / c[d]`, dividend factor `fv[d] = c_div[d] / c[d]`, total factor
+  `fa[d] = c_all[d] / c[d]`.
+- **Split** on day e when `fs[e] / fs[e-1]` differs from 1 by more than 1%. The ratio `s[e]` (new shares per old
+  share) is `fs[e] / fs[e-1]` snapped to the nearest ratio p/q with p, q in 1..50 (4, 20, 3/2, 1/10 for a reverse
+  split). `s = 1` on every other day.
+- **Dividend** on day e when `fv[e] / fv[e-1] - 1` exceeds `max(2e-4, 3 x 0.01 / c_div[e-1])`. Amount, in cash per
+  share held at the close of e-1: `D[e] = c[e-1] x (1 - fv[e-1] / fv[e])`, rounded to 4 decimals. (Checked by hand
+  on 2026-11-29: Alpaca's dividend adjustment is multiplicative; AAPL 2016-02-04 gives 0.5247 against the paid 0.52,
+  and 2020-08-07 gives 0.823 against 0.82.)
+- **Spin-off value** on day e when `fa` jumps by more than the split and dividend together explain: with
+  `x[e] = (fa[e] / fa[e-1]) / ((fs[e] / fs[e-1]) x (fv[e] / fv[e-1]))`, an event when `x[e] - 1` exceeds 0.5%. Value
+  per share held at the close of e-1: `SV[e] = c[e-1] x (1 - 1 / x[e])`.
+- `qlab.stocks.actions.corporate_actions(key)` returns one row per event day: `date, split, dividend, spin_value`.
+  Tests: AAPL 4:1 on 2020-08-31, TSLA 5:1 on 2020-08-31, NVDA 10:1 on 2024-06-10, AMZN 20:1 on 2022-06-06; AAPL
+  dividends near 0.52 (2016-02-04) and 0.82 (2020-08-07); most dividend payers show about four dividends a year; no
+  event is found on a day with no change in the factors beyond the rounding noise.
+
+## 2. The stock panel
+
+`qlab.stocks.panel.StockPanel` holds D sessions, B bars a session and K keys. A bar is `bar_minutes` long (30 by
+default; 15 allowed). Bar b of a session covers the minutes from `09:30 + b x bar_minutes` up to, not including,
+`09:30 + (b + 1) x bar_minutes`. A full session has `B = 390 / bar_minutes` bars (13 for 30 minutes); an early-close
+day (13:00) has `210 / bar_minutes` (7), and `n_bars[d]` records it. Arrays are float64, NaN where there is nothing.
+
+| Field | Shape | Meaning |
+|---|---|---|
+| `days`, `keys`, `n_bars`, `bar_minutes` | D, K, D, int | sessions (no time zone, increasing), keys, bars per session |
+| `o, h, l, c, vw` | D x B x K | from the minute bars inside the bar: first trade's open, highest high, lowest low, last trade's close, volume-weighted price; NaN when the bar has no trade |
+| `v`, `n` | D x B x K | shares and trades in the bar (0 when none) |
+| `O, H, L, C, V, VW` | D x K | the daily bar: official open, high, low, official close, shares, volume-weighted price |
+| `split, dividend, spin_value` | D x K | section 1a; 1, 0, 0 on days without an event |
+| `night` | D x K | total return from the close of d-1 to the open of d: `O[d] / ((C[d-1] - dividend[d] - spin_value[d]) / split[d]) - 1`; NaN when either price is missing |
+| `day` | D x K | `C[d] / O[d] - 1` |
+| `U` | D x K | the universe (section 1), 0 or 1 |
+| `rank` | D x K | the key's rank in its month's top 200 (1 = most traded), NaN if not ranked |
+| `sector` | D x K | integer 0 to 8 for XLB, XLE, XLF, XLI, XLK, XLP, XLU, XLV, XLY, or -1: the sector fund whose daily close-to-close total returns over the 120 sessions before the first session of d's month correlate most with the key's (at least 80 sessions in common; otherwise -1). Computed from earlier data, fixed for the month |
+| `ref` | dict of fund name to a small panel | the 21 funds on the same grid: `o, h, l, c, v, vw` (D x B), `O, C, night, day` (D); fund `night` and `day` as in `CONVENTIONS-INTRADAY.md` |
+| `known` | dict of name to D (or D x K) arrays | facts published in advance: `early_close`, `fomc`, `cpi`, `empsit`, `opex` (the monthly option expiration Friday, or the session before it if that Friday is a holiday), `month_end` (last session of the month); per key `exdate` (1 when split != 1, dividend > 0 or spin_value > 0), `added` (1 on the first session of a spell), `removed` (1 on the last session of a spell) |
+| `aux` | dict of D arrays | `VIX` close, `rf` (T-bill, as in `CONVENTIONS.md`) |
+
+`known` may be read ahead: `exdate` up to 5 sessions before its day (dividends and splits are declared weeks ahead),
+`added` and `removed` up to 2 sessions before (S&P announces changes days ahead; the list has effective dates
+only), the calendar flags any time. No other field may be read before it exists.
+
+Helpers that belong to the engine (a rule cannot call them; on the rules view they raise `RuntimeError`):
+`fill()` (D x B x K, the price a market order sent at the start of bar b gets before costs: for b = 0 the official
+open `O[d]`; for b >= 1 the first trade price in bar b, or if the bar has none, the last trade price earlier in the
+day, or if none, the first later trade of the day; NaN on a day the key has no daily bar) and `close_fill()` (D x K:
+the official close `C[d]`, or the day's last trade if C is missing).
+
+`build_stock_panel(start, end, bar_minutes=30, keys=None, history_from=None)` builds the panel for the sessions from
+`history_from` (default `start`) to `end`; `keys` defaults to every key with `U = 1` on any session of the span.
+Bars are built once from the minute files and cached per year and bar length in
+`data/cache/stocks/bars<bar_minutes>/<YEAR>.npz` (with the list of keys and a hash of the inputs; a cache whose
+inputs changed is rebuilt). The builder refuses a panel that would need more than 3 GB.
+
+`for_rules()` returns the read-only rules view. `slice_days(a, b)` and `copy()` as for the minute panel.
+
+## 3. What a rule may know
+
+A rule returns two arrays: `W` (D x B x K), where `W[d, b, k]` is the fraction of capital held in key k during bar b
+of day d, and `N` (D x K), where `N[d, k]` is the fraction held from the close of day d to the open of day d+1. The
+order in time is: night of d-1 (N[d-1]), bar 0 of d, ..., bar B-1 of d, night of d (N[d]).
+
+- `W[d, b]` may use: every field of earlier days; bars 0 to b-1 of day d; `O[d]` and `night[d]` only from b = 1;
+  `U`, `rank` and `sector` of day d; `known` within its read-ahead limits; `ref` under the same rules as the stocks.
+- `N[d]` is decided at 15:45 (12:45 on an early-close day), in time for a closing-auction order. It may use the bars
+  of day d that end at or before that time (bars 0 to 11 for 30-minute bars; 0 to 24 for 15-minute bars), `O[d]`,
+  `night[d]`, and everything `W[d, 0]` may use. Never `C[d]`, `H[d]`, `L[d]`, `V[d]`, `VW[d]` or `day[d]`, which
+  include the last minutes.
+- Weights are finite, 0 to 1, and sum to at most 1 across keys in every bar and every night. Weights in bars at or
+  beyond `n_bars[d]` are 0.
+- **Entering needs the universe**: a weight may rise above its previous value (in time order) only where
+  `U[d, k] = 1` on that day. Lowering or keeping a weight is always allowed, so a stock bought while in the top 200
+  may be held after it leaves.
+- The engine raises `ValueError` on any breach (shape, NaN, negative below -1e-12, sum above 1 + 1e-9, a weight
+  beyond the session's last bar, entering outside the universe).
+
+**The look-ahead test** `qlab.stocks.leak.check(strategy, panel, n_points=12, deep_days=3, idle_days=2,
+max_change_points=3000, seed=5)` follows `CONVENTIONS-INTRADAY.md` section 3 with these points: a decision point is
+(day d, bar b) or (day d, the close). For (d, b) it corrupts bars b onward of day d, `C, H, L, V, VW, day` of day d,
+every field of later days, `O[d]` and `night[d]` when b = 0, and the funds the same way. For (d, the close) it
+corrupts the bars of day d that end after 15:45, `C, H, L, V, VW, day` of day d, and every later day. It does this
+three times (random factors; blanking to NaN with volumes to 0; thinning half of the corrupted bars). `U`, `rank`,
+`sector`, `known` and corporate actions of day d and earlier are not corrupted (corporate actions of later days
+are, except where `known` may read them). `W` and `N` up to and including the point must be unchanged. Points:
+random points plus the panel's last close; every point of `deep_days` days on which the rule holds something and of
+`idle_days` days on which it holds nothing; every point at which the rule's weight changes (up to
+`max_change_points`). A point on day d is first tried on a short panel (the 80 sessions before d to the session
+after), then 400 sessions, then the full panel, each used only if the rule gives the same weights for day d on it.
+
+## 4. Fills and returns
+
+- A change of weight at the start of bar b is filled at `fill()[d, b, k]`; at the close at `close_fill()[d, k]`.
+- Segment returns of key k: bar b < last: `fill[d, b+1] / fill[d, b] - 1`; the last bar:
+  `close_fill[d] / fill[d, last] - 1`; the night after d: `night[d+1, k]` (total return, so dividends, splits and
+  spin-offs are counted).
+- A key with no daily bar on day d (a halt, or missing data): new weight in it that day is set to 0 and counted in
+  `zeroed_weights`; a weight already held is carried with return 0 for that day.
+- **A stock that stops trading.** If a held key has no daily bar on 5 sessions in a row, the holding ends on its last
+  day with a bar: at that day's close price if the close was at least half of the close 20 sessions earlier (a
+  takeover or a quiet delisting), or at **zero** if it had fallen by more than half (a failure: SIVB in March 2023).
+  The trade table marks these trades (`ended_by`: `stopped_trading` or `failed`).
+- Weights are constant while the target does not change (the drift of a holding's true weight is ignored), as in the
+  other engines.
+
+## 5. Costs
+
+- Traded value at each transition: `|new weight - old weight|`, per key.
+- Cost per side for key k: `max(floor, half_spread) + extra`, with `extra` = 0.35 basis points (SEC fee on sales and
+  slippage, as for the funds) and `floor` = 0.15 basis points.
+  - `half_spread` comes from `data/reference/sp500/half_spread_bps_stocks.json` (made by
+    `qlab.data.stocks.summarise_spreads`): `open` for the opening auction (bar 0), `rest` for later bars and the
+    close, for the key's year, or the nearest sampled year (the earlier on a tie).
+  - Without a measured value: half of a one-cent spread at the day's open, `0.5 x 0.01 / O[d, k]`.
+- `qlab.stocks.costs.StockCostModel(...)` with `scaled(k)`. Every result is also reported with costs doubled.
+
+## 6. Daily results
+
+- The night segment of day d holds `N[d-1]`. Its excess return is the sum over keys of
+  `N[d-1, k] x (night[d, k] - rf_night[d])`, minus the cost of the transition at the close of d-1, where
+  `rf_night[d] = rf[d-1] x (calendar days from d-1 to d) / 360` as in `CONVENTIONS.md`. Cash earns the T-bill rate,
+  so its excess is 0.
+- Bar segments: the sum over keys of `W[d, b, k] x` the bar's return, minus that transition's cost. No interest
+  accrues inside a session.
+- The day's net excess return is the product of `(1 + segment)` over its night and its bars, minus 1. Means, Sharpe
+  ratios and Newey-West t-statistics are on these daily numbers over every session of the scored stretch, days with
+  nothing held included, exactly as in `CONVENTIONS.md`.
+- `qlab.stocks.engine.run(W, N, panel, costs=None)` returns `daily_excess`, `daily_gross_excess`, `daily_cost`,
+  `exposure` (mean total weight over the day's segments), `turnover`, `trades`, `zeroed_weights`.
+
+## 7. Trades
+
+A trade is a run of consecutive segments (in time order: nights and bars) with a non-zero weight in one key. One row
+per trade: `key`, `entry_day`, `entry_at` (bar number, or `close`), `exit_day`, `exit_at` (the bar or close at which
+it is sold), `segments`, `nights`, `weight` (mean), `gross` (compounded return over the run, dividends included),
+`ret` (gross minus one entry and one exit at the rates of those transitions), `ended_by` (`rule`, `stopped_trading`,
+`failed`, `end_of_panel`). As in the other engines, the trade table does not add up to the daily series; gates use
+the daily series.
+
+## 8. Summary numbers
+
+`qlab.stocks.metrics.summarize(result)` gives the fields of `CONVENTIONS-INTRADAY.md` section 8 (with
+`avg_minutes_held` replaced by `avg_segments_held` and `avg_nights_held`), plus `distinct_keys_traded` and
+`share_of_pnl_top5_keys` (how much of the net result the five most profitable keys provide).
+
+## 9. The coin-flip twin: same moments, random stocks
+
+`qlab.stocks.twins.stock_swap(W, N, panel, rng)`: each of the rule's trades, taken in order of entry, is moved to a
+key drawn uniformly at random from the keys that are in the universe at the trade's entry, have a price at the entry
+(a daily bar that day), and are not held by the twin at any segment the trade spans. The moved trade keeps its entry,
+its exit and its weights, segment by segment. If the drawn key stops trading during the span, section 4's rule ends
+the twin's trade. If no key is available, the trade is dropped from that twin and counted. The twin therefore has
+the rule's timing, exposure, number of positions and holding times, and differs only in which stocks it holds.
+
+`twin_test(W, N, panel, costs, n=500, seed=3)` returns the fields of `CONVENTIONS-INTRADAY.md` section 9 (`kind` is
+`stock_swap`; `p_value = (1 + twins whose mean net daily return is at least the rule's) / (1 + n)`), plus
+`dropped_trades`. A draft may also name the intraday engine's `day_shuffle` idea as a second twin (same stocks,
+other days, within the year), implemented as `day_shuffle_trades`, when its question is timing rather than choice.
+
+## 10. The strategy contract
+
+A rule is an object with `name`, `params`, `bar_minutes` and `weights(panel) -> (W, N)`; optional
+`null_weights(panel, rng)` for a custom twin. Base class `qlab.stocks.base.StockStrategy(**params)`, which rejects
+unknown parameters. The rule gets the rules view only.
+
+## 11. Limits of version 1
+
+- Market orders only (at the first trade of a bar, the official open or the official close); no limit or stop
+  orders; a "stop" means "sell at the start of the next bar".
+- Bars are 30 (or 15) minutes, so a rule reacts at most every 30 (or 15) minutes.
+- The member list has effective dates, not announcement dates. Its known gaps (seven spells whose early sessions have
+  no bars under the list's ticker, in `gaps.json`) are left out of the universe for those months.
+- Spreads are sampled on two sessions a year; costs for a stock in between are the sampled year's.
+- Ex-dividend and split days are found from rounded adjusted closes; a dividend below the noise threshold is missed.

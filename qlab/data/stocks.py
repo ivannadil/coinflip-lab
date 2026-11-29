@@ -125,7 +125,7 @@ def _bars(ticker: str, asof: str | None, timeframe: str, start: str, end: str, a
     params = {"timeframe": timeframe, "start": pd.Timestamp(start, tz="UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
               "end": (pd.Timestamp(end, tz="UTC") + pd.Timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "limit": 10000, "adjustment": adjustment, "feed": "sip", "sort": "asc"}
-    if asof:
+    if isinstance(asof, str) and asof:          # None or NaN: Alpaca's default mapping (today)
         params["asof"] = asof
     frames = []
     while True:
@@ -386,3 +386,124 @@ def run_all(verbose: bool = True) -> dict:
               f"minute bars to fetch; {len(g['members_mostly_without_daily_bars'])} members mostly without daily bars", flush=True)
     m = download_minute(plan, verbose)
     return {"daily": d, "gaps": g, "minute": m}
+
+
+# ---------------------------------------------------------------- after the minute bars
+
+ALL_DIR = ROOT / "daily_all"
+ALL_MANIFEST = ROOT / "manifest_all.json"
+SPREAD_SAMPLES = REF / "spread_samples_stocks.csv"
+SPREAD_SUMMARY = REF / "half_spread_bps_stocks.json"
+
+
+def download_all_adjusted(verbose: bool = True) -> dict:
+    """Closes adjusted for splits, dividends AND spin-offs (Alpaca's adjustment "all") for every key with a daily
+    file. Comparing them with the split and dividend closes finds spin-off days, which would otherwise look like a
+    fall in the parent's price. Same mapping date as the daily file. Stored apart, with its own manifest."""
+    import requests
+    _guard()
+    done = json.loads(ALL_MANIFEST.read_text()) if ALL_MANIFEST.exists() else {}
+    daily = _manifest()
+    keys = sorted(k.split("/", 1)[1] for k in daily if k.startswith("daily/"))
+    with requests.Session() as session:
+        for n, key in enumerate(keys, 1):
+            path = ALL_DIR / f"{key}.csv.gz"
+            if key in done and path.exists():
+                continue
+            entry = daily[f"daily/{key}"]
+            got = _bars(entry["ticker"], entry.get("asof"), "1Day", DAILY_FROM, END, "all", session)[["t", "c"]]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            got.rename(columns={"c": "c_all"}).to_csv(path, index=False, compression={"method": "gzip", "mtime": 0})
+            done[key] = {"rows": int(len(got)), "asof": entry.get("asof"),
+                         "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                         "retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            if n % 50 == 0:
+                ALL_MANIFEST.write_text(json.dumps(done, indent=1, sort_keys=True))
+                if verbose:
+                    print(f"  adjusted-all {n}/{len(keys)}", flush=True)
+    ALL_MANIFEST.write_text(json.dumps(done, indent=1, sort_keys=True))
+    return {"keys": len(keys)}
+
+
+def sample_spreads(first_year: int = 2016, last_year: int = 2026, per_year: int = 2,
+                   moments: tuple[str, ...] = ("09:31", "10:30", "15:30"), seed: int = 7, verbose: bool = True) -> pd.DataFrame:
+    """Measured quoted spreads for the stocks, the way qlab.data.quotes does it for the funds, but smaller: `per_year`
+    full sessions a year drawn at random (seed 7), and on each of them every key in that month's top 200, at each
+    moment (New York time), a 10-second window of national best bids and offers. Appends to the samples file and
+    skips windows already there, so an interrupted run can be started again."""
+    from . import quotes
+    _guard()
+    top = top200()
+    rng = np.random.default_rng(seed)
+    have = pd.read_csv(SPREAD_SAMPLES) if SPREAD_SAMPLES.exists() else pd.DataFrame(columns=["key"] + quotes.COLUMNS)
+    seen = set(zip(have["key"], have["date"], have["moment"]))
+    asof_of = {k.split("/", 1)[1]: v.get("asof") for k, v in _manifest().items() if k.startswith("daily/")}
+    rows = []
+    for year in range(first_year, last_year + 1):
+        sess = cal.sessions(f"{year}-01-01", min(f"{year}-12-31", END))
+        sess = sess[[not cal.is_early_close(s) for s in sess] & (sess >= pd.Timestamp(FIRST_MONTH + "-01"))]
+        if len(sess) == 0:
+            continue
+        days = sorted(sess[rng.choice(len(sess), size=min(per_year, len(sess)), replace=False)])
+        for day in days:
+            keys = top.loc[top["month"] == f"{day:%Y-%m}", "key"]
+            ticker_of = dict(zip(top["key"], top["ticker"]))
+            for key in keys:
+                for moment in moments:
+                    if (key, f"{day:%Y-%m-%d}", moment) in seen:
+                        continue
+                    res = _quote_window(ticker_of[key], asof_of.get(key), day, moment)
+                    rows.append({"key": key, "symbol": ticker_of[key], "date": f"{day:%Y-%m-%d}", "moment": moment,
+                                 **(res or {"quotes": 0, "spread_bps": np.nan, "spread_cents": np.nan, "mid": np.nan, "complete": True})})
+            out = pd.concat([have, pd.DataFrame(rows)], ignore_index=True) if rows else have
+            out.to_csv(SPREAD_SAMPLES, index=False)
+            if verbose:
+                print(f"  spreads {day:%Y-%m-%d}: {len(keys)} keys", flush=True)
+    return pd.read_csv(SPREAD_SAMPLES)
+
+
+def _quote_window(ticker: str, asof: str | None, day: pd.Timestamp, moment: str) -> dict | None:
+    from . import quotes
+    start = pd.Timestamp(f"{day.date()} {moment}", tz=minute.NY).tz_convert("UTC")
+    end = start + pd.Timedelta(seconds=quotes.WINDOW_SECONDS)
+    params = {"start": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "end": end.strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "limit": 10000, "feed": "sip", "sort": "asc"}
+    if isinstance(asof, str) and asof:
+        params["asof"] = asof
+    frames, complete = [], True
+    for page_number in range(quotes.MAX_PAGES):
+        try:
+            page = minute._get(f"/v2/stocks/{minute._symbol(ticker)}/quotes", params)
+        except minute.MinuteDataError:
+            return None
+        if page.get("quotes"):
+            frames.append(pd.DataFrame(page["quotes"]))
+        token = page.get("next_page_token")
+        if not token:
+            break
+        params["page_token"] = token
+        complete = page_number + 1 < quotes.MAX_PAGES
+    if not frames:
+        return None
+    q = pd.concat(frames, ignore_index=True)
+    last_seen = pd.to_datetime(q["t"], utc=True, format="ISO8601").max()
+    res = quotes.time_weighted_spread(q, end if complete else last_seen)
+    if res is not None:
+        res["complete"] = bool(complete)
+    return res
+
+
+def summarise_spreads() -> dict:
+    """Per key and year: half the median sampled spread in basis points, overall and at 09:31."""
+    df = pd.read_csv(SPREAD_SAMPLES).dropna(subset=["spread_bps"])
+    df["year"] = pd.to_datetime(df["date"]).dt.year
+    out = {}
+    for key, g in df.groupby("key"):
+        rest = g[g["moment"] != "09:31"].groupby("year")["spread_bps"].median() / 2.0
+        at_open = g[g["moment"] == "09:31"].groupby("year")["spread_bps"].median() / 2.0
+        out[key] = {"rest": {int(y): round(float(v), 4) for y, v in rest.items()},
+                    "open": {int(y): round(float(v), 4) for y, v in at_open.items()}, "windows": int(len(g))}
+    SPREAD_SUMMARY.write_text(json.dumps({"note": "half the median time-weighted quoted spread in 10-second windows; "
+                                                  "Alpaca historical quotes (all-exchange feed); qlab/data/stocks.py",
+                                          "keys": out}, indent=1, sort_keys=True))
+    return out
