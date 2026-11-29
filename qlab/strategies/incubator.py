@@ -451,10 +451,41 @@ class MonthlyTrend(Strategy):
         return wn, wd
 
 
+class MonthlyTrendBasket(Strategy):
+    """Slow trend sleeve over several funds, each in its own equal slot (card H022).
+
+    Per fund, the MonthlyTrend rule: at each month-end close compare the adjusted
+    close with the mean of its last `months` month-end closes (that month included).
+    If above, the fund's slot (1 / number of funds) owns it from the next open to the
+    open after the following month-end; otherwise the slot is cash. Slots never lend
+    to each other. Decided after the close, acted on at the next open (strict)."""
+    name = "monthly_trend_basket"
+    defaults = {"symbols": ("SPY", "EFA", "EEM", "IEF", "GLD"), "months": 10}
+
+    @property
+    def symbols(self):
+        return list(self.params["symbols"])
+
+    def weights(self, panel):
+        syms, k = self.symbols, int(self.params["months"])
+        me = (cal.month_positions(panel.sessions)["from_end"] == 1).to_numpy()
+        slot = 1.0 / len(syms)
+        wn, wd = self._zeros(panel)
+        for sym in syms:
+            me_close = panel.fields["c"][sym][me]
+            avg = me_close.rolling(k, min_periods=k).mean()
+            sig = (me_close > avg).astype(float)
+            sig[avg.isna()] = 0.0
+            day = sig.reindex(panel.sessions).shift(1).ffill().fillna(0.0)
+            wd[sym] = (slot * day).to_numpy()
+            wn[sym] = (slot * day.shift(1).fillna(0.0)).to_numpy()
+        return wn, wd
+
+
 REGISTRY = {cls.name: cls for cls in (
     OvernightHold, ConditionalOvernight, TurnOfMonth, MonthEndWindow, EventDay, RebalanceFlow, DipBuy,
     SectorIntramonthMomentum, RandomWindows, CoinFlipControl,
-    RebalanceFlowOneSide, MacroEventDay, MonthlyTrend,
+    RebalanceFlowOneSide, MacroEventDay, MonthlyTrend, MonthlyTrendBasket,
 )}
 
 
