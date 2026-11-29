@@ -128,7 +128,7 @@ in excess of T-bills. Details and the reading behind them are in `RESEARCH_LOG.m
 | H013 | Own SPY into CPI and payrolls days | +1.49% | 0.26 | 57% | no (p 0.10) | no (0.56) | seven gates |
 
 Holding SPY throughout earned +9.58% a year at a Sharpe ratio of 0.51 over the same years. H019 is the near
-miss (eight gates passed); it is rejected and is not to be rescued with a filter. The band rule's losses came
+miss (nine of eleven gates passed); it is rejected and is not to be rescued with a filter. The band rule's losses came
 from the trades that took longest to "come back": all nine trades longer than 20 sessions lost, the worst
 -22.0% (September to October 2008). Nothing was promoted.
 

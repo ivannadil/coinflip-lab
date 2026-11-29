@@ -201,7 +201,7 @@ ratio of 0.51.
 - **On sectors (H018) the sector that broke its band did not reliably beat another sector held on the same
   days** (p = 0.11; average twin +5.02% a year against +5.80%). That fits the literature, which finds
   sector moves continue.
-- **H019 is the near miss.** It passed eight gates: t 3.54, twins p 0.002, both periods positive, +10.4% a
+- **H019 is the near miss.** It passed nine of the eleven gates: t 3.54, twins p 0.002, both periods positive, +10.4% a
   year after the paper's sample (2017 to 2021), every neighbour positive, and it survives doubled costs. It
   failed G8 (alpha +1.96% a year, t 1.25, beta 0.60 while in the market 41% of the time) and G9 (deflated
   Sharpe 0.845 with 18 trials in the family). In plain words: SPY has paid more after falling days, but
