@@ -1,0 +1,311 @@
+{
+ "id": "H027",
+ "title": "Own long Treasuries (TLT) in the session before a scheduled FOMC announcement, out at that session's close",
+ "stage": "pre_lockbox",
+ "tier": "T2/T3 backtest, pre-lockbox data only",
+ "run_at": "2026-11-29T18:48:56+00:00",
+ "strategy": {
+  "name": "pre_fomc_bond",
+  "version": "1",
+  "params": {
+   "symbol": "TLT",
+   "exit": "close"
+  },
+  "symbols": [
+   "TLT"
+  ],
+  "near_close_proxy": false
+ },
+ "data": {
+  "first": "2002-07-30",
+  "last": "2021-12-31",
+  "fingerprint": "587e7ebe216d"
+ },
+ "code_sha": "d5f7cbe",
+ "card_sha": "a30af3fa78d1",
+ "costs_bps_per_side": 1.4999999999999998,
+ "verdict": "REJECTED",
+ "failed_gates": [
+  "G2",
+  "G5",
+  "G8",
+  "G9"
+ ],
+ "gates": [
+  {
+   "gate": "G0",
+   "name": "No look-ahead (scramble test)",
+   "passed": true,
+   "value": 13,
+   "need": "decisions unchanged when the future is scrambled or blanked",
+   "note": ""
+  },
+  {
+   "gate": "G1",
+   "name": "Enough history",
+   "passed": true,
+   "value": "155 trades, 19.41 years",
+   "need": ">= 60 trades and >= 10 years",
+   "note": ""
+  },
+  {
+   "gate": "G2",
+   "name": "Positive after costs, beyond chance",
+   "passed": false,
+   "value": "mean 1.01%/yr, t = 1.97",
+   "need": "mean > 0 and t >= 3.0",
+   "note": ""
+  },
+  {
+   "gate": "G3",
+   "name": "Beats its coin-flip twins",
+   "passed": true,
+   "value": "p = 0.0339 (same timing, the choice made by coin flip)",
+   "need": "p <= 0.05",
+   "note": ""
+  },
+  {
+   "gate": "G4",
+   "name": "Survives doubled costs",
+   "passed": true,
+   "value": "0.77%/yr at 2x costs",
+   "need": "> 0",
+   "note": ""
+  },
+  {
+   "gate": "G5",
+   "name": "Stable through time",
+   "passed": false,
+   "value": "dev 1.12%, val 0.75%, 55% of years up, top year 48% of profit",
+   "need": "both periods > 0, >= 55% of years up, top year <= 40%",
+   "note": ""
+  },
+  {
+   "gate": "G6",
+   "name": "Holds after the source paper's sample",
+   "passed": null,
+   "value": "n/a",
+   "need": "> 0",
+   "note": "paper's sample ends inside the lockbox; checked there"
+  },
+  {
+   "gate": "G7",
+   "name": "Neighbouring settings agree",
+   "passed": true,
+   "value": "hold through the night and sell in the opening auction of the announcement session (still hours before the afternoon statement): 1.15%, IEF: 0.38%",
+   "need": "all > 0 and median >= 50% of baseline",
+   "note": ""
+  },
+  {
+   "gate": "G8",
+   "name": "More than a stake in the market",
+   "passed": false,
+   "value": "alpha 0.84%/yr, t = 1.73, beta [0.027]",
+   "need": "alpha t >= 2.0",
+   "note": ""
+  },
+  {
+   "gate": "G9",
+   "name": "Deflated Sharpe Ratio",
+   "passed": false,
+   "value": "0.489 with 24 trials in the family (0.212 against all 149 lab trials)",
+   "need": ">= 0.95",
+   "note": ""
+  },
+  {
+   "gate": "G10",
+   "name": "Batch false-discovery control",
+   "passed": true,
+   "value": "q = 0.079 (Holm p = 0.170) across 7 hypotheses",
+   "need": "q <= 0.1",
+   "note": ""
+  }
+ ],
+ "evidence": {
+  "metrics": {
+   "sessions": 4892,
+   "years": 19.41,
+   "first": "2002-07-30",
+   "last": "2021-12-31",
+   "mean_excess_annual": 0.010059467077928423,
+   "gross_mean_excess_annual": 0.012455192020699094,
+   "cost_annual": 0.0023953393295175797,
+   "vol_annual": 0.022657950808684078,
+   "sharpe": 0.44397073516784885,
+   "sortino": 0.8727959380737533,
+   "t_hac": 1.9691376041229485,
+   "max_drawdown": 0.039070583362530664,
+   "longest_underwater_sessions": 2106,
+   "calmar": 0.2574690780679671,
+   "skew": 8.975842907643203,
+   "kurtosis": 218.71956449166473,
+   "var_95_daily": 0.0,
+   "cvar_95_daily": -7.221848697535563e-05,
+   "exposure": 0.03168438266557645,
+   "turnover_annual": 15.968928863450532,
+   "share_positive_years": 0.55,
+   "n_years_active": 20,
+   "top_year_share_of_pnl": 0.48165629780922065,
+   "by_year": {
+    "2002": 0.01523,
+    "2003": -0.01599,
+    "2004": 0.01711,
+    "2005": -0.01006,
+    "2006": 0.00099,
+    "2007": -0.01262,
+    "2008": 0.03524,
+    "2009": 0.00973,
+    "2010": 0.04212,
+    "2011": 0.09536,
+    "2012": -0.02466,
+    "2013": 0.01361,
+    "2014": -6e-05,
+    "2015": -0.01307,
+    "2016": 0.00239,
+    "2017": -0.00125,
+    "2018": -0.00436,
+    "2019": 0.01883,
+    "2020": 0.03592,
+    "2021": -0.00647
+   },
+   "bps_per_night_held": 12.356037203731955,
+   "bps_per_day_held": 3.219696251627267,
+   "trades": 155,
+   "win_rate": 0.5161290322580645,
+   "avg_win": 0.006630083305284587,
+   "avg_loss": -0.0044682370407025055,
+   "expectancy_per_trade": 0.0012599282991618012,
+   "median_trade": 0.00016934473642634702,
+   "profit_factor": 1.5827470195847841,
+   "max_consecutive_losses": 9,
+   "avg_segments_held": 2.0,
+   "sr_daily": 0.027967527491539194
+  },
+  "zeroed_weights": 0,
+  "leak": {
+   "ok": true,
+   "failures": [],
+   "dates_tested": 13,
+   "strict": true
+  },
+  "twins": {
+   "applicable": true,
+   "kind": "same timing, the choice made by coin flip",
+   "actual_annual": 0.010041049647717315,
+   "twin_mean_annual": -0.0001965753852517053,
+   "twin_p95_annual": 0.008304805874160458,
+   "p_value": 0.033932135728542916,
+   "percentile": 96.8,
+   "n_twins": 500
+  },
+  "twins_shift": {
+   "applicable": true,
+   "actual_annual": 0.010041049647717315,
+   "twin_mean_annual": -0.0003672167689463942,
+   "twin_p95_annual": 0.008926202658394737,
+   "p_value": 0.03798100949525238,
+   "percentile": 96.25,
+   "n_twins": 2000
+  },
+  "cost_stress": {
+   "mean_excess_annual": 0.007663742135157984,
+   "sharpe": 0.3390854734942335
+  },
+  "alpha": {
+   "alpha_annual": 0.008400745251809429,
+   "betas": [
+    0.027
+   ],
+   "alpha_t": 1.7285588688813778,
+   "r2": 0.026515505764824865,
+   "benchmarks": [
+    "TLT"
+   ]
+  },
+  "bootstrap": {
+   "mean_annual": [
+    0.0007322146691073632,
+    0.02075134603301139
+   ],
+   "sharpe": [
+    0.03658273858772289,
+    0.8185929028990246
+   ],
+   "p_mean_le_0": 0.0195
+  },
+  "drawdown_1y": {
+   "p50": 0.01158211817990168,
+   "p95": 0.029697001237479648,
+   "p99": 0.040499817322754914
+  },
+  "psr": 0.9860396905487119,
+  "slices": {
+   "development": {
+    "first": "2002-07-30",
+    "last": "2015-12-31",
+    "years": 13.42,
+    "mean_excess_annual": 0.011198671490108867,
+    "sharpe": 0.44979129986382554,
+    "t_hac": 1.657556911521943,
+    "max_drawdown": 0.03206490226525249,
+    "trades": 108,
+    "win_rate": 0.5277777777777778,
+    "expectancy_per_trade": 0.0013912656199126414,
+    "exposure": 0.03194321206743567
+   },
+   "validation": {
+    "first": "2016-01-04",
+    "last": "2021-12-31",
+    "years": 6.0,
+    "mean_excess_annual": 0.007510393538827115,
+    "sharpe": 0.4526549211587993,
+    "t_hac": 1.1166147211342727,
+    "max_drawdown": 0.03143555689807764,
+    "trades": 47,
+    "win_rate": 0.48936170212765956,
+    "expectancy_per_trade": 0.0009581319025428503,
+    "exposure": 0.031105228325612178
+   },
+   "post_publication": null
+  },
+  "neighbours": [
+   {
+    "label": "hold through the night and sell in the opening auction of the announcement session (still hours before the afternoon statement)",
+    "params": {
+     "exit": "open"
+    },
+    "mean_excess_annual": 0.011468750268850017,
+    "sharpe": 0.4170816808960474,
+    "t_hac": 1.842048330296741,
+    "sr_daily": 0.026273676286946206,
+    "trades": 155,
+    "years": 19.41
+   },
+   {
+    "label": "IEF",
+    "params": {
+     "symbol": "IEF"
+    },
+    "mean_excess_annual": 0.003818869984823802,
+    "sharpe": 0.3640076209166279,
+    "t_hac": 1.6178232401993768,
+    "sr_daily": 0.02293032476851597,
+    "trades": 155,
+    "years": 19.41
+   }
+  ],
+  "dsr": {
+   "family": 0.4893092567801047,
+   "n_family": 24,
+   "lab": 0.2118028155792972,
+   "n_lab": 149
+  }
+ },
+ "fdr": {
+  "p": 0.033932135728542916,
+  "bh_q": 0.07917498336660013,
+  "holm_p": 0.16966067864271459,
+  "passes_fdr": true,
+  "batch_size": 7
+ }
+}

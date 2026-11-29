@@ -511,8 +511,13 @@ def round_markdown(report: dict) -> str:
                 f"bootstrap p-value against zero is {_p(f['spa']['p_consistent'])}."]
     if report.get("field_baselines_only"):
         g = report["field_baselines_only"]
-        out.append(f"- The 16 baselines alone: SPA p = {_p(g['spa']['p_consistent'])}, Reality Check p = "
+        out.append(f"- The {g['entrants']} baselines alone: SPA p = {_p(g['spa']['p_consistent'])}, Reality Check p = "
                    f"{_p(g['reality_check']['p_value'])}.")
+    if report.get("field_leagues_1_and_2"):
+        c = report["field_leagues_1_and_2"]
+        out.append(f"- All {c['entrants']} intraday round-1 runs of leagues 1 and 2 together: best Sharpe {c['best_sharpe']:.2f} "
+                   f"against about {c['luck_sharpe']:.2f} for the best of that many no-edge rules; SPA p = "
+                   f"{_p(c['spa']['p_consistent'])}, Reality Check p = {_p(c['reality_check']['p_value'])} (reported, not deciding).")
     out += ["", "## Baselines, best after costs first", "",
             "| Rule | Trades a day | Before costs | Costs | After costs | At double cost | Sharpe | Twin p | Look-ahead | Verdict |",
             "|---|---|---|---|---|---|---|---|---|---|"]

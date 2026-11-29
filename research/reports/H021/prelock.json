@@ -1,0 +1,321 @@
+{
+ "id": "H021",
+ "title": "Own SPY from the close before monthly option expiration to the opening auction of expiration day",
+ "stage": "pre_lockbox",
+ "tier": "T2/T3 backtest, pre-lockbox data only",
+ "run_at": "2026-11-29T18:48:42+00:00",
+ "strategy": {
+  "name": "expiration_morning_drift",
+  "version": "1",
+  "params": {
+   "symbol": "SPY",
+   "months": "all"
+  },
+  "symbols": [
+   "SPY"
+  ],
+  "near_close_proxy": false
+ },
+ "data": {
+  "first": "1993-01-29",
+  "last": "2021-12-31",
+  "fingerprint": "208f167dbb10"
+ },
+ "code_sha": "d5f7cbe",
+ "card_sha": "7e7a320c63ef",
+ "costs_bps_per_side": 1.4999999999999998,
+ "verdict": "REJECTED",
+ "failed_gates": [
+  "G2",
+  "G5",
+  "G7",
+  "G8",
+  "G9"
+ ],
+ "gates": [
+  {
+   "gate": "G0",
+   "name": "No look-ahead (scramble test)",
+   "passed": true,
+   "value": 13,
+   "need": "decisions unchanged when the future is scrambled or blanked",
+   "note": ""
+  },
+  {
+   "gate": "G1",
+   "name": "Enough history",
+   "passed": true,
+   "value": "347 trades, 28.91 years",
+   "need": ">= 60 trades and >= 10 years",
+   "note": ""
+  },
+  {
+   "gate": "G2",
+   "name": "Positive after costs, beyond chance",
+   "passed": false,
+   "value": "mean 0.72%/yr, t = 1.59",
+   "need": "mean > 0 and t >= 3.0",
+   "note": ""
+  },
+  {
+   "gate": "G3",
+   "name": "Beats its coin-flip twins",
+   "passed": true,
+   "value": "p = 0.0060 (same timing, the choice made by coin flip)",
+   "need": "p <= 0.05",
+   "note": ""
+  },
+  {
+   "gate": "G4",
+   "name": "Survives doubled costs",
+   "passed": true,
+   "value": "0.36%/yr at 2x costs",
+   "need": "> 0",
+   "note": ""
+  },
+  {
+   "gate": "G5",
+   "name": "Stable through time",
+   "passed": false,
+   "value": "dev 0.78%, val 0.49%, 59% of years up, top year 47% of profit",
+   "need": "both periods > 0, >= 55% of years up, top year <= 40%",
+   "note": ""
+  },
+  {
+   "gate": "G6",
+   "name": "Holds after the source paper's sample",
+   "passed": null,
+   "value": "n/a",
+   "need": "> 0",
+   "note": "paper's sample ends inside the lockbox; checked there"
+  },
+  {
+   "gate": "G7",
+   "name": "Neighbouring settings agree",
+   "passed": false,
+   "value": "non-quarterly months only (no SPY ex-dividend night, no triple-witching day): 0.13%, QQQ: 0.30%",
+   "need": "all > 0 and median >= 50% of baseline",
+   "note": ""
+  },
+  {
+   "gate": "G8",
+   "name": "More than a stake in the market",
+   "passed": false,
+   "value": "alpha 0.60%/yr, t = 1.34, beta [0.013]",
+   "need": "alpha t >= 2.0",
+   "note": ""
+  },
+  {
+   "gate": "G9",
+   "name": "Deflated Sharpe Ratio",
+   "passed": false,
+   "value": "0.000 with 15 trials in the family (0.140 against all 133 lab trials)",
+   "need": ">= 0.95",
+   "note": ""
+  },
+  {
+   "gate": "G10",
+   "name": "Batch false-discovery control",
+   "passed": true,
+   "value": "q = 0.021 (Holm p = 0.036) across 7 hypotheses",
+   "need": "q <= 0.1",
+   "note": ""
+  }
+ ],
+ "evidence": {
+  "metrics": {
+   "sessions": 7285,
+   "years": 28.91,
+   "first": "1993-01-29",
+   "last": "2021-12-31",
+   "mean_excess_annual": 0.007239638338662329,
+   "gross_mean_excess_annual": 0.010841982894160782,
+   "cost_annual": 0.0036009883321894303,
+   "vol_annual": 0.024559828390960086,
+   "sharpe": 0.29477560768816596,
+   "sortino": 0.4535152309513513,
+   "t_hac": 1.587767465070801,
+   "max_drawdown": 0.1368496508042112,
+   "longest_underwater_sessions": 2221,
+   "calmar": 0.05290213234829495,
+   "skew": 5.818191198610528,
+   "kurtosis": 471.4165908291849,
+   "var_95_daily": 0.0,
+   "cvar_95_daily": -9.35244327512107e-05,
+   "exposure": 0.023816060398078244,
+   "turnover_annual": 24.006588881262868,
+   "share_positive_years": 0.5862068965517241,
+   "n_years_active": 29,
+   "top_year_share_of_pnl": 0.4662991300731834,
+   "by_year": {
+    "1993": 0.00211,
+    "1994": -0.01634,
+    "1995": -0.00691,
+    "1996": 0.0157,
+    "1997": -0.00709,
+    "1998": 0.03032,
+    "1999": 0.01039,
+    "2000": -0.02173,
+    "2001": -0.07705,
+    "2002": -0.02195,
+    "2003": 0.01475,
+    "2004": 0.00875,
+    "2005": 0.02615,
+    "2006": 0.01037,
+    "2007": 0.05488,
+    "2008": 0.10095,
+    "2009": 0.02758,
+    "2010": -0.02692,
+    "2011": 0.04311,
+    "2012": -0.00023,
+    "2013": 0.01347,
+    "2014": 0.03852,
+    "2015": -0.03226,
+    "2016": -0.0296,
+    "2017": 0.0025,
+    "2018": -0.00381,
+    "2019": 0.0243,
+    "2020": 0.04369,
+    "2021": -0.00715
+   },
+   "bps_per_night_held": 9.032505990572403,
+   "bps_per_day_held": null,
+   "trades": 347,
+   "win_rate": 0.5734870317002881,
+   "avg_win": 0.004382603919001227,
+   "avg_loss": -0.004478447446002581,
+   "expectancy_per_trade": 0.0006032505990572398,
+   "median_trade": 0.0007837005607386986,
+   "profit_factor": 1.3158188436481522,
+   "max_consecutive_losses": 9,
+   "avg_segments_held": 1.0,
+   "sr_daily": 0.01856911786930539
+  },
+  "zeroed_weights": 0,
+  "leak": {
+   "ok": true,
+   "failures": [],
+   "dates_tested": 13,
+   "strict": true
+  },
+  "twins": {
+   "applicable": true,
+   "kind": "same timing, the choice made by coin flip",
+   "actual_annual": 0.007240994561971355,
+   "twin_mean_annual": -0.0028322617655383957,
+   "twin_p95_annual": 0.002338199161221433,
+   "p_value": 0.005988023952095809,
+   "percentile": 99.6,
+   "n_twins": 500
+  },
+  "twins_shift": {
+   "applicable": true,
+   "actual_annual": 0.007240994561971355,
+   "twin_mean_annual": 0.0003558654342327743,
+   "twin_p95_annual": 0.007457607927042291,
+   "p_value": 0.054972513743128434,
+   "percentile": 94.55,
+   "n_twins": 2000
+  },
+  "cost_stress": {
+   "mean_excess_annual": 0.003637833931413633,
+   "sharpe": 0.14852675789069641
+  },
+  "alpha": {
+   "alpha_annual": 0.005950294275654194,
+   "betas": [
+    0.013
+   ],
+   "alpha_t": 1.336003445213772,
+   "r2": 0.010512071834184122,
+   "benchmarks": [
+    "SPY"
+   ]
+  },
+  "bootstrap": {
+   "mean_annual": [
+    -0.0014821701151797402,
+    0.015908815502110322
+   ],
+   "sharpe": [
+    -0.06929846542014538,
+    0.6344989092049307
+   ],
+   "p_mean_le_0": 0.0555
+  },
+  "drawdown_1y": {
+   "p50": 0.013267494519902279,
+   "p95": 0.04307205136557415,
+   "p99": 0.06114399628209155
+  },
+  "psr": 0.9496175980735199,
+  "slices": {
+   "development": {
+    "first": "1993-01-29",
+    "last": "2015-12-31",
+    "years": 22.91,
+    "mean_excess_annual": 0.007848679124452033,
+    "sharpe": 0.3068848903948206,
+    "t_hac": 1.4715799284525317,
+    "max_drawdown": 0.1368496508042112,
+    "trades": 275,
+    "win_rate": 0.5818181818181818,
+    "expectancy_per_trade": 0.0006540639467433101,
+    "exposure": 0.02381364738482854
+   },
+   "validation": {
+    "first": "2016-01-04",
+    "last": "2021-12-31",
+    "years": 6.0,
+    "mean_excess_annual": 0.0049123044557041915,
+    "sharpe": 0.24292378261598108,
+    "t_hac": 0.5955290402691833,
+    "max_drawdown": 0.034476527605457274,
+    "trades": 72,
+    "win_rate": 0.5416666666666666,
+    "expectancy_per_trade": 0.00040917184053405474,
+    "exposure": 0.02382528127068167
+   },
+   "post_publication": null
+  },
+  "neighbours": [
+   {
+    "label": "non-quarterly months only (no SPY ex-dividend night, no triple-witching day)",
+    "params": {
+     "months": "non_quarterly"
+    },
+    "mean_excess_annual": 0.001257848755343318,
+    "sharpe": 0.0717944793432153,
+    "t_hac": 0.38608223454384555,
+    "sr_daily": 0.004522627091655036,
+    "trades": 231,
+    "years": 28.91
+   },
+   {
+    "label": "QQQ",
+    "params": {
+     "symbol": "QQQ"
+    },
+    "mean_excess_annual": 0.002989153232038112,
+    "sharpe": 0.08820269069945755,
+    "t_hac": 0.42116127248116675,
+    "sr_daily": 0.00555624725136939,
+    "trades": 274,
+    "years": 22.79
+   }
+  ],
+  "dsr": {
+   "family": 1.7040368021712815e-05,
+   "n_family": 15,
+   "lab": 0.13969431766333967,
+   "n_lab": 133
+  }
+ },
+ "fdr": {
+  "p": 0.005988023952095809,
+  "bh_q": 0.02095808383233533,
+  "holm_p": 0.035928143712574856,
+  "passes_fdr": true,
+  "batch_size": 7
+ }
+}

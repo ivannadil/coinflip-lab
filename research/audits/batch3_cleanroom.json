@@ -1,0 +1,35 @@
+{
+ "H023": {
+  "mean_excess_annual": 0.08964576566963359,
+  "trades": 682,
+  "sessions_held": 3744,
+  "sharpe": 0.6431652324822561,
+  "engine": {
+   "mean_excess_annual": 0.08964576566963359,
+   "trades": 682,
+   "sharpe": 0.6431652324822561
+  }
+ },
+ "H025": {
+  "mean_excess_annual": 0.012695300696833625,
+  "trades": 662,
+  "sessions_held": 1324,
+  "sharpe": 0.18813288802349107,
+  "engine": {
+   "mean_excess_annual": 0.012695300696833625,
+   "trades": 662,
+   "sharpe": 0.18813288802349107
+  }
+ },
+ "H028": {
+  "mean_excess_annual": -0.0015136903831707278,
+  "trades": 662,
+  "sessions_held": 662,
+  "sharpe": -0.02608253446202409,
+  "engine": {
+   "mean_excess_annual": -0.0015136903831707278,
+   "trades": 662,
+   "sharpe": -0.02608253446202409
+  }
+ }
+}
