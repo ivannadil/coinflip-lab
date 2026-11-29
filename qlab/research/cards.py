@@ -79,5 +79,5 @@ def code_sha() -> str:
     """Current commit, with a marker when research code has uncommitted changes."""
     head = _git("rev-parse", "--short", "HEAD") or "nogit"
     dirty = _git("status", "--porcelain", "--", "qlab/backtest", "qlab/data", "qlab/strategies",
-                 "qlab/research", "qlab/cal.py", "qlab/config.py") != ""
+                 "qlab/intraday", "qlab/research", "qlab/cal.py", "qlab/config.py") != ""
     return head + ("-dirty" if dirty else "")

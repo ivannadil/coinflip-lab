@@ -306,3 +306,23 @@ H022; two audit readings recorded as trials (81 before the lockbox).
 alarms (a noisy standard error), a waiting script that matched itself, a timestamp parse that failed on
 mixed formats, and a claim that an arena would be quick. PDFs could not be read on this Mac (no `pdftoppm`),
 so most papers were read from abstract pages; the notes say so item by item.
+
+## 2026-11-29 (morning): the owner approves league 1's rule changes
+
+Asked "Run round 1 of the contest under the three rule changes in the report?", the owner answered at about
+08:30 Pacific: "yes, run the rounds." That approves, for league 1 only: 16 new ideas in one week (the field-wide
+luck test replaces the six-a-week limit for this slate), a history rule for intraday ideas (at least 300 trades
+over rounds 1 and 2 together, in place of G1's ten years), and the three stretches (round 1 2016 to 2019, round 2
+2020 to 2021, final 2022 onward). The arena, any background job and any push are not covered.
+
+`research/drafts/league-1/APPROVED.md` records the answer and fixes, before any run, the choices the documents
+left open: finalists are judged on baselines; neighbours are counted and enter the field test; the deciding
+field-wide number is Hansen's SPA test (consistent p at most 0.05); round 2 needs the look-ahead test, profit after
+costs and twins at p at most 0.05; custom twins are drawn on the whole panel and cut to the scored sessions. The
+noise test for these rules is the calibration of 2026-11-29 (`research/reports/calibration/`). The round runner
+(`league.run_round`, `qlab league 1|2`) refuses to run unless the approval, the drafts and the research code are
+committed, and records every run as a trial.
+
+The owner also asked for more ideas, starting with "buy the rumor, sell the news" before CPI and payrolls reports,
+support and resistance, and anything else, "very creative". Two literature scouts were started on scheduled-event
+timing and on price levels and regimes. Anything they lead to is a separate slate with its own count.
