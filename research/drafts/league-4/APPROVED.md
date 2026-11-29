@@ -1,0 +1,49 @@
+# League 4 (the stock scanner): the owner's decisions
+
+Paper trading only. Written 2026-11-29 at about 15:30 Pacific, before any league-4 research and before any stock
+price was read for a rule. (The only stock prices read so far are the download's own checks of the symbol mapping.)
+
+## The owner's words
+
+Asked "Download minute prices for the stock scanner (all ~700 stocks, 15–18 GB)?", with the plan in
+`docs/STOCK-SCANNER-PLAN.md`, the owner wrote:
+
+> Let's do the top 200 only. Also, since we tried strategies and none of them worked out, how can we possibly
+> create a more efficient, higher-volume bot other than the last 5 days?
+>
+> I would rather have something like us trying something out that has a very high chance of working, changing it,
+> and not changing it slightly (because that would be overfitting), but seeing how that works and if that gives
+> us a profit. Giving us the highest probability to gain a lot of profit and just using that as the bot.
+>
+> I just want something that's significantly better than a coin flip, which shouldn't be that hard. The biggest
+> thing is to come up with new inspiration and maybe just do lots of research into what these stock experts are
+> saying and these research papers. Try to come up with a unique idea and strategy based on that.
+
+## What it decides
+
+1. **The universe: the top 200.** Each month, the 200 S&P 500 members with the largest median dollar volume over
+   the 60 sessions before the month, chosen with earlier data only (`qlab/data/stocks.py`). A stock that later
+   left the index, was bought or failed is in the list for the months it qualified.
+2. **The downloads this covers** (the plan's items 1 to 3, at the top-200 size):
+   - the dated member list, github.com/fja05680/sp500 at commit a2430f2 (MIT licence). It is 5.5 MB, not the
+     "about 1 MB" the plan said: the 28 KB start-and-end file in the same repository loses stocks that left the
+     index and came back, so the full point-in-time file is used;
+   - daily bars from Alpaca (data only) for all 753 membership spells that overlap 2016 to 2026-11-27, tiny;
+   - minute bars from Alpaca for the monthly top 200, about 5 GB (37 GB were free);
+   - a small sample of past quotes to measure what trading these stocks costs, as was done for the funds.
+3. **Selling short: not decided.** The message does not answer it, so league 4 stays long-only (buy, then sell),
+   as the lab has been from the start. Drafts may say how a short side would change them.
+4. **The owner's method, in the lab's terms** ("trying something out that has a very high chance of working,
+   changing it, and not changing it slightly"):
+   - Start from the families with the best evidence that the effect still exists in large stocks after costs.
+   - Every draft declares its baseline and at most four neighbours that change it *in kind* (a different signal,
+     holding time, time of day or selection rule), all written before any run. No small steps in a setting.
+   - After round 1 (2016-04 to 2019-12), each family may come back **once** as a *second try*: one new draft with
+     one big change and the reason for it, written down before it is run. It is new trials, never a filter on the
+     old rule. Because it was designed after reading round 1, round 1 is not evidence for it: it is judged on
+     round 2 (2020-2021) and then the held-back final (2022 on).
+   - "Just using that as the bot": the bot is whichever entrant clears every condition, the held-back final and
+     the audit included. If none does, there is no bot, and the lab says so. Promotion still needs the owner's yes.
+5. **Unchanged:** the gates and thresholds, the three stretches, the luck test across the field, cards (drafts)
+   first, every run counted, the held-back stretch opened once, at most six new hypotheses a week, no push, no new
+   scheduled job.

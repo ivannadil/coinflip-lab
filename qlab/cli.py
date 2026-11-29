@@ -226,6 +226,24 @@ def cmd_minute(args) -> int:
         return 1
 
 
+def cmd_stocks(args) -> int:
+    """League 4's stocks: the dated S&P 500 list, daily bars, the monthly top 200, minute bars (data only)."""
+    from .data import minute, stocks
+    try:
+        if args.action == "download":
+            out = stocks.run_all()
+            m = out["minute"]
+            print(f"done: {m['fetched']} key-years fetched, {m['rows']:,} minute bars stored, {len(m['refused'])} refused; "
+                  f"{len(out['daily']['empty'])} spells without daily bars")
+            return 0
+        t = stocks.spells()
+        print(f"{len(t)} membership spells; {len(stocks.top200()) if stocks.TOP_FILE.exists() else 0} ranked rows")
+        return 0
+    except (stocks.StockDataError, minute.MinuteDataError, FileNotFoundError) as exc:
+        print(f"  refused: {exc}")
+        return 1
+
+
 def cmd_league(args) -> int:
     """League 1, the contest between intraday rules (research/drafts/league-1/APPROVED.md)."""
     from .research import league
@@ -253,6 +271,10 @@ def main(argv: list[str] | None = None) -> int:
     mi.add_argument("symbols", nargs="*", help="default: the lab's 21 funds")
     mi.add_argument("--start", default="2016-01-01")
     mi.set_defaults(fn=cmd_minute)
+
+    st = sub.add_parser("stocks", help="league 4's stocks: member list, daily bars, monthly top 200, minute bars (data only)")
+    st.add_argument("action", choices=["download", "status"])
+    st.set_defaults(fn=cmd_stocks)
 
     lg = sub.add_parser("league", help="run a round of a league (intraday rules on past prices; needs the league's APPROVED.md)")
     lg.add_argument("round", choices=["1", "2"])
