@@ -1,0 +1,113 @@
+{
+ "league": 1,
+ "round": 2,
+ "stage": "league 1 round 2",
+ "paper_trading": true,
+ "run_at": "2026-11-29T17:03:46+00:00",
+ "code_sha": "0c1243a",
+ "approval": "research/drafts/league-1/APPROVED.md",
+ "history_from": "2019-07-12",
+ "scored_from": "2020-01-02",
+ "scored_to": "2021-12-31",
+ "scored_sessions": 505,
+ "costs": "IntradayCostModel.measured() and the same doubled",
+ "n_twins": 500,
+ "n_boot": 2000,
+ "runs": 1,
+ "field": {
+  "entrants": 1,
+  "sessions": 505,
+  "years": 2.0,
+  "best_sharpe": 0.6937929828902923,
+  "luck_sharpe": 0.0,
+  "reality_check": {
+   "test": "reality check",
+   "p_value": 0.10294852573713144,
+   "best": 0,
+   "statistic": 0.004185901615644199,
+   "rules": 1,
+   "sessions": 505,
+   "n_boot": 2000
+  },
+  "spa": {
+   "test": "spa",
+   "p_consistent": 0.10294852573713144,
+   "p_upper": 0.10294852573713144,
+   "p_lower": 0.10294852573713144,
+   "best": 0,
+   "statistic": 0.9821443479025069,
+   "rules": 1,
+   "rules_tested": 1,
+   "sessions": 505,
+   "n_boot": 2000
+  }
+ },
+ "round1_spa_p": 0.4142928535732134,
+ "held_up": [],
+ "held_up_and_history_rule": [],
+ "champion_possible": false,
+ "rows": {
+  "L08": {
+   "id": "L08",
+   "draft": "L08",
+   "kind": "baseline",
+   "label": "baseline",
+   "title": "Buy SPY one minute after a large up opening and hold to the close unless the gap is fully given back",
+   "first": "2020-01-02",
+   "last": "2021-12-31",
+   "sessions": 505,
+   "mean_excess_annual": 0.046940084633266266,
+   "gross_mean_excess_annual": 0.050627351708210165,
+   "cost_annual": 0.003681949544554455,
+   "vol_annual": 0.06765719139694554,
+   "sharpe": 0.6937929828902923,
+   "t_hac": 1.2181163334444216,
+   "max_drawdown": 0.0651642380794244,
+   "trades": 70,
+   "trades_per_day": 0.13861386138613863,
+   "win_rate": 0.6857142857142857,
+   "avg_win": 0.006460947828914691,
+   "avg_loss": -0.009820381826462016,
+   "expectancy_per_trade": 0.0013439585086534387,
+   "avg_minutes_held": 342.7,
+   "exposure": 0.12180248794110181,
+   "by_year": {
+    "2020": 0.04098,
+    "2021": 0.05055
+   },
+   "sr_daily": 0.043704849859271526,
+   "mean_at_double_cost": 0.043253012469138805,
+   "twin_kind": "day_shuffle",
+   "twin_applicable": true,
+   "twin_p": 0.10578842315369262,
+   "twin_mean_annual": 0.004456691603370902,
+   "twin_p95_annual": 0.0608111515489518,
+   "look_ahead_ok": true,
+   "look_ahead": {
+    "points_tested": 2053,
+    "change_points_total": 93,
+    "change_points_tested": 93
+   },
+   "look_ahead_failures": [],
+   "params": {
+    "symbol": "SPY",
+    "gap_mult": 1.0,
+    "lookback_sessions": 60
+   },
+   "symbols": [
+    "SPY"
+   ],
+   "card_sha": "83f926f6c1d0",
+   "code_sha": "0c1243a",
+   "data_fingerprint": "e7ebc3430267",
+   "history_sessions": 120,
+   "scored_sessions": 505,
+   "seconds": 2.9,
+   "failed": [
+    "beat its coin-flip twins"
+   ],
+   "trades_rounds_1_and_2": 234,
+   "meets_history_rule": false
+  }
+ }
+}

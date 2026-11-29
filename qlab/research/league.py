@@ -456,6 +456,10 @@ def _pct(x, digits: int = 2) -> str:
     return "n/a" if x is None or (isinstance(x, float) and not math.isfinite(x)) else f"{100 * x:+.{digits}f}%"
 
 
+def _p(x) -> str:
+    return "n/a" if x is None or (isinstance(x, float) and not math.isfinite(x)) else f"{x:.3f}"
+
+
 def round_markdown(report: dict) -> str:
     """The plain-language report of a round."""
     n, rows, f = report["round"], report["rows"], report["field"]
@@ -465,7 +469,7 @@ def round_markdown(report: dict) -> str:
     out = [f"# League 1, round {n}: {report['scored_from']} to {report['scored_to']}", "",
            "Paper trading: pretend money, real past prices. Run under the owner's approval in "
            f"`{report['approval']}` (code {report['code_sha']}).", "",
-           f"{report['runs']} runs, each scored on the same {report['scored_sessions']} sessions; rules were handed the "
+           f"{report['runs']} run{'s' if report['runs'] != 1 else ''}, each scored on the same {report['scored_sessions']} sessions; rules were handed the "
            f"history from {report['history_from']}. Costs are the measured bid-ask spreads plus 0.35 bp a side, and "
            f"every run is repeated at double cost. {report['n_twins']} coin-flip twins a run.", ""]
     if n == 1:
@@ -478,17 +482,22 @@ def round_markdown(report: dict) -> str:
         out += ["## Result", "",
                 f"Held up in round 2: {', '.join(report['held_up']) or 'none'}. Of those, meeting the history rule "
                 f"(at least {MIN_TRADES} trades over rounds 1 and 2): {', '.join(report['held_up_and_history_rule']) or 'none'}. "
-                f"Round 1's field-wide SPA p-value was {report['round1_spa_p']}. A champion is "
+                f"Round 1's field-wide SPA p-value was {_p(report['round1_spa_p'])}. A champion is "
                 + ("possible (an audit comes before the final)." if report["champion_possible"] else "not named.") + "", ""]
-    out += ["## The field-wide luck test", "",
-            f"- Best Sharpe ratio in the field: {f['best_sharpe']:.2f}. The best of {f['entrants']} rules with no edge "
-            f"would show about {f['luck_sharpe']:.2f} over {f['years']} years by luck alone.",
-            f"- Hansen's SPA test, p = {f['spa']['p_consistent']:.3f} (deciding; at most {SPA_P} passes). "
-            f"White's Reality Check, p = {f['reality_check']['p_value']:.3f}."]
+    if f["entrants"] > 1:
+        out += ["## The field-wide luck test", "",
+                f"- Best Sharpe ratio in the field: {f['best_sharpe']:.2f}. The best of {f['entrants']} rules with no edge "
+                f"would show about {f['luck_sharpe']:.2f} over {f['years']} years by luck alone.",
+                f"- Hansen's SPA test, p = {_p(f['spa']['p_consistent'])} (deciding; at most {SPA_P} passes). "
+                f"White's Reality Check, p = {_p(f['reality_check']['p_value'])}."]
+    else:
+        out += ["## The field-wide luck test", "",
+                f"- One entrant, so there is no field to test here; round 1's test decides. For the record, its own "
+                f"bootstrap p-value against zero is {_p(f['spa']['p_consistent'])}."]
     if report.get("field_baselines_only"):
         g = report["field_baselines_only"]
-        out.append(f"- The 16 baselines alone: SPA p = {g['spa']['p_consistent']:.3f}, Reality Check p = "
-                   f"{g['reality_check']['p_value']:.3f}.")
+        out.append(f"- The 16 baselines alone: SPA p = {_p(g['spa']['p_consistent'])}, Reality Check p = "
+                   f"{_p(g['reality_check']['p_value'])}.")
     out += ["", "## Baselines, best after costs first", "",
             "| Rule | Trades a day | Before costs | Costs | After costs | At double cost | Sharpe | Twin p | Look-ahead | Verdict |",
             "|---|---|---|---|---|---|---|---|---|---|"]
@@ -496,7 +505,7 @@ def round_markdown(report: dict) -> str:
         verdict = "passes" if not r["failed"] else "fails: " + ", ".join(r["failed"])
         out.append(f"| {r['id']} {r['title']} | {r['trades_per_day']:.2f} | {_pct(r['gross_mean_excess_annual'])} | "
                    f"{_pct(r['cost_annual'])} | {_pct(r['mean_excess_annual'])} | {_pct(r['mean_at_double_cost'])} | "
-                   f"{r['sharpe']:.2f} | {r['twin_p'] if r['twin_p'] is not None else 'n/a'} | "
+                   f"{r['sharpe']:.2f} | {_p(r['twin_p'])} | "
                    f"{'ok' if r['look_ahead_ok'] else 'FAILED'} | {verdict} |")
     if nbrs:
         out += ["", "## Neighbouring settings (counted as trials; cannot go through on their own)", "",
@@ -505,7 +514,7 @@ def round_markdown(report: dict) -> str:
         for r in sorted(nbrs, key=lambda r: r["id"]):
             out.append(f"| {r['id']} | {r['label']} | {r['trades_per_day']:.2f} | {_pct(r['mean_excess_annual'])} | "
                        f"{_pct(r['mean_at_double_cost'])} | {r['sharpe']:.2f} | "
-                       f"{r['twin_p'] if r['twin_p'] is not None else 'n/a'} | {'ok' if r['look_ahead_ok'] else 'FAILED'} |")
+                       f"{_p(r['twin_p'])} | {'ok' if r['look_ahead_ok'] else 'FAILED'} |")
     years = sorted({y for r in base for y in (r.get("by_year") or {})})
     if years:
         out += ["", "## Baselines after costs, by year", "", "| Rule | " + " | ".join(years) + " |",

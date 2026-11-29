@@ -2393,8 +2393,16 @@ def test_build_minute_panel_on_stored_spy_bars():
     # overnight and day_return are the daily store's total-return returns for the same sessions; SPY never split
     from qlab.data.panel import build_panel
     daily = build_panel(["SPY"])
-    np.testing.assert_array_equal(p.overnight[:, 0], daily.r_night()["SPY"].reindex(p.days).to_numpy())
-    np.testing.assert_array_equal(p.day_return[:, 0], daily.r_cc()["SPY"].reindex(p.days).to_numpy())
+    # version 1.4: the daily panel's definition, computed from open, close and dividend directly; it agrees
+    # with the ratio of rounded adjusted closes to about one part in a million
+    from qlab.data import store
+    from qlab.intraday.panel import exact_daily_returns
+    night, whole = exact_daily_returns(store.load("SPY"))
+    np.testing.assert_array_equal(p.overnight[:, 0], night.reindex(p.days).to_numpy())
+    np.testing.assert_array_equal(p.day_return[:, 0], whole.reindex(p.days).to_numpy())
+    np.testing.assert_allclose(p.overnight[:, 0], daily.r_night()["SPY"].reindex(p.days).to_numpy(), rtol=0, atol=2e-6)
+    np.testing.assert_allclose(p.day_return[:, 0], daily.r_cc()["SPY"].reindex(p.days).to_numpy(), rtol=0, atol=2e-6)
+    assert np.isnan(p.overnight[:, 0]).tolist() == np.isnan(daily.r_night()["SPY"].reindex(p.days).to_numpy()).tolist()
     assert np.isfinite(p.overnight[:, 0]).mean() > 0.99 and np.isfinite(p.day_return[:, 0]).mean() > 0.99
     assert (p.split_factor == 1.0).all()
 
@@ -2438,3 +2446,19 @@ def test_split_factor_on_a_stored_fund_that_split():
     assert first_price / on_new_basis - 1.0 == pytest.approx(p.overnight[on, 0], abs=0.01)
     # a window that starts after the split starts at 1.0 again
     assert (build_minute_panel(["XLE"], start="2026-01-05", end="2026-01-30").split_factor == 1.0).all()
+
+
+def test_exact_daily_returns_use_open_close_and_dividend_directly():
+    """Version 1.4: overnight and day_return from the daily file's prices, with the dividend
+    taken off the previous close on an ex-dividend day, and NaN across a missing session."""
+    from qlab.intraday.panel import exact_daily_returns
+    days = pd.DatetimeIndex(["2024-03-04", "2024-03-05", "2024-03-06", "2024-03-07", "2024-03-08"])
+    frame = pd.DataFrame({"open": [100.0, 101.0, 99.5, 103.0, 104.0], "close": [100.5, 100.0, 102.0, 103.5, 104.5],
+                          "dividend": [0.0, 0.0, 0.5, np.nan, 0.0]}, index=days).drop(days[3])
+    night, whole = exact_daily_returns(frame)
+    assert list(night.index) == list(days)                              # the missing session is put back, as NaN
+    assert night.iloc[1] == 101.0 / 100.5 - 1.0 and whole.iloc[1] == 100.0 / 100.5 - 1.0
+    assert night.iloc[2] == 99.5 / (100.0 - 0.5) - 1.0 and whole.iloc[2] == 102.0 / (100.0 - 0.5) - 1.0
+    assert np.isnan(night.iloc[0]) and np.isnan(night.iloc[3]) and np.isnan(night.iloc[4])   # nothing across a gap
+    # with no dividend, today's open over (1 + night) gives yesterday's close back
+    assert abs(101.0 / (1.0 + night.iloc[1]) - 100.5) < 1e-12

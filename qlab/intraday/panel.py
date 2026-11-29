@@ -300,6 +300,23 @@ def _wall_clock_seconds(index: pd.DatetimeIndex) -> np.ndarray:
     return index.as_unit("s").asi8
 
 
+def exact_daily_returns(frame: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """One fund's total-return night return (previous close to open) and close-to-close return,
+    by session.
+
+    The definition is the daily panel's (qlab/data/panel.py: adjusted open over the previous
+    adjusted close, with Yahoo's dividend adjustment, under which an ex-dividend day's previous
+    close is the close minus the dividend). It is computed from the file's open, close and
+    dividend directly, not from ratios of rounded adjusted closes, which are off by about one
+    part in a million. So on a day without a dividend, o[0] / (1 + overnight) is yesterday's close
+    to the cent, and a rule comparing a price with that level gets ties right (league-1 audit,
+    2026-11-29). Sessions missing from the file give NaN, as in the daily panel."""
+    f = frame.reindex(cal.sessions(frame.index[0], frame.index[-1]))
+    dividend = f["dividend"].fillna(0.0) if "dividend" in f.columns else 0.0
+    previous = f["close"].shift(1) - dividend
+    return f["open"] / previous - 1.0, f["close"] / previous - 1.0
+
+
 def _daily_side(symbols: list[str], days: pd.DatetimeIndex) -> dict:
     """overnight, day_return and split_factor (D x N) and the VIX close per day, from the daily
     store. A symbol with no daily file keeps NaN returns and a split factor of 1.
@@ -310,13 +327,14 @@ def _daily_side(symbols: list[str], days: pd.DatetimeIndex) -> dict:
     D, N = len(days), len(symbols)
     out = {"overnight": np.full((D, N), np.nan), "day_return": np.full((D, N), np.nan),
            "split_factor": np.ones((D, N)), "vix": pd.Series(np.nan, index=days, name="VIX")}
-    known = []
+    known, frames = [], {}
     for i, sym in enumerate(symbols):
         try:
             frame = store.load(sym)
         except sources.DataError:       # no daily file for this symbol: nothing about it is known
             continue
         known.append(sym)
+        frames[sym] = frame
         if "split" in frame.columns and D:
             ratio = frame["split"].to_numpy(dtype=float)
             ratio = np.where(ratio > 0, ratio, 1.0)                         # a zero (or a blank) means no split that day
@@ -324,13 +342,12 @@ def _daily_side(symbols: list[str], days: pd.DatetimeIndex) -> dict:
             since_start = np.r_[1.0, np.cumprod(ratio[upto[0]:])]           # the splits after the panel's first session
             out["split_factor"][:, i] = since_start[upto - upto[0]]         # 1.0 on the first session, whatever came before
     if known:
-        daily = build_panel(known)
-        night, whole = daily.r_night().reindex(days), daily.r_cc().reindex(days)
         for i, sym in enumerate(symbols):
             if sym in known:
-                out["overnight"][:, i] = night[sym].to_numpy(dtype=float)
-                out["day_return"][:, i] = whole[sym].to_numpy(dtype=float)
-        out["vix"] = daily.aux["VIX"].reindex(days).astype(float)
+                night, whole = exact_daily_returns(frames[sym])
+                out["overnight"][:, i] = night.reindex(days).to_numpy(dtype=float)
+                out["day_return"][:, i] = whole.reindex(days).to_numpy(dtype=float)
+        out["vix"] = build_panel(known).aux["VIX"].reindex(days).astype(float)
     else:
         try:
             out["vix"] = store.load("VIX")["close"].reindex(days).astype(float)

@@ -326,3 +326,28 @@ committed, and records every run as a trial.
 The owner also asked for more ideas, starting with "buy the rumor, sell the news" before CPI and payrolls reports,
 support and resistance, and anything else, "very creative". Two literature scouts were started on scheduled-event
 timing and on price levels and regimes. Anything they lead to is a separate slate with its own count.
+
+## 2026-11-29 (late morning): league 1 ran; no champion
+
+**Round 1** (2016-04-01 to 2019-12-31, 945 scored sessions, 47 runs, measured costs and double costs, 500 twins
+a run, the look-ahead test on every run: all passed). One baseline met all four conditions: **L08**, buy SPY one
+minute after a large up opening and hold to the close unless the gap is given back (164 trades, +3.27% a year
+after costs, +2.78% at double cost, Sharpe 0.96, twins p 0.030). The field-wide luck test failed: best Sharpe
+0.96 against about 1.16 expected from the best of 47 no-edge rules; SPA p 0.414, Reality Check p 0.648 (the 16
+baselines alone: SPA p 0.197). By the rule fixed in APPROVED.md, no champion could be named from this field.
+
+What the table says, in short: the rules that trade most lose the most. L13 (11 trades a day) paid 75% a year in
+costs, L03 (8 a day) 30%. Two rules beat their twins before costs but not after: L03, QQQ above its VWAP (+10.4%
+a year before costs, -19.1% after) and L10, the day's worst sector at 15:30 (+1.9% before, -4.4% after). The
+owner's VWAP mean-reversion idea (L04) lost before costs as well (-1.4%), and -19.8% in 2018 alone. The gap rules
+(L07, L08 and their neighbours) were the only family with profits after costs in every setting but one.
+
+**Round 2** (2020 to 2021, 505 scored sessions, L08 only): +4.69% a year after costs, 70 trades, twins p 0.106,
+so it did not hold up; with 234 trades over both rounds it also misses the history rule (300). League 1 ends with
+no survivor; the 2022-onward years were not opened.
+
+**Audit.** L08 was recomputed in plain pandas without the engine (`research/audits/league1-L08-cleanroom.md`):
+round 2 matches exactly; round 1 has the same 164 trades and differs on two, both cent-exact ties with yesterday's
+close that the engine resolved one minute late because it rebuilt that close from rounded adjusted prices (0.03
+points a year; no verdict changes). Conventions 1.4 compute the night return from the daily file's prices
+directly and ask new rules to allow for ties.

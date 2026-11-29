@@ -1,4 +1,4 @@
-# Measurement conventions for intraday tests (version 1.3, 2026-11-29)
+# Measurement conventions for intraday tests (version 1.4, 2026-11-29)
 
 The daily conventions are in `CONVENTIONS.md`. This page defines how a rule that trades inside the day is
 simulated and measured. An auditor should be able to reproduce any intraday number from a hypothesis card,
@@ -74,9 +74,18 @@ look like a move). Yesterday's close on today's price scale is
 `o[d, first traded minute] / (1 + overnight[d])`. Volumes of different days are compared on one share basis
 with `split_factor`, as in the table above.
 
+That level is exact only to about one part in a hundred million (the daily file's prices carry float
+rounding, and the first minute's open need not equal the official open). A rule that compares a price with a
+level built from another day's prices, such as "the gap is filled" or "the gap is given back", must therefore
+say how a tie is treated and allow for it: count prices within one part in ten million of the level as equal
+to it (`P <= C0 * (1 + 1e-7)` for "at or below", `P >= C0 * (1 - 1e-7)` for "at or above"). Rules drafted before
+version 1.4 (league 1) compare exactly; their audit found two cent-exact ties in 164 trades that broke the other
+way (`research/audits/league1-L08-cleanroom.md`).
+
 `qlab.intraday.panel.build_minute_panel(symbols, start=None, end=None)` builds the panel from the cache:
-bars on the calendar's grid, `overnight` and `day_return` from the daily panel's total-return night and
-close-to-close returns, `split_factor` from the daily file's `split` column, `aux["VIX"]`, and `known` with
+bars on the calendar's grid, `overnight` and `day_return` with the daily panel's total-return definition
+(Yahoo's dividend adjustment: on an ex-dividend day the previous close is the close minus the dividend),
+computed from the daily file's open, close and dividend directly (`exact_daily_returns`, since 1.4), `split_factor` from the daily file's `split` column, `aux["VIX"]`, and `known` with
 `early_close`, `fomc` (scheduled announcement days), `cpi` and `empsit` (scheduled release days) as 0/1.
 Only facts whose dates are published in advance belong in `known`: the look-ahead test trusts it.
 
@@ -292,3 +301,12 @@ in the order of `panel.symbols` restricted to its own symbols (the engine is giv
 2. Look-ahead test: a third corruption that removes a random half of the later bars; whole-day sweeps also
    on days the rule sits out (`idle_days`); a 400-session panel is tried before the full history
    (section 3).
+
+## Changes from version 1.3 to 1.4 (2026-11-29, after league 1 had run)
+
+1. `overnight` and `day_return` are computed from the daily file's open, close and dividend directly, with the
+   same definition as before, instead of from ratios of rounded adjusted closes. The two agree to about one
+   part in a million on all 21 funds from 2016; the change only matters for ties (section 2).
+2. Rules that compare a price with a level built from another day's prices allow for ties (section 2). League 1
+   ran under version 1.3 and is not re-run: the audit shows the difference (0.03 points a year on L08 in round
+   1, two trades in 164) and that no verdict depends on it.
