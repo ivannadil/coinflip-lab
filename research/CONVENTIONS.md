@@ -45,7 +45,8 @@ Positions change only at the open (start of a day segment) or the close (start o
 ## Exposure
 "Average position" in reports is the mean total weight over all segments, counting each night and each day
 as one segment. A strategy that holds every night and never during the day shows 50%. It is not the share of
-clock time or of sessions with a position.
+clock time or of sessions with a position. The first session's night, which has no return, still counts as a
+segment (with weight zero).
 
 ## The first session
 The first session of a test has no night return (there is no previous close in the test window). If a
@@ -54,7 +55,13 @@ pays the entry cost there.
 
 ## Trades
 A trade is a run of consecutive segments with a non-zero weight in one symbol. Its return is the compounded
-excess return of the symbol over the run minus one entry and one exit cost.
+excess return of the symbol over the run minus one entry and one exit cost. Two details, clarified 2026-11-29
+after the batch-2 audit (the numbers were always computed this way):
+- The trade list charges an exit cost even on a trade still open at the end of the test, so that every trade
+  is measured the same way. The daily return series does not (see Costs). Win rates and averages per trade
+  come from the trade list; every gate uses the daily series.
+- Where a rule resizes a holding without closing it, the trade's return is per unit of weight and leaves out
+  the resizing costs. Those costs are in the daily series.
 
 ## t-statistic
 Mean of daily excess returns divided by its Newey-West standard error with
