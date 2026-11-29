@@ -230,16 +230,16 @@ def cmd_league(args) -> int:
     """League 1, the contest between intraday rules (research/drafts/league-1/APPROVED.md)."""
     from .research import league
     try:
-        report = league.run_round(int(args.round), n_twins=args.twins)
+        report = league.run_round(int(args.round), n_twins=args.twins, league=int(args.league))
     except league.LeagueError as exc:
         print(f"  refused: {exc}")
         return 1
     f = report["field"]
-    print(f"league 1 round {report['round']}: {report['runs']} runs, {report['scored_from']} to {report['scored_to']}; "
+    print(f"league {report['league']} round {report['round']}: {report['runs']} runs, {report['scored_from']} to {report['scored_to']}; "
           f"SPA p {f['spa']['p_consistent']}, Reality Check p {f['reality_check']['p_value']}")
     key = "finalists" if report["round"] == 1 else "held_up_and_history_rule"
     print(f"  {key.replace('_', ' ')}: {', '.join(report[key]) or 'none'}")
-    print(f"  report: research/reports/league-1/round{report['round']}.md")
+    print(f"  report: research/reports/league-{report['league']}/round{report['round']}.md")
     return 0
 
 
@@ -254,9 +254,10 @@ def main(argv: list[str] | None = None) -> int:
     mi.add_argument("--start", default="2016-01-01")
     mi.set_defaults(fn=cmd_minute)
 
-    lg = sub.add_parser("league", help="run a round of league 1 (intraday rules on past prices; needs APPROVED.md)")
+    lg = sub.add_parser("league", help="run a round of a league (intraday rules on past prices; needs the league's APPROVED.md)")
     lg.add_argument("round", choices=["1", "2"])
     lg.add_argument("--twins", type=int, default=500)
+    lg.add_argument("--league", choices=["1", "2"], default="1")
     lg.set_defaults(fn=cmd_league)
 
     d = sub.add_parser("data", help="download or check market data")

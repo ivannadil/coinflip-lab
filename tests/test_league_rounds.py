@@ -179,3 +179,23 @@ def test_the_minute_fingerprint_depends_on_the_symbols_and_years():
     assert a == league.minute_fingerprint(["SPY"], "2016-01-04", "2019-12-31")
     assert a != league.minute_fingerprint(["QQQ"], "2016-01-04", "2019-12-31")
     assert a != league.minute_fingerprint(["SPY"], "2016-01-04", "2020-12-31")
+
+
+def test_read_drafts_can_leave_out_other_engines_and_drafts_awaiting_data(tmp_path):
+    _write(tmp_path / "S01-a.md", GOOD.replace("id: L99", "id: S01"))
+    _write(tmp_path / "S02-b.md", GOOD.replace("id: L99", "id: S02").replace("engine: intraday", "engine: daily"))
+    _write(tmp_path / "S03-c.md", GOOD.replace("id: L99", "id: S03").replace("status: DRAFT", "status: AWAITING_DATA"))
+    got = league.read_drafts(tmp_path, "S[0-9][0-9]-*.md", only_intraday=True)
+    assert [d["meta"]["id"] for d in got] == ["S01"]
+    with pytest.raises(league.LeagueError, match="engine"):
+        league.read_drafts(tmp_path, "S[0-9][0-9]-*.md")            # strict, as for league 1
+
+
+def test_league_2_will_not_run_without_its_own_approval(monkeypatch, tmp_path):
+    monkeypatch.setitem(league.LEAGUES, 2, {**league.LEAGUES[2], "drafts": tmp_path, "reports": tmp_path / "out"})
+    _write(tmp_path / "S01-a.md", GOOD.replace("id: L99", "id: S01"))
+    with pytest.raises(league.LeagueError, match="no approval"):
+        league.run_round(1, league=2)
+    with pytest.raises(league.LeagueError, match="no league"):
+        league.run_round(1, league=3)
+    assert not (tmp_path / "out").exists()                              # nothing written by a refused run

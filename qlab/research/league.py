@@ -180,6 +180,13 @@ def calibrate(panel: MinutePanel, costs: IntradayCostModel, fields: int = 100, r
 DRAFT_DIR = config.RESEARCH / "drafts" / "league-1"
 APPROVAL = DRAFT_DIR / "APPROVED.md"
 REPORT_DIR = config.RESEARCH / "reports" / "league-1"
+# Each league: its drafts (and which files), the owner's approval, and where its reports go. League 2
+# is the intraday part of slate 2; that slate's daily-engine drafts go through the daily pipeline.
+LEAGUES = {
+    1: {"drafts": DRAFT_DIR, "pattern": "L[0-9][0-9]-*.md", "only_intraday": False, "reports": REPORT_DIR},
+    2: {"drafts": config.RESEARCH / "drafts" / "slate-2", "pattern": "S[0-9][0-9]-*.md", "only_intraday": True,
+        "reports": config.RESEARCH / "reports" / "league-2"},
+}
 SCORED_FROM = {1: "2016-04-01", 2: "2020-01-01"}
 WARMUP_SESSIONS = 120          # round 2: the sessions before 2020 are the rules' history, not scored
 MIN_TRADES = 300               # the intraday history rule, over the scored sessions of rounds 1 and 2 together
@@ -194,14 +201,18 @@ class LeagueError(RuntimeError):
     """A league run was refused."""
 
 
-def read_drafts(folder: Path = DRAFT_DIR) -> list[dict]:
-    """The league's drafts in id order, each with its YAML header and a hash of the file."""
+def read_drafts(folder: Path = DRAFT_DIR, pattern: str = "L[0-9][0-9]-*.md", only_intraday: bool = False) -> list[dict]:
+    """The league's drafts in id order, each with its YAML header and a hash of the file. With
+    only_intraday, drafts for another engine are left out (slate 2 holds both kinds); without it
+    they are refused. A draft whose status is AWAITING_DATA is left out: it cannot run."""
     out = []
-    for path in sorted(folder.glob("L[0-9][0-9]-*.md")):
+    for path in sorted(folder.glob(pattern)):
         text = path.read_text()
         if not text.startswith("---"):
             raise LeagueError(f"{path.name}: missing YAML header")
         meta = yaml.safe_load(text.split("---", 2)[1])
+        if only_intraday and (meta.get("engine") != "intraday" or meta.get("status") == "AWAITING_DATA"):
+            continue
         missing = [k for k in DRAFT_FIELDS if k not in meta]
         if missing:
             raise LeagueError(f"{path.name}: missing fields {missing}")
@@ -353,14 +364,18 @@ def _recorded(con, hyp_id: str, kind: str, label: str) -> bool:
                        (hyp_id, kind, label)).fetchone() is not None
 
 
-def run_round(number: int, n_twins: int = 500, n_boot: int = 2000, verbose: bool = True) -> dict:
-    """Run round 1 or 2 of league 1 on real prices; write research/reports/league-1/round<N>.*
+def run_round(number: int, n_twins: int = 500, n_boot: int = 2000, verbose: bool = True, league: int = 1) -> dict:
+    """Run round 1 or 2 of a league on real prices; write research/reports/league-<L>/round<N>.*
 
     Refuses unless the owner's approval, every draft and the research code are committed. Each
     finished run is saved at once and recorded as a trial, so an interrupted round picks up where
     it stopped without running or counting anything twice."""
-    drafts = read_drafts()
-    code_sha = approved_code(drafts)
+    if league not in LEAGUES:
+        raise LeagueError(f"no league {league}")
+    cfg = LEAGUES[league]
+    REPORT_DIR, approval = cfg["reports"], cfg["drafts"] / "APPROVED.md"
+    drafts = read_drafts(cfg["drafts"], cfg["pattern"], cfg["only_intraday"])
+    code_sha = approved_code(drafts, approval)
     start, scored_from, end = round_window(number)
     runs = slate(drafts)
     if number == 2:
@@ -397,9 +412,9 @@ def run_round(number: int, n_twins: int = 500, n_boot: int = 2000, verbose: bool
             tmp = part.with_suffix(".tmp")
             tmp.write_text(json.dumps(saved))
             tmp.replace(part)
-        kind = f"league1_r{number}_{run['kind']}"
+        kind = f"league{league}_r{number}_{run['kind']}"
         if not _recorded(con, run["draft"], kind, run["label"]):
-            ledger.upsert_hypothesis(con, run["draft"], run["title"], run["family"], run["card_path"], status="LEAGUE_1")
+            ledger.upsert_hypothesis(con, run["draft"], run["title"], run["family"], run["card_path"], status=f"LEAGUE_{league}")
             ledger.record_trial(
                 con, hyp_id=run["draft"], family=run["family"], kind=kind, label=run["label"], strategy=run["strategy"],
                 params=saved["params"], data_until=end, data_fingerprint=saved["data_fingerprint"], code_sha=code_sha,
@@ -419,8 +434,8 @@ def run_round(number: int, n_twins: int = 500, n_boot: int = 2000, verbose: bool
     D.to_csv(REPORT_DIR / f"round{number}_daily.csv", float_format="%.10g")
     for r in runs:
         rows[r["id"]]["failed"] = failed_conditions(rows[r["id"]], number)
-    report = {"league": 1, "round": number, "stage": f"league 1 round {number}", "paper_trading": True,
-              "run_at": ledger.now(), "code_sha": code_sha, "approval": str(APPROVAL.relative_to(config.ROOT)),
+    report = {"league": league, "round": number, "stage": f"league {league} round {number}", "paper_trading": True,
+              "run_at": ledger.now(), "code_sha": code_sha, "approval": str(approval.relative_to(config.ROOT)),
               "history_from": start, "scored_from": str(D.index[0].date()), "scored_to": str(D.index[-1].date()),
               "scored_sessions": int(len(D)), "costs": "IntradayCostModel.measured() and the same doubled",
               "n_twins": n_twins, "n_boot": n_boot, "runs": len(runs),
@@ -442,7 +457,7 @@ def run_round(number: int, n_twins: int = 500, n_boot: int = 2000, verbose: bool
                                            and report["held_up_and_history_rule"])
         verdicts = {i: ("HELD_UP" if i in report["held_up_and_history_rule"] else "REJECTED") for i in base_ids}
     for i, verdict in verdicts.items():
-        reason = f"league 1 round {number}: " + ("passed" if verdict != "REJECTED" else
+        reason = f"league {league} round {number}: " + ("passed" if verdict != "REJECTED" else
                                                  "failed " + (", ".join(rows[i]["failed"]) or "the history rule"))
         if ledger.get_status(con, i) != verdict:
             ledger.set_status(con, i, verdict, reason)
@@ -466,7 +481,7 @@ def round_markdown(report: dict) -> str:
     base = sorted((r for r in rows.values() if r["kind"] == "baseline"),
                   key=lambda r: -(r["mean_excess_annual"] if r["mean_excess_annual"] is not None else -9))
     nbrs = [r for r in rows.values() if r["kind"] == "neighbour"]
-    out = [f"# League 1, round {n}: {report['scored_from']} to {report['scored_to']}", "",
+    out = [f"# League {report.get('league', 1)}, round {n}: {report['scored_from']} to {report['scored_to']}", "",
            "Paper trading: pretend money, real past prices. Run under the owner's approval in "
            f"`{report['approval']}` (code {report['code_sha']}).", "",
            f"{report['runs']} run{'s' if report['runs'] != 1 else ''}, each scored on the same {report['scored_sessions']} sessions; rules were handed the "
