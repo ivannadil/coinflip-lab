@@ -72,6 +72,15 @@ day (13:00) has `210 / bar_minutes` (7), and `n_bars[d]` records it. Arrays are 
 | `known` | dict of name to D (or D x K) arrays | facts published in advance: `early_close`, `fomc`, `cpi`, `empsit`, `opex` (the monthly option expiration Friday, or the session before it if that Friday is a holiday), `month_end` (last session of the month); per key `exdate` (1 when split != 1, dividend > 0 or spin_value > 0), `added` (1 on the first session of a spell), `removed` (1 on the last session of a spell) |
 | `aux` | dict of D arrays | `VIX` close, `rf` (T-bill, as in `CONVENTIONS.md`) |
 
+Constructor (tests build small panels with it): `StockPanel(days, keys, o, h, l, c, v, O, C, n_bars, bar_minutes=30,
+n=None, vw=None, H=None, L=None, V=None, VW=None, split=None, dividend=None, spin_value=None, U=None, rank=None,
+sector=None, ref=None, known=None, aux=None)`. Bar arrays are D x B x K with `B = 390 // bar_minutes`, daily arrays
+D x K. Defaults: `n` zeros, `vw` NaN, `H` and `L` the bars' highest high and lowest low of the day, `V` the sum of
+the bars' shares, `VW` NaN, `split` ones, `dividend` and `spin_value` zeros, `U` ones, `rank` NaN, `sector` -1, `ref`,
+`known` and `aux` empty dicts (`aux["rf"]` defaults to zeros). The constructor computes `night` and `day` from `O`,
+`C`, `split`, `dividend` and `spin_value` (section 2's formulas; `night[0]` is NaN). Each `ref` entry is a
+`FundRef(o, h, l, c, v, vw, O, C, night, day)` with D x B and D arrays.
+
 `known` may be read ahead: `exdate` up to 5 sessions before its day (dividends and splits are declared weeks ahead),
 `added` and `removed` up to 2 sessions before (S&P announces changes days ahead; the list has effective dates
 only), the calendar flags any time. No other field may be read before it exists.
