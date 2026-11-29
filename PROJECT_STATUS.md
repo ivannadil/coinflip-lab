@@ -1,7 +1,7 @@
 # Project status
 
-Last updated: 2026-11-29, early morning (overnight: minute data, measured costs, an intraday engine and a
-16-rule contest prepared; the contest itself waits for the owner's yes). Read `reports/overnight/2026-11-29.md`.
+Last updated: 2026-11-29, midday (league 1 ran on the owner's yes: no champion; slate 2 of new ideas being
+drafted). Read `research/reports/league-1/round1.md` and `reports/overnight/2026-11-29.md`.
 Everything is paper trading.
 
 ## Where things stand in one paragraph
@@ -149,17 +149,25 @@ from the trades that took longest to "come back": all nine trades longer than 20
   one and a half bets, not two.
 - Both survivors depend on a handful of sessions each month (H004: the fourth-to-last; H007: the last).
 
+## League 1 (2026-11-29) in one paragraph
+
+On the owner's "yes, run the rounds." (`research/drafts/league-1/APPROVED.md`) the 16 intraday drafts and their
+31 neighbours ran on 2016-04 to 2019-12 (`qlab league 1`). Every run passed the look-ahead test. One baseline met
+the four conditions: **L08**, buying SPY one minute after a large up opening (+3.27% a year after costs, twins p
+0.030). The field-wide luck test failed (SPA p 0.414: the best Sharpe, 0.96, is below the 1.16 expected from the
+best of 47 no-edge rules), so no champion could be named. In round 2 (2020 to 2021) L08 made +4.69% a year but
+did not beat its twins (p 0.106) and has 234 trades against the 300 required. The 2022-onward years were not
+opened. A clean-room recomputation of L08 matched (two cent-exact ties aside; conventions 1.4). Every run is a
+trial in the ledger. The owner then asked for more ideas ("buy the rumor, sell the news" before CPI and payrolls,
+support and resistance, anything creative): six literature notes are in `research/papers/2026-11-29-*`, and
+slate 2 is being drafted from `research/drafts/slate-2/BRIEF.md`.
+
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
-0. **The contest (league 1).** Four points need a yes before any of the 16 drafts runs on real prices: 16
-   ideas in one week; a six-year history rule for intraday ideas; the three stretches (2016 to 2019, 2020 to
-   2021, 2022 on); and, separately, the arena. See `docs/INTRADAY-LEAGUE.md`. On a yes: write
-   `research/drafts/league-1/APPROVED.md` quoting the owner, add a `run_league` step to
-   `qlab/research/league.py` that reads the drafts, records every run as a trial, and writes
-   `research/reports/league-1/round1.md`; run round 1 only; report before round 2.
-
+0. **Done 2026-11-29: league 1.** Approved and run (see "League 1" above); no survivor. The arena is not
+   approved and would need its own yes and a new background job.
 1. **Keep the Mac awake at the decision times.** Plugged in, lid open, Claude app running. The window that
    matters most is 12:20 to 12:45 Pacific on trading days (09:20 to 09:45 on an early-close day such as
    11-27); the pre-open window is 05:30 to 06:18. A missed window is logged and skipped. A bot needs at
