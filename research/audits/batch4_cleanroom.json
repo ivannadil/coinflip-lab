@@ -1,0 +1,21 @@
+{
+ "H030": {
+  "mean_excess_annual": 0.028672555365148403,
+  "sharpe": 0.39572665928085826,
+  "trades": 698,
+  "engine": {
+   "mean_excess_annual": 0.028672555365148403,
+   "sharpe": 0.39572665928085826,
+   "trades": 698
+  }
+ },
+ "H035": {
+  "mean_excess_annual": 0.08579140878392394,
+  "sharpe": 0.6373231806714303,
+  "engine": {
+   "mean_excess_annual": 0.08579140878392394,
+   "sharpe": 0.6373231806714303,
+   "trades": 61
+  }
+ }
+}
