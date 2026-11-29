@@ -420,7 +420,7 @@ against published dates before registration. Registered as H029 to H036 and run 
 The rules that made money (H034, H035, H036) did so by being in stocks much of the time; none beat its twins
 convincingly or earned alpha over the funds it held. A clean-room recomputation of H030 and H035 without the
 engine matches to four decimals (the first H035 check differed by 0.006 points a year; the fault was in the check's
-handling of the panel's last month, fixed). In all, 32 daily ideas and 18 intraday rules have now been tested;
+handling of the panel's last month, fixed). In all, 33 daily ideas and 18 intraday rules have now been tested;
 two (H004, H007) remain in shadow.
 
 The owner's next instruction applies: "At the end if NOTHING still works then maybe we come up with certain rules
