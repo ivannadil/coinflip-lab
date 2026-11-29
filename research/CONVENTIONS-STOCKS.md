@@ -15,8 +15,14 @@ stocks that stop trading, and a coin-flip twin that swaps the stock instead of t
 - **Keys.** A stock is identified by a key from `qlab.data.stocks.spells()`: the ticker for a membership spell still
   running at the member list's last row, `<TICKER>_<YYYYMMDD>` for one that ended (the date is its last day). The
   same company may appear under two keys (FB_20220608 and META); they are treated as different stocks.
-- **Minute bars**: `qlab.data.stocks.load_minute(key)` (raw prices; columns o, h, l, c, v, n, vw; regular session;
-  index = start of the minute, New York time). Not every key has every year: only the years in `minute_plan()`.
+- **15-minute bars**: `qlab.data.stocks.load_bars15(key)`: Alpaca's own 15-minute bars (raw prices; columns o, h, l,
+  c, v, n, vw; bars that start from 09:30 up to, not including, 16:00; index = start of the bar, New York time). They
+  equal the one-minute bars added up (checked on AAPL, 2026-11-29: open, high, low, close and shares identical) and
+  are the panel's source: a 30-minute bar is two 15-minute bars (first open, highest high, lowest low, last close,
+  summed shares and trades, share-weighted average price). Not every key has every year: only the years in
+  `minute_plan()`.
+- **Minute bars**: `qlab.data.stocks.load_minute(key)` (same columns, one-minute). Still downloading on 2026-11-29;
+  not used by version 1.
 - **Daily bars**: `qlab.data.stocks.load_daily(key)`: raw o, h, l, c, v, n, vw, and `c_split`, `c_div` (the close
   adjusted for splits only and for dividends only); `data/cache/stocks/daily_all/<KEY>.csv.gz` holds `c_all` (adjusted
   for splits, dividends and spin-offs). The daily bar's open and close are the official open and close.
@@ -93,7 +99,7 @@ the official close `C[d]`, or the day's last trade if C is missing).
 
 `build_stock_panel(start, end, bar_minutes=30, keys=None, history_from=None)` builds the panel for the sessions from
 `history_from` (default `start`) to `end`; `keys` defaults to every key with `U = 1` on any session of the span.
-Bars are built once from the minute files and cached per year and bar length in
+Bars are built once from the 15-minute files and cached per year and bar length in
 `data/cache/stocks/bars<bar_minutes>/<YEAR>.npz` (with the list of keys and a hash of the inputs; a cache whose
 inputs changed is rebuilt). The builder refuses a panel that would need more than 3 GB.
 

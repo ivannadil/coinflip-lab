@@ -507,3 +507,68 @@ def summarise_spreads() -> dict:
                                                   "Alpaca historical quotes (all-exchange feed); qlab/data/stocks.py",
                                           "keys": out}, indent=1, sort_keys=True))
     return out
+
+
+# ---------------------------------------------------------------- 15-minute bars (the panel's source)
+
+BARS15_DIR = ROOT / "bars15"
+MANIFEST15 = ROOT / "manifest15.json"
+
+
+def download_bars15(plan: pd.DataFrame | None = None, verbose: bool = True) -> dict:
+    """Alpaca's own 15-minute bars for every key and year in the minute plan, regular session only (bars that
+    start from 09:30 up to, not including, 16:00 New York time). They equal the one-minute bars added up (checked on
+    AAPL, 2026-11-29) and are about thirty times smaller, so league 4's 15- and 30-minute panels are built from them
+    while the one-minute history finishes downloading. A stored year is never fetched twice."""
+    import requests
+    _guard()
+    plan = minute_plan() if plan is None else plan
+    done = json.loads(MANIFEST15.read_text()) if MANIFEST15.exists() else {}
+    jobs = [(r.key, r.ticker, r.asof, y) for r in plan.itertuples() for y in r.years]
+    refused = []
+    with requests.Session() as session:
+        for n, (key, ticker, asof, year) in enumerate(jobs, 1):
+            name = f"{key}/{year}"
+            path = BARS15_DIR / key / f"{year}.csv.gz"
+            if name in done and path.exists():
+                continue
+            try:
+                df = _bars(ticker, asof, "15Min", f"{year}-01-01", min(f"{year}-12-31", END), "raw", session)
+            except minute.MinuteDataError as exc:
+                refused.append({"key": key, "year": year, "error": str(exc)[:160]})
+                continue
+            if len(df):
+                ny = pd.to_datetime(df["t"], utc=True, format="ISO8601").dt.tz_convert(minute.NY)
+                mins = ny.dt.hour * 60 + ny.dt.minute
+                df = df[(mins >= 570) & (mins < 960)].reset_index(drop=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            df.to_csv(path, index=False, compression={"method": "gzip", "mtime": 0})
+            done[name] = {"rows": int(len(df)), "asof": asof if isinstance(asof, str) else None,
+                          "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "feed": "sip", "adjustment": "raw",
+                          "retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            if n % 25 == 0 or n == len(jobs):
+                MANIFEST15.write_text(json.dumps(done, indent=1, sort_keys=True))
+                if verbose:
+                    print(f"  15-minute {n}/{len(jobs)} {key} {year}: {len(df)} bars", flush=True)
+    MANIFEST15.write_text(json.dumps(done, indent=1, sort_keys=True))
+    return {"jobs": len(jobs), "refused": refused}
+
+
+def load_bars15(key: str, start: str | None = None, end: str | None = None) -> pd.DataFrame:
+    """Stored 15-minute bars for one key, indexed by New York time (start of each bar)."""
+    folder = BARS15_DIR / _key(key)
+    files = sorted(folder.glob("*.csv.gz")) if folder.exists() else []
+    lo = pd.Timestamp(start).year if start else None
+    hi = pd.Timestamp(end).year if end else None
+    frames = [pd.read_csv(f) for f in files
+              if (lo is None or int(f.name[:4]) >= lo) and (hi is None or int(f.name[:4]) <= hi)]
+    if not frames:
+        raise FileNotFoundError(f"no 15-minute bars stored for {key}")
+    df = pd.concat(frames, ignore_index=True)
+    df.index = pd.to_datetime(df.pop("t"), utc=True, format="ISO8601").dt.tz_convert(minute.NY)
+    df.index.name = "time"
+    if start:
+        df = df[df.index >= pd.Timestamp(start, tz=minute.NY)]
+    if end:
+        df = df[df.index < pd.Timestamp(end, tz=minute.NY) + pd.Timedelta(days=1)]
+    return df

@@ -1,0 +1,55 @@
+{
+ "members_mostly_without_daily_bars": [
+  {
+   "key": "APTV",
+   "member_sessions": 2681,
+   "sessions_without_bars": 413,
+   "first_missing": "2016-04-01",
+   "last_missing": "2017-11-16"
+  },
+  {
+   "key": "ARNC_20200405",
+   "member_sessions": 1010,
+   "sessions_without_bars": 149,
+   "first_missing": "2016-04-01",
+   "last_missing": "2016-10-31"
+  },
+  {
+   "key": "BHGE_20191017",
+   "member_sessions": 894,
+   "sessions_without_bars": 317,
+   "first_missing": "2016-04-01",
+   "last_missing": "2017-07-03"
+  },
+  {
+   "key": "FTI_20210211",
+   "member_sessions": 1226,
+   "sessions_without_bars": 200,
+   "first_missing": "2016-04-01",
+   "last_missing": "2017-01-13"
+  },
+  {
+   "key": "IR",
+   "member_sessions": 2681,
+   "sessions_without_bars": 281,
+   "first_missing": "2016-04-01",
+   "last_missing": "2017-05-11"
+  },
+  {
+   "key": "PSKY",
+   "member_sessions": 329,
+   "sessions_without_bars": 38,
+   "first_missing": "2026-10-06",
+   "last_missing": "2026-11-27"
+  },
+  {
+   "key": "WYND_20180530",
+   "member_sessions": 545,
+   "sessions_without_bars": 545,
+   "first_missing": "2016-04-01",
+   "last_missing": "2018-05-30"
+  }
+ ],
+ "checked": 753,
+ "ranked_keys": 459
+}
