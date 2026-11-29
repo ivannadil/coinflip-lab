@@ -351,3 +351,20 @@ round 2 matches exactly; round 1 has the same 164 trades and differs on two, bot
 close that the engine resolved one minute late because it rebuilt that close from rounded adjusted prices (0.03
 points a year; no verdict changes). Conventions 1.4 compute the night return from the daily file's prices
 directly and ask new rules to allow for ties.
+
+## 2026-11-29 (midday): slate 2 drafted and coded, waiting for the owner's yes to run
+
+The owner's request ("buy the rumor, sell the news" before CPI and payrolls; support and resistance; anything
+creative) went through the usual chain. Two scouts wrote six notes (`research/papers/2026-11-29-*`). The brief
+(`research/drafts/slate-2/BRIEF.md`) was committed before any league-1 result was read. The mechanism analyst
+wrote nine drafts and three that wait for data (d97e553). The headline evidence for the owner's idea: one
+peer-reviewed study (Hu et al. 2022) finds about 10 bp in the night before payrolls, 1994 to 2018; Lucca and
+Moench find no such drift; nothing in the notes documents a multi-day run-up before CPI or payrolls, so both
+drafts enter one session before the release, with a five-session neighbour. The analyst's own power estimate:
+expected t about 1.4 for S04 and about 0 for S08, against a hurdle of 3.0.
+
+One agent coded the drafts (c1d571a); another wrote 125 tests from the drafts alone, compared plain
+re-implementations, planted mutants (all caught), and found no fault in the code. One design issue: the twins of
+the five-session neighbours can place only about half their trades; harmless under the runner, which computes no
+twins for neighbours (noted in RECONCILIATION.md). Running the slate means 27 trials (21 daily, 6 intraday) and
+more than six new ideas this week, so it waits for the owner's yes. Nothing has run on real prices.
