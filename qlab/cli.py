@@ -184,10 +184,54 @@ def cmd_note(args) -> int:
     return 0
 
 
+MINUTE_FUNDS = ["SPY", "QQQ", "IWM", "DIA", "EFA", "EEM", "XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU",
+                "XLV", "XLY", "IEF", "TLT", "SHY", "LQD", "HYG", "GLD"]
+
+
+def cmd_minute(args) -> int:
+    """One-minute bars (Alpaca market data, data only). Research use: never run during a session."""
+    from .data import minute
+    symbols = [s.upper() for s in (args.symbols or MINUTE_FUNDS)]
+    try:
+        if args.action == "download":
+            print(f"downloading one-minute bars since {args.start} (all-exchange feed, raw prices):")
+            for sym, rows in minute.download(symbols, start=args.start).items():
+                print(f"  {sym}: {rows:,} bars stored")
+            return 0
+        if args.action == "spreads":
+            from .data import quotes
+            print("sampling quoted spreads (a few sessions a quarter, four moments a session):")
+            quotes.measure(symbols)
+            for sym, row in quotes.summarise().items():
+                years = row["half_spread_bps"]
+                first, last = min(years), max(years)
+                print(f"  {sym:5s} half-spread {years[first]:.2f} bp in {first}, {years[last]:.2f} bp in {last} ({row['windows']} windows)")
+            return 0
+        bad = 0
+        for sym in symbols:
+            r = minute.check(sym)
+            ok = r["share_of_expected_minutes"] >= 0.98 and r["sessions_with_no_bars"] == 0
+            bad += not ok
+            print(f"  {'OK ' if ok else 'LOOK'} {sym:5s} {r['first']} .. {r['last']}  {r['share_of_expected_minutes']:.2%} of minutes, "
+                  f"{r['sessions_with_no_bars']} empty sessions; within 10 bp of the daily bar on "
+                  f"{r['share_of_days_within_10bps']['close']:.1%} of closes, {r['share_of_days_within_10bps']['open']:.1%} of opens; "
+                  f"volume {r['volume_vs_daily_median']:.0%} of the daily figure")
+        return 1 if bad else 0
+    except minute.MinuteDataError as exc:
+        print(f"  refused: {exc}")
+        return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     _guard()
     ap = argparse.ArgumentParser(prog="qlab", description="Coin-Flip Lab (paper trading only)")
     sub = ap.add_subparsers(dest="cmd", required=True)
+
+    mi = sub.add_parser("minute", help="one-minute bars from Alpaca's data API (data only; needs the paper keys)")
+    mi.add_argument("action", choices=["download", "check", "spreads"])
+    mi.add_argument("symbols", nargs="*", help="default: the lab's 21 funds")
+    mi.add_argument("--start", default="2016-01-01")
+    mi.set_defaults(fn=cmd_minute)
 
     d = sub.add_parser("data", help="download or check market data")
     d.add_argument("action", choices=["refresh", "check", "second-source"])

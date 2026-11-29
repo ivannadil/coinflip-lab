@@ -1,0 +1,16 @@
+{
+ "H013_goodfriday_to_next_session": {
+  "trades": 662,
+  "net_mean_ann": 0.015096040885461064,
+  "gross_mean_ann": 0.021967106309927584,
+  "sharpe": 0.2583702144773152,
+  "t_nw": 1.3909845795280849,
+  "win_share": 0.5694864048338368
+ },
+ "H022_full_history_alt": {
+  "trades": 75,
+  "net_mean_ann": 0.05622185198643097,
+  "t_nw": 2.967851912972337,
+  "win_share": 0.41333333333333333
+ }
+}
