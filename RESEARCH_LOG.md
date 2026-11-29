@@ -368,3 +368,30 @@ re-implementations, planted mutants (all caught), and found no fault in the code
 the five-session neighbours can place only about half their trades; harmless under the runner, which computes no
 twins for neighbours (noted in RECONCILIATION.md). Running the slate means 27 trials (21 daily, 6 intraday) and
 more than six new ideas this week, so it waits for the owner's yes. Nothing has run on real prices.
+
+## 2026-11-29 (late morning): slate 2 ran on the owner's yes; all nine rejected
+
+The owner answered "Yes, run all nine", then "Be careful for bugs, if none of them still work, turn up the
+creativity a notch" (`research/drafts/slate-2/APPROVED.md`). The seven daily drafts were registered as H021 and
+H023 to H028 (only id and status changed) and run in one batch; S07 and S09 ran as league 2. A signal-only count
+before the run (no returns) matched every draft's expected trade count.
+
+| Card | Rule | A year after costs | t | Twins p | Failed |
+|---|---|---|---|---|---|
+| H021 | SPY from the close before monthly expiration to that open | +0.72% | 1.59 | 0.006 | G2, G5, G7, G8, G9 |
+| H023 | SPY in the even weeks of the FOMC cycle | +8.96% | 3.88 | 0.002 | G9 only (DSR 0.945 against 0.95; 18 family trials) |
+| H024 | TLT for 15 sessions after an FOMC day on which TLT rose | -1.26% | -0.89 | 0.994 | seven gates |
+| H025 | The owner's "day of": SPY into the number, out at the open | +1.27% | 1.02 | 0.190 | G2, G3, G5, G8, G9, G10 |
+| H026 | The three sector funds nearest their 52-week highs | +7.77% | 2.56 | 0.932 | G2, G3, G8, G9, G10 |
+| H027 | TLT in the session before an FOMC announcement | +1.01% | 1.97 | 0.034 | G2, G5, G8, G9 |
+| H028 | The owner's "day before": SPY in the session before, out at its close | -0.15% | -0.14 | 0.525 | eight gates |
+
+H023 is the near miss: it beat 99.8% of its twins, earned 3.65% a year more than its share of SPY (alpha t 2.12),
+and fell short only on the correction for the number of ideas tried in its family. It stays rejected; the
+lab's rules do not allow bringing it back with a filter or in another fund. League 2: S07 (a $5 round-number
+break) and S09 (a bounce at yesterday's low) both lost before costs and did worse than their twins (SPA p 1.0);
+all 53 intraday round-1 runs together give SPA p 0.421. A clean-room recomputation of H023, H025 and H028 without
+the engine matches to four decimals (`research/audits/batch3_cleanroom.py`). Every run is in the ledger.
+
+Since none of the nine passed, the owner's instruction applies: a third slate, more creative, from a new brief
+committed before any of its research.
