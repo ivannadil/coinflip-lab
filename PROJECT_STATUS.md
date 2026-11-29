@@ -1,7 +1,7 @@
 # Project status
 
-Last updated: 2026-11-28, evening (second research batch: six ideas tested, none passed; the scheduled
-sprint's first real run did not finish).
+Last updated: 2026-11-28, late evening (second research batch: six ideas tested, none passed; the scheduled
+sprint's first real run did not finish; an intraday plan is proposed and waits for the owner).
 Everything is paper trading.
 
 ## Where things stand in one paragraph
@@ -163,9 +163,13 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 8. **The Saturday research sprint needs the Mac awake too** (about 10:00 to 12:30 Pacific: plugged in, lid
    open). On 2026-11-28 it slept on battery and the run died. Or ask for the sprint to be moved to a time the
    Mac is usually open (changing a scheduled job needs your yes).
-9. **Minute data for the ideas the reading rates highest.** Short-horizon reversal is strongest inside the day
-   and in single stocks, and anything about VWAP is an intraday idea. All of that needs minute bars, which
-   item 5 (an Alpaca paper account) would give. Until then H014, H015 and VWAP stay parked.
+9. **Minute data, and the intraday plan.** On 2026-11-28 the owner said his ideal is a bot that trades many
+   times a day, and asked for bots that "fight it out". The reading and a plan are in
+   `docs/INTRADAY-PLAN.md`. Everything in it starts with minute bars, which item 5 (a paper-only Alpaca
+   account, opened and keyed by the owner) gives for free back to 2016. Until then H014, H015, VWAP and
+   every other intraday idea stay parked. The plan also needs four decisions from the owner: an intraday
+   version of gate G1 (ten years of history cannot be met from 2016), the arena as a new stage in the rules,
+   the Mac awake through market hours, and (not needed) any spending.
 10. **A decision on a gap in the look-ahead test.** For a near-close rule it does not scramble the decision
     day's high, low and volume, although only the closing price has a live stand-in. No card so far reads
     those fields near the close. Closing the gap changes gate G0, so it needs your yes and a fresh
@@ -183,7 +187,10 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
    12-23 (H004's December window and H007's control) and of 12-28 (H007). (The scheduled research sprint may
    only diagnose live-side problems and list them here; fixing the live code is for a session the owner is
    watching.)
-2. Weekly research sprint (at most six new cards). The owner asked on 2026-11-28 for rules that trade all
+2. If the owner says go on `docs/INTRADAY-PLAN.md` and the Alpaca paper keys are stored: build the minute-data
+   layer (step 1 of the plan), then the intraday engine (step 2). Read the plan and its three notes first.
+   Do not register an intraday card before the data's real depth and quality are known.
+3. Weekly research sprint (at most six new cards). The owner asked on 2026-11-28 for rules that trade all
    month, so rank those ahead of more month-end cards:
    - Read for mechanism families not yet tried that trade through the month (for example volatility-managed
      exposure, entry 7 of the 2026-11-21 note, and cross-asset signals). Check the registry first: six
@@ -193,9 +200,9 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
      and bond sides (the class `rebalance_flow_side` exists since e0a6cb5; no card is written). Each needs its
      own card and a t hurdle of 3, because they were noticed in data. Both are month-end ideas.
    - Done on 2026-11-28: H013 (rejected) and the trend reference sleeve (H022, rejected).
-3. Review H007's watch flag in writing after the November month-end.
-4. When Alpaca paper keys exist: connect the free IEX minute data, measure how much history it really gives,
-   and re-open H014 and H015.
+4. Review H007's watch flag in writing after the November month-end.
+5. (Covered by item 2: when Alpaca paper keys exist, connect minute data, measure how much history it really
+   gives, and re-open H014 and H015.)
 
 ## Known limitations
 

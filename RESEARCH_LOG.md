@@ -232,3 +232,30 @@ stocks (H014, and anything about VWAP), the lab has no data yet: that needs minu
 - Custom twins number 500, the runner's standard (the analyst's draft said 2,000).
 - Trials recorded: 79 before the lockbox (25 added today; `liquidity_provision` now has 22). Lockbox looks
   used: 3, unchanged. Nothing was promoted.
+
+## 2026-11-28 (late evening): the owner's new goal, the reading on trading often, and an intraday plan
+
+**The goal.** After the batch above the owner wrote: "my ideal bot is something that makes a LOT of trades per
+day, very high volume, and still profits a lot, the most amount we can, everyday", that the band rule was
+"just ideas", and to "do lots more research and only if needed and if its helpful, create multiple bots that
+fight it out to create the best one". No test was run for this; the lab has daily bars only.
+
+**Reading (three scouts; notes in `research/papers/2026-11-28-*.md`, mostly from abstract pages).**
+- Who profits from very many trades a day: market-making firms that earn about the spread per trade and win
+  about half of them (Virtu: one losing day in 1,238, per its 2014 filing), on speed measured in millionths
+  of a second. Individuals: fewer than 1% reliably profitable in Taiwan, 97% of persistent Brazilian day
+  traders lost, 35.8% profitable at one US firm.
+- Cost: about 0.4 basis points a round trip in SPY before slippage (0.2 spread, 0.2 SEC fee on the sale), so
+  N round trips a day cost N x 252 x that a year. Ten a day at 0.5 basis points is 12.6% a year.
+- Intraday rules: gross edges of about 0.1 to 2 basis points a trade at 1 to 60 minutes, the same size as
+  costs. The famous day-trading papers assumed costs near zero. No rule that trades several times a day in
+  index products has independent evidence of surviving realistic costs.
+- Best-of-many contests on past data do not carry forward (genetic rules, Quantopian, the M6 contest).
+- Data: Alpaca's free plan gives one-minute all-exchange bars since 2016 and real-time IEX prices; a
+  paper-only account needs an email. The pattern-day-trader rule ended on 2026-06-04.
+
+**Plan.** `docs/INTRADAY-PLAN.md`: minute data (the owner's keys first), an intraday engine with a cost per
+trade, a first intraday batch, and an "arena": a separate paper book where fixed-rule intraday bots and
+coin-flip bots trade live prices side by side and are judged only on new data. It names four decisions that
+need the owner's yes, the first being that gate G1 (ten years of history) cannot be met with data from 2016.
+Nothing is built.
