@@ -482,10 +482,233 @@ class MonthlyTrendBasket(Strategy):
         return wn, wd
 
 
+# Mean-reversion batch of 2026-11-28 (cards H017 to H020). New classes only.
+
+def _band_state(close: pd.Series, length: int, k: float) -> pd.Series:
+    """On/off state after each close for the lower-band rule (cards H017 and H018).
+
+    At the close of t the band uses the last `length` closes, t included: the middle
+    line M is their mean and S their population standard deviation (divide by
+    `length`). Off turns on at a close below M - k*S; on turns off at the first later
+    close at or above M. A second close below the band while on changes nothing.
+    No stop and no time limit. If the close, or any close in its window, is missing,
+    the state is carried unchanged. Each band depends only on its own window."""
+    c = close.to_numpy(dtype=float)
+    mid = np.full(len(c), np.nan)
+    low = np.full(len(c), np.nan)
+    if len(c) >= length:
+        win = np.lib.stride_tricks.sliding_window_view(c, length)
+        m = win.mean(axis=1)                      # NaN when any close in the window is missing
+        mid[length - 1:] = m
+        low[length - 1:] = m - k * win.std(axis=1)   # numpy's default is the population figure
+    state = np.zeros(len(c), dtype=bool)
+    on = False
+    for i in range(len(c)):
+        if np.isfinite(c[i]) and np.isfinite(mid[i]) and np.isfinite(low[i]):
+            if not on and c[i] < low[i]:
+                on = True
+            elif on and c[i] >= mid[i]:
+                on = False
+        state[i] = on
+    return pd.Series(state, index=close.index)
+
+
+def _timed(target: pd.DataFrame, timing: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Turn weights decided after each close into (night, day) weights.
+
+    close: traded in that same closing auction (near-close), so night[s] and day[s]
+           both carry the decision made after the close of s-1.
+    open:  traded in the next opening auction (strict), so day[s] carries the decision
+           made after the close of s-1 and night[s] the one made after the close of s-2."""
+    day = target.shift(1).fillna(0.0)
+    if timing == "close":
+        return day.copy(), day
+    if timing == "open":
+        return target.shift(2).fillna(0.0), day
+    raise ValueError(f"timing must be 'close' or 'open', not {timing!r}")
+
+
+class BandReversion(Strategy):
+    """Card H017: own the fund from a close below its lower Bollinger band until the
+    first close at or above the band's middle line. 100% of capital while on."""
+    name = "band_reversion"
+    near_close_proxy = True
+    defaults = {"symbol": "SPY", "length": 20, "k": 2.0, "timing": "close"}
+
+    def __init__(self, **params):
+        super().__init__(**params)
+        if self.params["timing"] not in ("close", "open"):
+            raise ValueError(f"timing must be 'close' or 'open', not {self.params['timing']!r}")
+        self.near_close_proxy = self.params["timing"] == "close"
+
+    @property
+    def symbols(self):
+        return [self.params["symbol"]]
+
+    def weights(self, panel):
+        sym = self.params["symbol"]
+        state = _band_state(panel.fields["c"][sym], int(self.params["length"]), float(self.params["k"]))
+        target = pd.DataFrame({sym: state.astype(float)}, index=panel.sessions)
+        return _timed(target, self.params["timing"])
+
+
+BAND_SECTORS = ("XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY")
+
+
+class SectorBandReversion(Strategy):
+    """Card H018: the H017 band rule run separately on each sector fund's own price.
+
+    After each close, with n sectors on, every sector that is on gets weight
+    1 / max(max_slots, n); the rest is cash. When n changes, every held sector is
+    resized at the same auction."""
+    name = "sector_band_reversion"
+    near_close_proxy = True
+    defaults = {"sectors": BAND_SECTORS, "length": 20, "k": 2.0, "timing": "close", "max_slots": 3}
+
+    def __init__(self, **params):
+        super().__init__(**params)
+        if self.params["timing"] not in ("close", "open"):
+            raise ValueError(f"timing must be 'close' or 'open', not {self.params['timing']!r}")
+        self.near_close_proxy = self.params["timing"] == "close"
+
+    @property
+    def symbols(self):
+        return list(self.params["sectors"])
+
+    def _target(self, panel: Panel) -> pd.DataFrame:
+        """Weight per sector decided after each close (row t is after the close of t)."""
+        length, k = int(self.params["length"]), float(self.params["k"])
+        on = pd.DataFrame({s: _band_state(panel.fields["c"][s], length, k) for s in self.symbols},
+                          index=panel.sessions).astype(float)
+        n = on.sum(axis=1)
+        w = on.div(np.maximum(float(self.params["max_slots"]), n), axis=0)
+        total = w.sum(axis=1)
+        over = total > 1.0                         # rounding only: n * (1/n) can land a hair above 1
+        w.loc[over] = w.loc[over].div(total[over], axis=0)
+        return w
+
+    def weights(self, panel):
+        return _timed(self._target(panel), self.params["timing"])
+
+    def null_weights(self, panel, rng):
+        """Coin-flip twin: one random relabelling of the sectors. The twin's weight for
+        sector p(i) is the strategy's weight for sector i on every segment, so timing,
+        the number held, exposure and cost are identical; only which sector is held
+        changes."""
+        wn, wd = self.weights(panel)
+        p = rng.permutation(len(self.symbols))
+        tn, td = np.empty_like(wn.to_numpy()), np.empty_like(wd.to_numpy())
+        tn[:, p], td[:, p] = wn.to_numpy(), wd.to_numpy()
+        return (pd.DataFrame(tn, index=wn.index, columns=wn.columns),
+                pd.DataFrame(td, index=wd.index, columns=wd.columns))
+
+
+class WeightedReversalIndex(Strategy):
+    """Card H019: own the fund for the next close-to-close session when a weighted sum
+    of its last daily returns is negative (weights listed most recent first).
+
+    X[t] = w1*r[t] + w2*r[t-1] + ...; on when X[t] < 0, and X[t] == 0 is off.
+    lag 0: the signal at the close of t is traded in that closing auction (near-close).
+    lag 1: the same holding decided one close earlier (strict)."""
+    name = "weighted_reversal_index"
+    near_close_proxy = True
+    defaults = {"symbol": "SPY", "weights": (4, 3, 2, 1), "lag": 0}
+
+    def __init__(self, **params):
+        super().__init__(**params)
+        if self.params["lag"] not in (0, 1):
+            raise ValueError(f"lag must be 0 or 1, not {self.params['lag']!r}")
+        self.near_close_proxy = self.params["lag"] == 0
+
+    @property
+    def symbols(self):
+        return [self.params["symbol"]]
+
+    def signal(self, panel: Panel) -> pd.Series:
+        """1.0 when on, 0.0 when off, after each close. Undefined values (the first
+        sessions) are off; a later missing close carries the previous signal."""
+        c = panel.fields["c"][self.params["symbol"]]
+        r = c / c.shift(1) - 1.0
+        x = sum(float(w) * r.shift(i) for i, w in enumerate(self.params["weights"]))
+        return (x < 0).astype(float).where(x.notna()).ffill().fillna(0.0)
+
+    def weights(self, panel):
+        sym = self.params["symbol"]
+        held = self.signal(panel).shift(1 + int(self.params["lag"])).fillna(0.0)
+        wn, wd = self._zeros(panel)
+        wn[sym] = held.to_numpy()
+        wd[sym] = held.to_numpy()
+        return wn, wd
+
+
+class HighVolumeDownDay(Strategy):
+    """Card H020: after a session that closed down on unusually high volume, own the
+    fund from the next open. Strict: the day's volume is known only after the close.
+
+    Signal at t: adjusted close[t] < adjusted close[t-1], and volume[t] strictly
+    above `ratio` times the median volume of the previous `window` sessions (t not
+    included). A missing or zero volume anywhere in that span means no signal.
+    hold "day": day[t+1] only. hold "open_to_open": day[t+1] and night[t+2]."""
+    name = "high_volume_down_day"
+    defaults = {"symbol": "SPY", "window": 20, "ratio": 1.5, "hold": "day"}
+
+    def __init__(self, **params):
+        super().__init__(**params)
+        if self.params["hold"] not in ("day", "open_to_open"):
+            raise ValueError(f"hold must be 'day' or 'open_to_open', not {self.params['hold']!r}")
+
+    @property
+    def symbols(self):
+        return [self.params["symbol"]]
+
+    def _parts(self, panel: Panel) -> tuple[pd.Series, pd.Series]:
+        """(down day, volume ratio). The ratio is NaN where it is not defined."""
+        sym, window = self.params["symbol"], int(self.params["window"])
+        c = panel.fields["c"][sym]
+        v = panel.fields["v"][sym].astype(float)
+        v = v.where(v > 0)                         # zero volume is treated as missing
+        median = v.shift(1).rolling(window, min_periods=window).median()
+        return (c < c.shift(1)), v / median
+
+    def signal(self, panel: Panel) -> pd.Series:
+        down, ratio = self._parts(panel)
+        return (down & (ratio > float(self.params["ratio"]))).fillna(False).astype(bool)
+
+    def _hold(self, panel: Panel, sig: pd.Series):
+        sym = self.params["symbol"]
+        wn, wd = self._zeros(panel)
+        wd[sym] = sig.shift(1, fill_value=False).astype(float).to_numpy()
+        if self.params["hold"] == "open_to_open":
+            wn[sym] = sig.shift(2, fill_value=False).astype(float).to_numpy()
+        return wn, wd
+
+    def weights(self, panel):
+        return self._hold(panel, self.signal(panel))
+
+    def null_weights(self, panel, rng):
+        """Coin-flip twin: keep "down day", choose among down days by chance. The pool
+        is every down day with a defined volume ratio that is followed by another
+        session. For each calendar year the twin draws as many pool sessions as the
+        strategy has signals there, without replacement, and holds after each exactly
+        as the strategy does."""
+        down, ratio = self._parts(panel)
+        pool = (down & ratio.notna()).fillna(False).astype(bool)
+        pool.iloc[-1] = False                      # nothing can be held after the last session
+        sig = self.signal(panel) & pool
+        years = panel.sessions.year
+        pick = pd.Series(False, index=panel.sessions)
+        for y in np.unique(years[sig.to_numpy()]):
+            in_year = np.flatnonzero((years == y) & pool.to_numpy())
+            n = int((sig.to_numpy() & (years == y)).sum())
+            pick.iloc[rng.choice(in_year, size=n, replace=False)] = True
+        return self._hold(panel, pick)
+
+
 REGISTRY = {cls.name: cls for cls in (
     OvernightHold, ConditionalOvernight, TurnOfMonth, MonthEndWindow, EventDay, RebalanceFlow, DipBuy,
     SectorIntramonthMomentum, RandomWindows, CoinFlipControl,
     RebalanceFlowOneSide, MacroEventDay, MonthlyTrend, MonthlyTrendBasket,
+    BandReversion, SectorBandReversion, WeightedReversalIndex, HighVolumeDownDay,
 )}
 
 
