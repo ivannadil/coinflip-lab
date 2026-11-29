@@ -182,15 +182,25 @@ all rejected. Best: H035, the SPY/IEF vote, +8.58% a year, t 3.31, but no better
 alpha. Clean-room checks of H030 and H035 match. Next, per the owner: the stock scanner (league 4), which needs his
 yes on two downloads and on short selling.
 
+## League 4, the stock scanner (2026-11-29 evening, in progress)
+
+On the owner's "Let's do the top 200 only" and his request for a higher-volume bot with "a very high chance of
+working", changed in big steps rather than small ones (`research/drafts/league-4/APPROVED.md`): the dated S&P 500
+member list (fja05680/sp500, commit a2430f2, 5.5 MB) is in `data/reference/sp500/`; daily bars for all 753
+membership spells since 2016 and the monthly top 200 (459 different stocks from 2016-04 to 2026-11) are done;
+Alpaca's 15-minute bars for the top 200, spin-off-adjusted closes and a sample of quotes for costs are downloading
+(`var/logs/stocks-queue.log`); the one-minute history resumes after them, overnight. The research brief
+(`research/drafts/league-4/BRIEF.md`) went to five literature scouts; the stock engine is specified in
+`research/CONVENTIONS-STOCKS.md` 1.0 and is being built by one agent and tested by another from the page alone;
+`qlab/research/league4.py` runs the rounds. No league-4 rule exists yet and no stock price has been read for one.
+
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
-0. **The stock scanner (league 4), `docs/STOCK-SCANNER-PLAN.md`.** Three decisions: (a) download a dated S&P 500
-   member list (GitHub, MIT licence, about 1 MB); (b) download minute bars for about 700 stocks since 2016 through
-   the Alpaca keys (about 15 to 18 GB of the 37 GB free, an overnight job), or the 200 most traded only (about a
-   third); (c) short selling in the simulation, or long-only as now. League 1 and slates 2 and 3 are done (above);
-   the arena is not approved.
+0. **The stock scanner (league 4): one decision left.** On 2026-11-29 the owner chose "the top 200 only"
+   (`research/drafts/league-4/APPROVED.md`), so the dated S&P 500 list and the stock bars are downloading or done.
+   Still open: **short selling in the simulation, or long-only as now.** League 4 runs long-only until he says.
 1. **Keep the Mac awake at the decision times.** Plugged in, lid open, Claude app running. The window that
    matters most is 12:20 to 12:45 Pacific on trading days (09:20 to 09:45 on an early-close day such as
    11-27); the pre-open window is 05:30 to 06:18. A missed window is logged and skipped. A bot needs at

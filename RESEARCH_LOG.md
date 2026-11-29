@@ -427,3 +427,28 @@ The owner's next instruction applies: "At the end if NOTHING still works then ma
 that if any stocks go out of, we do certain stuff like buy or sell ... we monitor ALL of the stocks".
 `docs/STOCK-SCANNER-PLAN.md` sets out what that needs: a dated S&P 500 member list and minute bars for about 700
 stocks (two downloads, his yes), a day-at-a-time engine, measured stock spreads, and his decision on short selling.
+
+## 2026-11-29 (evening): league 4, the stock scanner, starts on the owner's "top 200 only"
+
+- **The owner's words** are quoted in `research/drafts/league-4/APPROVED.md`: "Let's do the top 200 only", then a
+  bot that trades more often than the month-end bots, "something that has a very high chance of working, changing
+  it, and not changing it slightly (because that would be overfitting)", "significantly better than a coin flip",
+  from "lots of research into what these stock experts are saying and these research papers", ending in "a unique
+  idea". Short selling was not answered, so league 4 is long-only.
+- **His method in the lab's terms:** families with the best evidence first; each draft's neighbours differ in kind;
+  one "second try" per family after round 1, written down before it runs and judged on round 2 and the final, never
+  on the round it was designed from.
+- **Data:** the member list is 5.5 MB, not the "about 1 MB" I had told him (the 28 KB start-and-end file in the same
+  repository loses stocks that left the index and returned). Alpaca's `asof` mapping handles renames and failures
+  (FB to META, TWTR, SIVB checked); a spell named by its later ticker is tried on its end date (AABA for Yahoo).
+  Seven spells have no early bars under the list's ticker (Baker Hughes, Wyndham, FMC Technologies, Alcoa/Arconic,
+  Delphi/Aptiv, Ingersoll-Rand, Paramount Skydance's last weeks); none was ranked in those months. Alpaca's history
+  starts 2016-01-04, so rankings start in April 2016. The one-minute history is about 3,000 stock-years (about
+  6.8 GB, five hours), so the 15-minute bars (identical to the minutes added up, checked on AAPL) come first.
+- **Bugs found in my own downloader:** `asof=nan` was sent for current members (all their minute requests were
+  refused; fixed and restarted); a spell's coverage was first measured from 2015, before Alpaca's history begins.
+- **Conventions:** `research/CONVENTIONS-STOCKS.md` 1.0, committed before any rule exists: 30-minute bars, official
+  open and close, nights held, corporate actions from adjusted closes (Alpaca's dividend adjustment checked to be
+  multiplicative), entries only inside the month's top 200, closing-auction decisions at 15:45, a stock that stops
+  trading after halving ends at zero, costs from sampled quotes, and the stock-swap twin (same moments, random
+  stocks from the same day's top 200).
