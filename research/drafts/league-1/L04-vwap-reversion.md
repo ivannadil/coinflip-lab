@@ -12,7 +12,7 @@ params:
   lookback_sessions: 20
   first_entry_minute: 30
   last_entry_minute: 359
-'null': time_shift
+'null': day_shuffle
 t_hurdle: 3.0
 drafted: '2026-11-29'
 post_publication_from: '2016-01-04'
@@ -141,3 +141,10 @@ Heston et al., Baule et al., Kitron-Wengrowicz and Pagani-Zarattini are in
 reversion evidence are in `research/papers/2026-11-28-conditional-and-relative-value-reversal.md` (topic 5).
 Nagel is in `research/papers/2026-11-21-intraday-liquidity-trend-and-niches.md` (entry 5). There is no source
 sample to be after, so `post_publication_from` is the first minute-data session and the whole test counts.
+
+## Correction before registration (2026-11-29)
+The twin was first declared as `time_shift`. The independent review showed that is unfair to the twins: on
+synthetic panels 38 to 51% of this rule's holdings run to the close, and rotating such a day splits them, so
+the twins traded 1.33 to 1.40 times as much value as the rule and paid more in costs. The intraday
+conventions say a rule that is often invested to the close should use `day_shuffle`, which keeps every
+holding intact. The header now says `day_shuffle`. No run had been made.

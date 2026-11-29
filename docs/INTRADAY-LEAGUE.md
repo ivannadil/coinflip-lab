@@ -36,7 +36,7 @@ against what luck gives the best of that many rules, and it checks the survivors
 ideas, the best-known published day-trading rules, the gap, reversal, late-day, same-time-of-day and
 relative-value families, and three "situation" rules with the condition fixed in advance. Rules the reading
 rates dead are included on purpose, to show what does not work. Each has at most two pre-declared
-neighbouring settings: 48 runs in all. Funds only (the lab's 21); single stocks come later (see below).
+neighbouring settings: 47 runs in all. Funds only (the lab's 21); single stocks come later (see below).
 
 **The history, cut in three before anything runs.**
 
@@ -45,6 +45,11 @@ neighbouring settings: 48 runs in all. Funds only (the lab's 21); single stocks 
 | Round 1 | 2016 to 2019 | every entrant runs; the table is ranked; finalists are picked by the rule below |
 | Round 2 | 2020 to 2021 | finalists only, rules frozen; includes the 2020 crash |
 | Final | 2022 onward | one look each, for whatever survives round 2; the months after June 2026 reported separately |
+
+**The same starting line for everyone.** Rules need different amounts of history before they can trade (none
+for some, about 57 sessions for one). So every entrant is scored on the same days: round 1 from 2016-04-01 (the
+first 60 sessions of data are warm-up for all), and each later stretch with the 120 sessions before it given
+to the rules as history but not scored. Twins are shuffled inside the scored days only.
 
 **What every entrant is measured on,** after measured costs (and again at double cost): yearly return above
 cash, Sharpe ratio, trades a day, yearly cost, win rate with average win and loss, worst fall, and its

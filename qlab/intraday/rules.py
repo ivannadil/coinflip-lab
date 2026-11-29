@@ -5,6 +5,8 @@ in this file is approved for anything.
 """
 from __future__ import annotations
 
+import importlib
+
 import numpy as np
 
 from .base import IntradayStrategy
@@ -37,18 +39,18 @@ class RandomIntraday(IntradayStrategy):
 
 def registry() -> dict:
     """Every intraday rule class by name. The draft files are imported here, not at module load,
-    so a problem in one of them cannot break the engine."""
+    so the engine does not depend on them. A draft file that exists but fails to import raises:
+    a contest must never run with half its entrants silently missing."""
     out = {RandomIntraday.name: RandomIntraday}
-    try:
-        from .rules_a import REGISTRY_A
-        out.update(REGISTRY_A)
-    except ImportError:
-        pass
-    try:
-        from .rules_b import REGISTRY_B
-        out.update(REGISTRY_B)
-    except ImportError:
-        pass
+    import importlib.util
+    for module, attribute in (("rules_a", "REGISTRY_A"), ("rules_b", "REGISTRY_B")):
+        if importlib.util.find_spec(f"{__package__}.{module}") is None:
+            continue                                   # the file is not there: fine
+        found = getattr(importlib.import_module(f"{__package__}.{module}"), attribute)   # a broken file raises
+        clash = set(found) & set(out)
+        if clash:
+            raise ValueError(f"two intraday rules share a name: {sorted(clash)}")
+        out.update(found)
     return out
 
 

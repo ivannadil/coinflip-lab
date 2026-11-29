@@ -144,3 +144,33 @@ yearly costs (roughly 6% to 76% of capital) are larger than every gross intraday
 `L10-sector-end-of-day-loser.md`, `L11-late-day-continuation-large-up-move.md`,
 `L12-late-day-reversal-large-fall.md`, `L13-sector-same-half-hour-periodicity.md`, `L14-laggard-of-pair.md`,
 `L15-scheduled-release-fall-fade.md`, `L16-first-half-hour-volatile-mornings.md`.
+
+## Reconciliation before registration (2026-11-29)
+
+An independent reviewer wrote its own slow version of every rule from the draft text and compared it with the
+code on 5,883 random synthetic cases. It found no coding error. Where a draft's wording and the code differ,
+or where a draft left a choice open, **this list is what the code does and what would be registered**:
+
+- **Session VWAP (L02, L03, L04)** is built from each bar's own volume-weighted price (`vw`), which the panel
+  carries since conventions 1.1. The typical price (high + low + close) / 3 is used only for a bar with no
+  `vw`. The VWAP is kept inside the range of prices seen so far in the day.
+- **Volumes compared across days (L06, L16's volume neighbour)** are first put on one share basis with
+  `split_factor`. Five sector funds split 2-for-1 on 2025-12-05.
+- **L04's cost floor** is computed inside the rule (the larger of 0.15 bp and half a cent over the day's first
+  price, plus 0.35 bp), because a rule cannot read the cost model. It is far from binding for SPY and QQQ.
+- **L04's twin** is `day_shuffle` (see the correction on its draft). **L10** has one neighbour (see its draft).
+- **L15** reads its calendar from `known` (`fomc`, `cpi`, `empsit`), and stands aside on a day when the night
+  return or either yardstick is missing (both of its possible trades, not only the one that needs it).
+- **L14** measures the first half hour from the 09:30 bar's open for both funds.
+- **Standard deviations in L09 and L14** divide by the number of values, and L09's regression has an
+  intercept. **L04** counts a session toward its yardstick only when all 13 half-hour moves exist. **L16**
+  needs the 09:30 bar to measure the morning's volatility. **L06** counts a session with no opening volume as
+  zero. **L13**'s one-session neighbour needs that one session.
+- **Warm-up.** Sessions before the first session of the data count as unknown, so rules start trading after
+  different numbers of sessions (from 0 for L01, L03, L05 and L10 up to about 57 for L15). The contest
+  therefore scores every entrant from the same date (see `docs/INTRADAY-LEAGUE.md`).
+- **Thin funds.** A fill in a minute with no trade uses the last traded price. That favours reversal rules in
+  thinly traded funds; it applies to L06, L09, L10 and L13 when they hold a sector fund in a quiet minute.
+
+**Runs in the contest:** 16 baselines and 31 neighbours, 47 in all (the first count of 48 was before L10 lost
+a neighbour).
