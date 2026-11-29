@@ -156,3 +156,12 @@ A rough reading: eight drafts make perhaps six or seven independent bets.
 `T04-tax-date-settlement-window.md`, `T05-vix-settlement-wednesday.md`, `T06-new-moon-half.md`,
 `T07-two-signal-vote-spy-ief.md`, `T08-sector-lead-lag-combination.md`; awaiting data:
 `T09-treasury-coupon-reinvestment-days.md`; and `BRIEF.md`.
+
+## Addendum (lead, 2026-11-29): the two calendar checks asked for before registration
+
+- **T05, VIX settlement dates.** The draft's four steps match the published exception cases: Tuesday
+  2019-03-19 (the April 2019 S&P 500 expiration moved to Thursday 18 April for Good Friday, and settlement is 30
+  days before it) and Tuesday 2024-06-18 (Juneteenth fell on the Wednesday). Sources (search excerpts):
+  https://macroption.com/vix-expiration-calendar and https://www.cboe.com/notices/content/?id=59779. The rule stands.
+- **T06, mean new moons (Meeus 49.1).** Recomputed by hand: k = 0 gives JDE 2451550.098 (2000-01-06 14:20), and
+  k = 259 gives JDE 2459198.520 (2020-12-15 00:29 UTC, New York date 14 December 2020), as the draft says.
