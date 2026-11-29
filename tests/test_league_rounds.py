@@ -197,5 +197,5 @@ def test_league_2_will_not_run_without_its_own_approval(monkeypatch, tmp_path):
     with pytest.raises(league.LeagueError, match="no approval"):
         league.run_round(1, league=2)
     with pytest.raises(league.LeagueError, match="no league"):
-        league.run_round(1, league=3)
+        league.run_round(1, league=99)
     assert not (tmp_path / "out").exists()                              # nothing written by a refused run
