@@ -1,19 +1,23 @@
 # Project status
 
-Last updated: 2026-11-27, evening (first live week reviewed; four small fixes from that review).
+Last updated: 2026-11-28, evening (second research batch: six ideas tested, none passed; the scheduled
+sprint's first real run did not finish).
 Everything is paper trading.
 
 ## Where things stand in one paragraph
 
-The lab is built and tested. Twelve hypotheses were run through the full pipeline: ten are rejected, two
-(H004 month-end rebalancing flow, H007 month-end Treasuries) passed their gates, an independent audit, their
-single lockbox look and a red-team review, and are listed in **shadow** with a coin-flip control bot each.
-Neither is proven; the red team rated both "weakened" and H007 starts on watch. **The daily schedule is on
+The lab is built and tested. Eighteen hypotheses have been run through the pipeline in two batches: sixteen
+are rejected, two (H004 month-end rebalancing flow, H007 month-end Treasuries) passed their gates, an
+independent audit, their single lockbox look and a red-team review, and are listed in **shadow** with a
+coin-flip control bot each. Neither is proven; the red team rated both "weakened" and H007 starts on watch.
+**The second batch (2026-11-28)** was the owner's request: mean reversion (his Bollinger Band idea) and rules
+that trade all month. Six ideas were tested and none passed (see "Research"). **The daily schedule is on
 since the evening of 2026-11-21** (the owner's yes): the tick runs under launchd (every 2 minutes since
 2026-11-23), and two short Claude check-ins run on weekdays. The first live session, Monday 2026-11-23, ran
 three of its four phases; the closing window was missed and the cause fixed that evening (see "First live
 day" below). On a second yes the same
-evening the weekly research sprint was scheduled for Saturdays (first run 2026-11-28). The monthly review is
+evening the weekly research sprint was scheduled for Saturdays. Its first real run (2026-11-28) stopped early
+because the Mac went to sleep; the batch was then run by hand the same evening. The monthly review is
 not scheduled. **Discord is connected** (the owner stored the webhook himself on 2026-11-21). The broker
 paper account is not connected; the built-in simulator is the book.
 
@@ -26,7 +30,7 @@ paper account is not connected; the built-in simulator is the book.
 | Backtest engine (night/day segments, auction fills, costs, cash accrual) | working | hand-computed portfolio to the cent; dividend and weekend-interest tests; independent clean-room replication of five strategies |
 | Look-ahead scramble test | working | planted look-ahead is caught; all strategies pass |
 | Statistics (Newey-West t, coin-flip twins, bootstrap, PSR and DSR, PBO, Holm and BH, alpha regression) | working | each against a known answer |
-| Research pipeline (cards, ledger, gates, lockbox-once, reports, promotion) | working | integration test; 54 trials and 3 lockbox looks recorded |
+| Research pipeline (cards, ledger, gates, lockbox-once, reports, promotion) | working | integration test; 79 trials and 3 lockbox looks recorded |
 | Gate calibration | passing | 1 of 200 no-edge strategies passed G1 to G5 and G8 (0.5%; limit 5%) |
 | Paper simulator, risk manager, tick, reports, dashboard, Discord sender | working | 100 tests; 10-session replay with the real bot list, 40 of 40 phases, all decisions matched on final data (re-run 2026-11-21 after the report change) |
 | `Q status` as the check-ins' fact sheet (calendar, tick age, data freshness, alerts, each bot's ladder and last decisions, disk) | working | tests for holidays, the early close, stale data and alert roll-up |
@@ -37,11 +41,11 @@ paper account is not connected; the built-in simulator is the book.
 | Live runs read the clock after start-up and before each decision; a run over 3 minutes warns | working (2026-11-23) | tests: a 13-minute start-up still runs the closing phase; a cutoff passing mid-phase refuses the order; one slow-run warning a day |
 | Live price lookups (Yahoo through yfinance) | working on past data | official opens for 2026-11-20 match the cache; latest-price and VIX calls return and are rejected as stale on a weekend, as they should be. Never used inside a live window yet |
 | Daily Claude check-ins | **two desktop scheduled tasks created** (2026-11-21): `coinflip-morning-check`, `coinflip-evening-review` | see "Check-in test" below |
-| Weekly research sprint | **desktop scheduled task created** (2026-11-21): `coinflip-weekly-research`, Saturdays about 10:00 Pacific | rehearsed only, see "Switch-on checks". No real sprint has run as a scheduled task |
+| Weekly research sprint | **desktop scheduled task created** (2026-11-21): `coinflip-weekly-research`, Saturdays about 10:00 Pacific | first real run 2026-11-28: started 10:22 Pacific, committed three strategy classes (e0a6cb5), then lost its connection at 12:50 when the Mac slept on battery. No card, no run, no write-up. It has not yet completed a run |
 | Promoted rules are frozen and checked | working | each bot entry carries a behaviour fingerprint; a test fails and `Q status` says CHANGED if strategy code a listed bot uses is edited (tested with a planted edit) |
 | Monthly review prompt; headless wrapper | written, not scheduled | wrapper syntax check only. The terminal `claude` on this Mac is not signed in, so the headless route cannot run until the owner signs it in |
 
-Tests: 139 passing (`.venv/bin/python -m pytest`).
+Tests: 180 passing (`.venv/bin/python -m pytest`).
 
 **First live day (Monday 2026-11-23):**
 - PRE_OPEN, POST_OPEN and POST_CLOSE ran. The two coin-flip controls bought IEF and TLT at the official open.
@@ -102,13 +106,31 @@ Tests: 139 passing (`.venv/bin/python -m pytest`).
 
 See `STRATEGY_REGISTRY.md` (generated) and `RESEARCH_LOG.md`.
 
-- Rejected before the lockbox: H001, H002, H003, H006, H008, H009, H010, H011, H012.
+- Rejected before the lockbox, first batch: H001, H002, H003, H006, H008, H009, H010, H011, H012.
+- Rejected before the lockbox, second batch (2026-11-28): H013, H017, H018, H019, H020, H022.
 - Passed everything to 2021, then failed its lockbox look: H005 (FOMC day).
 - In shadow: H004 (20% of virtual capital), H007 (10%), each with a coin-flip control bot.
-- Parked: H013 (data now exists, see Next), H014 and H015 (need minute bars), H016 (too few observations).
+- Parked: H014 and H015 (need minute bars), H016 (too few observations).
 
 Lockbox figures (T4, 2022-01-03 to 2026-11-20, one look each): H004 +4.9% a year, Sharpe 0.75, t 1.9, beat
 86% of twins. H007 +1.0% a year, Sharpe 0.19, t 0.4, beat 90% of twins. H005 -0.2% a year.
+
+**Second batch (2026-11-28): mean reversion, a trend sleeve, report days.** Backtests to 2021, after costs,
+in excess of T-bills. Details and the reading behind them are in `RESEARCH_LOG.md`.
+
+| Id | Rule | Mean a year | Sharpe | Winners | Beat its twins? | More than holding the fund? | Failed |
+|---|---|---|---|---|---|---|---|
+| H017 | The owner's Bollinger Band rule on SPY | +4.58% | 0.37 | 76% | yes (p 0.003) | no (alpha t 0.17) | G2, G8, G9 |
+| H018 | The same rule on nine sector funds | +5.82% | 0.37 | 72% | no (p 0.11) | no (0.37) | G2, G3, G8, G9, G10 |
+| H019 | Own SPY after falling days | +7.74% | 0.53 | 70% | yes (p 0.002) | no (1.25) | G8, G9 |
+| H020 | Own SPY after a high-volume fall | +0.26% | 0.04 | 54% | no | no | six gates |
+| H022 | Slow trend on five funds | +5.24% | 0.60 | 42% | no (p 0.36) | no (1.44) | G3, G8, G9, G10 |
+| H013 | Own SPY into CPI and payrolls days | +1.49% | 0.26 | 57% | no (p 0.10) | no (0.56) | seven gates |
+
+Holding SPY throughout earned +9.58% a year at a Sharpe ratio of 0.51 over the same years. H019 is the near
+miss (eight gates passed); it is rejected and is not to be rescued with a filter. The band rule's losses came
+from the trades that took longest to "come back": all nine trades longer than 20 sessions lost, the worst
+-22.0% (September to October 2008). Nothing was promoted.
 
 **Watch items**
 - H007 is below the 5th percentile of its own history over the 101 sessions since 2026-06-30 (-5.2%, four
@@ -138,6 +160,16 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 6. **A decision on the proposed gate change** (validation mean at least 30% of development mean), described
    at the end of the 2026-11-21 research log entry.
 7. **The monthly review** is not scheduled. Ask for it when wanted.
+8. **The Saturday research sprint needs the Mac awake too** (about 10:00 to 12:30 Pacific: plugged in, lid
+   open). On 2026-11-28 it slept on battery and the run died. Or ask for the sprint to be moved to a time the
+   Mac is usually open (changing a scheduled job needs your yes).
+9. **Minute data for the ideas the reading rates highest.** Short-horizon reversal is strongest inside the day
+   and in single stocks, and anything about VWAP is an intraday idea. All of that needs minute bars, which
+   item 5 (an Alpaca paper account) would give. Until then H014, H015 and VWAP stay parked.
+10. **A decision on a gap in the look-ahead test.** For a near-close rule it does not scramble the decision
+    day's high, low and volume, although only the closing price has a live stand-in. No card so far reads
+    those fields near the close. Closing the gap changes gate G0, so it needs your yes and a fresh
+    `qlab noise-test`.
 
 ## Next (for the next working session)
 
@@ -151,13 +183,16 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
    12-23 (H004's December window and H007's control) and of 12-28 (H007). (The scheduled research sprint may
    only diagnose live-side problems and list them here; fixing the live code is for a session the owner is
    watching.)
-2. Weekly research sprint (at most six new cards):
-   - H013 macro-announcement days: the release calendar now exists
-     (`data/reference/macro_release_dates.csv`, history from 1994 plus the scheduled dates through 2027).
-     Write the runnable card, commit, run.
-   - The fourth-to-last-session lead and the split of H004 into its stock and bond sides, each as its own
-     card with a t hurdle of 3 because they were noticed in data.
-   - A slow trend-following reference sleeve, as a benchmark and not as an original edge.
+2. Weekly research sprint (at most six new cards). The owner asked on 2026-11-28 for rules that trade all
+   month, so rank those ahead of more month-end cards:
+   - Read for mechanism families not yet tried that trade through the month (for example volatility-managed
+     exposure, entry 7 of the 2026-11-21 note, and cross-asset signals). Check the registry first: six
+     short-horizon reversal and timing rules on SPY are now rejected (H002, H008, H017, H019, H020, and H018
+     on sectors), and none may come back with a filter.
+   - Still open from the first batch: the fourth-to-last-session lead and the split of H004 into its stock
+     and bond sides (the class `rebalance_flow_side` exists since e0a6cb5; no card is written). Each needs its
+     own card and a t hurdle of 3, because they were noticed in data. Both are month-end ideas.
+   - Done on 2026-11-28: H013 (rejected) and the trend reference sleeve (H022, rejected).
 3. Review H007's watch flag in writing after the November month-end.
 4. When Alpaca paper keys exist: connect the free IEX minute data, measure how much history it really gives,
    and re-open H014 and H015.
@@ -183,7 +218,7 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
   and the checklist. The research sprint reads the web and can run commands with nobody watching: that is
   the largest exposure in the setup. It is fenced by its instructions, by the frozen-rules test, and by the
   fact that everything it can reach here is paper.
-- The research sprint has only been rehearsed. Its first real run is Saturday 2026-11-28.
+- The research sprint has never completed a run: its first real one (2026-11-28) died when the Mac slept.
 - The first hypotheses were proposed by a model that has read about markets up to mid-2026. Only data after
   that, and the forward record, are fully clean.
 - `claude --help` on this machine (2.1.287) does not list `--max-turns`; the wrapper relies on

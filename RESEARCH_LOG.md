@@ -121,3 +121,114 @@ noticed in data):**
 passed G5 with a validation-period mean of +0.1% a year against +2.3% in development. Requiring the
 validation mean to be at least 30% of the development mean would have rejected it, and would not have
 changed any other verdict in this batch. Changing a gate needs your say-so and a fresh noise test.
+
+## 2026-11-28: second batch (mean reversion, a trend sleeve, report days): six tested, none passed
+
+**Why this batch.** The owner asked for it on 2026-11-28. The two shadow bots trade only in the last five
+sessions of a month, and he wants rules that trade all month. He proposed mean reversion: with Bollinger
+Bands and channels, "if the stock's price goes out of the range, it comes back eventually". He also named
+VWAP, and hoped for win rates "in the high 90s".
+
+**The scheduled sprint did not finish.** Its first real run started at 10:22 Pacific. It committed three
+strategy classes (e0a6cb5: one-sided rebalancing flow, macro release day, monthly trend) and then lost its
+connection at 12:50, because the Mac had gone to sleep on battery (`pmset -g log`: asleep with short wakes
+from before 12:07). It wrote no card, ran nothing and wrote nothing up. This batch was run the same evening
+in a session the owner was watching.
+
+**Reading (two scouts, notes in `research/papers/2026-11-28-*.md`).** Most sources were read from abstract or
+index pages only; the notes say which.
+- Index level: Baltussen, van Bekkum and Da (JFE 2019) find day-to-day dependence in index returns turned
+  negative in the 2000s. Their data end in 2016; no later test of its direction was found. A 2026 preprint
+  says SPY's lag-1 effect is about the size of moves, not their direction.
+- Band and range rules on US indices: not significant after data-snooping corrections and costs. Bollinger
+  Bands themselves have two short letters and practitioner backtests. The famous academic "range" rule
+  (Brock, Lakonishok and LeBaron) buys breakouts, the opposite of a fade.
+- Across sectors and countries, a one-month move tends to continue. Reversal lives inside industries, in
+  single stocks, which the lab cannot test yet.
+- Volume-conditioned reversal is contested, and ETF volume is not market volume.
+- VWAP: no peer-reviewed evidence of reversion to VWAP was found; it needs minute bars. Parked.
+- Win rate: documented cases of many small wins and rare large losses (the XIV note fell 84% on 2018-02-05
+  and was terminated; a 70%-win ETF rule whose worst trade was -13.4%).
+
+**Cards, committed before any run (a644cb3, a10c599).** Five new cards this week, one slot unused.
+- H017: the owner's rule on SPY. Buy a close below the lower band (20 sessions, 2 standard deviations), sell
+  the first close at or above the middle line. No stop, no time limit.
+- H018: the same rule on each of the nine sector funds, at most one third of capital per sector. Twin: the
+  sector labels shuffled.
+- H019: own SPY for the next session when 4, 3, 2, 1 times its last four daily returns sum to less than
+  zero (the long leg of index serial dependence). Hurdle 2.0, as a replication.
+- H020: own SPY from the next open to the next close after a down day on volume above 1.5 times its 20-day
+  median. Twin: other down days of the same year.
+- H022: a slow trend sleeve. Each of SPY, EFA, EEM, IEF and GLD is held only while above its ten-month
+  average. Written by the lead; the lab's reference for a rule that is in the market all month.
+- H013 (registered 2026-11-21): own SPY into CPI and payrolls releases. Made runnable now that the release
+  calendar exists; hurdle kept at the registered 3.0.
+H017 to H020 were written by the mechanism analyst from the notes, without seeing any result.
+
+**Code and checks (6006d53, f60060f).** Five new classes; no existing class changed, and every listed bot
+still says `rules unchanged since promotion`. The behaviour tests for the four mean-reversion classes (33
+cases) were written by a separate agent from the cards alone, without seeing the code; that agent also built
+76 deliberately wrong variants and each failed at least one test. 180 tests pass. After the run, a
+plain-pandas re-computation of H017 and H019 from the cards and `CONVENTIONS.md` matched the reports (mean,
+volatility, trade count, win rate).
+
+**Results (T2/T3: backtest to 2021-12-31, after costs, in excess of T-bills; one batch of six).**
+
+| Id | Rule | Mean a year | Sharpe | t | Winners | Twins p | Alpha t | Deflated Sharpe | Failed |
+|---|---|---|---|---|---|---|---|---|---|
+| H017 | Band rule, SPY | +4.58% | 0.37 | 2.33 | 76% of 127 | 0.003 | 0.17 | 0.653 | G2, G8, G9 |
+| H018 | Band rule, nine sectors | +5.82% | 0.37 | 1.98 | 72% of 892 | 0.114 | 0.37 | 0.505 | G2, G3, G8, G9, G10 |
+| H019 | After falling days, SPY | +7.74% | 0.53 | 3.54 | 70% of 953 | 0.002 | 1.25 | 0.845 | G8, G9 |
+| H020 | After a high-volume fall | +0.26% | 0.04 | 0.26 | 54% of 632 | 0.26 | -0.90 | 0.041 | G2 to G5, G8, G9, G10 |
+| H022 | Slow trend, five funds | +5.24% | 0.60 | 2.81 | 42% of 74 | 0.36 | 1.44 | 0.924 | G3, G8, G9, G10 |
+| H013 | CPI and payrolls days | +1.49% | 0.26 | 1.39 | 57% of 652 | 0.10 | 0.56 | 0.363 | G2, G3, G5, G7, G8, G9, G10 |
+
+For scale: holding SPY the whole time over 1993 to 2021 earned +9.58% a year above T-bills at a Sharpe
+ratio of 0.51.
+
+**What it says.**
+- **The band rule (H017) made money and beat its coin-flip twins, and still has no edge by the lab's
+  standard.** The sessions after a close below the band did pay more than other stretches of SPY (average
+  twin +1.65% a year against +4.56%). But the alpha against simply holding SPY is +0.30% a year (t 0.17):
+  the profit is what SPY's own risk on those volatile days explains. Its Sharpe ratio (0.37) is lower than
+  SPY's. Worst drawdown 40%.
+- **"It comes back" is true and not enough.** 76% of trades won (average +2.5%); the losers averaged -3.9%.
+  All 9 trades that lasted more than 20 sessions lost money (average -9.6%): the price met the middle line
+  only because the line fell to meet it. The worst: bought 2008-09-04, sold 2008-10-30, -22.0%; then
+  2020-02-25 to 2020-04-06, -14.9%. The five worst trades cancel the best nine winners.
+- **H017 is largely the bet H008 already lost.** 95 of its 127 entries (75%) fall within three sessions of an
+  H008 signal.
+- **On sectors (H018) the sector that broke its band did not reliably beat another sector held on the same
+  days** (p = 0.11; average twin +5.02% a year against +5.80%). That fits the literature, which finds
+  sector moves continue.
+- **H019 is the near miss.** It passed eight gates: t 3.54, twins p 0.002, both periods positive, +10.4% a
+  year after the paper's sample (2017 to 2021), every neighbour positive, and it survives doubled costs. It
+  failed G8 (alpha +1.96% a year, t 1.25, beta 0.60 while in the market 41% of the time) and G9 (deflated
+  Sharpe 0.845 with 18 trials in the family). In plain words: SPY has paid more after falling days, but
+  those are riskier days, and the extra over holding SPY is too small to tell from luck. It is REJECTED and
+  is not to be rescued with a filter.
+- **Volume (H020) added nothing**, and the day segment after such a fall lost money once costs doubled.
+- **The trend sleeve (H022) had the best Sharpe ratio of the batch (0.60) with the lowest win rate (42%)**
+  and the smallest worst drawdown (14.5%). It did not beat its time-shifted twins (p = 0.36): its return is
+  mostly from holding the five funds most of the time.
+- **Report days (H013):** +1.49% a year, t 1.39, and almost nothing after 2009 (+0.40% a year).
+
+**Win rate against result, in this batch.** Highest win rate: H017, 76%, Sharpe 0.37, worst drawdown 40%.
+Lowest: H022, 42%, Sharpe 0.60, worst drawdown 14.5%.
+
+**Where this leaves the owner's question.** Rules that trade all month exist and were tested (H019 is in the
+market 41% of sessions, H022 about two thirds of the time). None is distinguishable from holding the funds
+it trades. Where the literature says short-horizon reversal is strongest, inside the day and in single
+stocks (H014, and anything about VWAP), the lab has no data yet: that needs minute bars.
+
+**Process notes.**
+- The look-ahead test has a gap for near-close rules: it never scrambles the decision day's high, low or
+  volume, although only the closing price has a live stand-in. None of today's cards reads those fields
+  near the close (H020 is strict). Closing the gap changes gate G0, so it is listed under "Needs you".
+- Wording the independent test writer found loose, none of it reached by real data: H019 says "before the
+  fifth session" where the first session that can be held is the sixth; H017's missing-close rule freezes
+  the state for 20 sessions; H020 does not say which median (the usual one was used), nor whether a signal
+  on the final session counts (it does not). Cards are not edited after a run.
+- Custom twins number 500, the runner's standard (the analyst's draft said 2,000).
+- Trials recorded: 79 before the lockbox (25 added today; `liquidity_provision` now has 22). Lockbox looks
+  used: 3, unchanged. Nothing was promoted.

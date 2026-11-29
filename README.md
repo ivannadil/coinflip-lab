@@ -4,16 +4,16 @@ A research lab and paper-trading system for a small portfolio of trading bots. E
 
 ## Where it stands (November 2026)
 
-The first batch tested twelve ideas and rejected ten, most of them before they got near the lockbox (the held-out data from 2022 on). Two are now in shadow, which means they log decisions but place no orders, each next to a coin-flip control bot:
+The first batch tested twelve ideas and rejected ten, most of them before they got near the lockbox (the held-out data from 2022 on). A second batch on 28 November tested six more, mostly mean-reversion rules, and rejected all six. Two ideas are in shadow, which means they log decisions but place no orders, each next to a coin-flip control bot:
 
 - H004 leans against the month-end rebalancing that balanced funds do (SPY against IEF).
 - H007 owns long Treasuries (TLT) for the last three sessions of the month.
 
-A separate red-team agent, whose whole job is to show a result is false, rated both "weakened". Every backtest run gets counted (54 so far), so the correction for multiple testing uses the real number of tries. The lockbox has been opened three times, once for each idea that got that far. The full table is in `STRATEGY_REGISTRY.md`, and why each idea failed is in `research/reports/`.
+A separate red-team agent, whose whole job is to show a result is false, rated both "weakened". Every backtest run gets counted (79 so far), so the correction for multiple testing uses the real number of tries. The lockbox has been opened three times, once for each idea that got that far. The full table is in `STRATEGY_REGISTRY.md`, and why each idea failed is in `research/reports/`.
 
 ## How it was built
 
-I set the goal and the ground rules: beat a coin flip honestly, paper money only, commit every hypothesis before testing it, and look at the lockbox once. Claude Code agents wrote the code and do the research under those rules, which are written out in `CLAUDE.md` and `docs/MASTER-PROMPT.md`. A job that runs every two minutes handles the paper book on trading days, and scheduled check-ins review it. 126 tests cover the engine, the statistics and the safety switches.
+I set the goal and the ground rules: beat a coin flip honestly, paper money only, commit every hypothesis before testing it, and look at the lockbox once. Claude Code agents wrote the code and do the research under those rules, which are written out in `CLAUDE.md` and `docs/MASTER-PROMPT.md`. A job that runs every two minutes handles the paper book on trading days, and scheduled check-ins review it. 180 tests cover the engine, the statistics and the safety switches.
 
 ## Where to look
 

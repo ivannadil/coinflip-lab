@@ -16,10 +16,15 @@ Generated from the ledger by `qlab research status`. Do not edit by hand.
 | H010 | Own SPY during monthly option-expiration week | options_hedging | REJECTED | failed G2, G3, G5, G8, G9 |
 | H011 | Own SPY on the session before a market holiday | calendar_behavioural | REJECTED | failed G2, G3, G5, G8, G9 |
 | H012 | Hold gold (GLD) overnight only | overnight_risk_transfer | REJECTED | failed G2, G4, G5, G8, G9 |
-| H013 | Own SPY into CPI and payrolls releases | event_risk_premium | AWAITING_DATA | card registered |
+| H013 | Own SPY into CPI and payrolls releases | event_risk_premium | REJECTED | failed G2, G3, G5, G7, G8, G9 |
 | H014 | Buy the day's losers at 15:30 and sell at the close (single stocks) | liquidity_provision | AWAITING_DATA | card registered |
 | H015 | First half-hour return predicts the last half-hour (SPY) | options_hedging | AWAITING_DATA | card registered |
 | H016 | Hold stocks November to April only | calendar_behavioural | INSUFFICIENT_DATA | card registered |
+| H017 | Own SPY from a close below its lower Bollinger band until a close back at the middle line | liquidity_provision | REJECTED | failed G2, G8, G9 |
+| H018 | Own each sector fund from a close below its own lower Bollinger band until a close back at its middle line | liquidity_provision | REJECTED | failed G2, G3, G8, G9 |
+| H019 | Own SPY for the next session when a declining-weight sum of its last four daily returns is negative | liquidity_provision | REJECTED | failed G8, G9 |
+| H020 | Own SPY from the next open to the next close after a down day on unusually high volume | liquidity_provision | REJECTED | failed G2, G3, G4, G5, G8, G9 |
+| H022 | Hold each of five asset-class funds only while it is above its ten-month average | trend_following | REJECTED | failed G3, G8, G9 |
 
-Trials recorded so far: 54 (every backtest run counts).
+Trials recorded so far: 79 (every backtest run counts).
 Lockbox looks used: 3.
