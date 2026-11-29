@@ -186,6 +186,8 @@ LEAGUES = {
     1: {"drafts": DRAFT_DIR, "pattern": "L[0-9][0-9]-*.md", "only_intraday": False, "reports": REPORT_DIR},
     2: {"drafts": config.RESEARCH / "drafts" / "slate-2", "pattern": "S[0-9][0-9]-*.md", "only_intraday": True,
         "reports": config.RESEARCH / "reports" / "league-2"},
+    3: {"drafts": config.RESEARCH / "drafts" / "slate-3", "pattern": "T[0-9][0-9]-*.md", "only_intraday": True,
+        "reports": config.RESEARCH / "reports" / "league-3"},
 }
 SCORED_FROM = {1: "2016-04-01", 2: "2020-01-01"}
 WARMUP_SESSIONS = 120          # round 2: the sessions before 2020 are the rules' history, not scored

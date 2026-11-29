@@ -257,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
     lg = sub.add_parser("league", help="run a round of a league (intraday rules on past prices; needs the league's APPROVED.md)")
     lg.add_argument("round", choices=["1", "2"])
     lg.add_argument("--twins", type=int, default=500)
-    lg.add_argument("--league", choices=["1", "2"], default="1")
+    lg.add_argument("--league", choices=["1", "2", "3"], default="1")
     lg.set_defaults(fn=cmd_league)
 
     d = sub.add_parser("data", help="download or check market data")
