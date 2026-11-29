@@ -1,6 +1,6 @@
 """Registry of intraday rules, and a rule with no information for calibrating the contest.
 
-The draft rules of league 1 live in rules_a.py (L01 to L08) and rules_b.py (L09 to L16). Nothing
+The draft rules of league 1 live in rules_a.py (L01 to L08) and rules_b.py (L09 to L16); slate 2's S07 and S09 are in rules_c.py. Nothing
 in this file is approved for anything.
 """
 from __future__ import annotations
@@ -43,7 +43,7 @@ def registry() -> dict:
     a contest must never run with half its entrants silently missing."""
     out = {RandomIntraday.name: RandomIntraday}
     import importlib.util
-    for module, attribute in (("rules_a", "REGISTRY_A"), ("rules_b", "REGISTRY_B")):
+    for module, attribute in (("rules_a", "REGISTRY_A"), ("rules_b", "REGISTRY_B"), ("rules_c", "REGISTRY_C")):
         if importlib.util.find_spec(f"{__package__}.{module}") is None:
             continue                                   # the file is not there: fine
         found = getattr(importlib.import_module(f"{__package__}.{module}"), attribute)   # a broken file raises

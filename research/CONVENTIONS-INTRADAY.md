@@ -1,4 +1,4 @@
-# Measurement conventions for intraday tests (version 1.4, 2026-11-29)
+# Measurement conventions for intraday tests (version 1.5, 2026-11-29)
 
 The daily conventions are in `CONVENTIONS.md`. This page defines how a rule that trades inside the day is
 simulated and measured. An auditor should be able to reproduce any intraday number from a hypothesis card,
@@ -86,7 +86,8 @@ way (`research/audits/league1-L08-cleanroom.md`).
 bars on the calendar's grid, `overnight` and `day_return` with the daily panel's total-return definition
 (Yahoo's dividend adjustment: on an ex-dividend day the previous close is the close minus the dividend),
 computed from the daily file's open, close and dividend directly (`exact_daily_returns`, since 1.4), `split_factor` from the daily file's `split` column, `aux["VIX"]`, and `known` with
-`early_close`, `fomc` (scheduled announcement days), `cpi` and `empsit` (scheduled release days) as 0/1.
+`early_close`, `fomc` (scheduled announcement days), `cpi` and `empsit` (scheduled release days) as 0/1, and, for
+each symbol, `ex_dividend_or_split_<SYMBOL>` (since 1.5).
 Only facts whose dates are published in advance belong in `known`: the look-ahead test trusts it.
 
 ## 3. What a rule may know (the information rule)
@@ -310,3 +311,14 @@ in the order of `panel.symbols` restricted to its own symbols (the engine is giv
 2. Rules that compare a price with a level built from another day's prices allow for ties (section 2). League 1
    ran under version 1.3 and is not re-run: the audit shows the difference (0.03 points a year on L08 in round
    1, two trades in 164) and that no verdict depends on it.
+
+## Changes from version 1.4 to 1.5 (2026-11-29, before any slate-2 run)
+
+1. `known` gains one series per symbol, `known["ex_dividend_or_split_<SYMBOL>"]`, built from the daily file:
+   1 on a session on which the fund goes ex-dividend (`dividend` above zero) or a split takes effect (`split` a
+   positive ratio other than 1), 0 on any other session the daily file has a row for, and NaN where the file has
+   no row for the session or the symbol has no daily file. Ex-dividend and split dates are declared before they
+   happen, so the flag is public in advance and may be used on its own day (section 3, `known`). A rule that
+   stands aside on those days must treat NaN as "not known" and stand aside too. Every existing field and
+   behaviour is unchanged; the flag exists so that a rule comparing yesterday's raw prices with today's (slate-2
+   draft S09) can skip the mornings when the two are on different scales (section 2).

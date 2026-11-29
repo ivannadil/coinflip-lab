@@ -317,6 +317,22 @@ def exact_daily_returns(frame: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
     return f["open"] / previous - 1.0, f["close"] / previous - 1.0
 
 
+EX_DATE_PREFIX = "ex_dividend_or_split_"
+
+
+def _ex_date_flags(frame: pd.DataFrame, days: pd.DatetimeIndex) -> np.ndarray:
+    """1.0 on each session on which the fund goes ex-dividend (the daily file's `dividend` is above
+    zero) or a split takes effect (its `split` is a positive ratio other than 1), 0.0 on the other
+    sessions the daily file has a row for, and NaN on a session it has no row for (nothing is known
+    there). Ex-dividend and split dates are declared before they happen, so the flag is public in
+    advance and belongs in `known`."""
+    f = frame.reindex(days)
+    dividend = f["dividend"].to_numpy(dtype=float) if "dividend" in f.columns else np.zeros(len(days))
+    split = f["split"].to_numpy(dtype=float) if "split" in f.columns else np.zeros(len(days))
+    flag = (np.nan_to_num(dividend) > 0) | ((np.nan_to_num(split) > 0) & (np.nan_to_num(split) != 1.0))
+    return np.where(f["close"].notna().to_numpy(), flag.astype(float), np.nan)
+
+
 def _daily_side(symbols: list[str], days: pd.DatetimeIndex) -> dict:
     """overnight, day_return and split_factor (D x N) and the VIX close per day, from the daily
     store. A symbol with no daily file keeps NaN returns and a split factor of 1.
@@ -326,7 +342,8 @@ def _daily_side(symbols: list[str], days: pd.DatetimeIndex) -> dict:
     the first session itself is not counted: nothing before it is on the panel)."""
     D, N = len(days), len(symbols)
     out = {"overnight": np.full((D, N), np.nan), "day_return": np.full((D, N), np.nan),
-           "split_factor": np.ones((D, N)), "vix": pd.Series(np.nan, index=days, name="VIX")}
+           "split_factor": np.ones((D, N)), "vix": pd.Series(np.nan, index=days, name="VIX"),
+           "ex_date": {sym: np.full(D, np.nan) for sym in symbols}}
     known, frames = [], {}
     for i, sym in enumerate(symbols):
         try:
@@ -335,6 +352,7 @@ def _daily_side(symbols: list[str], days: pd.DatetimeIndex) -> dict:
             continue
         known.append(sym)
         frames[sym] = frame
+        out["ex_date"][sym] = _ex_date_flags(frame, days)
         if "split" in frame.columns and D:
             ratio = frame["split"].to_numpy(dtype=float)
             ratio = np.where(ratio > 0, ratio, 1.0)                         # a zero (or a blank) means no split that day
@@ -376,7 +394,8 @@ def build_minute_panel(symbols: list[str], start: str | None = None, end: str | 
     lab's NYSE calendar. A stored bar goes to the slot of the minute it starts in. Bars stamped
     at or after the session's close are dropped: the 16:00 bar with the closing print, and
     after-hours bars on an early-close day. overnight, day_return, split_factor and aux["VIX"]
-    come from the daily store; known holds early_close, fomc, cpi and empsit as 0/1.
+    come from the daily store; known holds early_close, fomc, cpi and empsit as 0/1,
+    and, since version 1.5, ex_dividend_or_split_<SYMBOL> for each symbol.
     """
     symbols = list(symbols)
     stamps: dict[str, np.ndarray] = {}
@@ -413,7 +432,9 @@ def build_minute_panel(symbols: list[str], start: str | None = None, end: str | 
             fields[name][d, m, i] = block[keep, j]
 
     daily = _daily_side(symbols, days)
+    known = _calendar_facts(days, n_minutes)
+    for sym, flag in daily["ex_date"].items():
+        known[EX_DATE_PREFIX + sym] = pd.Series(flag, index=days)
     return MinutePanel(days, symbols, fields["o"], fields["h"], fields["l"], fields["c"], fields["v"], n_minutes,
                        vw=fields["vw"], overnight=daily["overnight"], day_return=daily["day_return"],
-                       split_factor=daily["split_factor"], aux={"VIX": daily["vix"]},
-                       known=_calendar_facts(days, n_minutes))
+                       split_factor=daily["split_factor"], aux={"VIX": daily["vix"]}, known=known)

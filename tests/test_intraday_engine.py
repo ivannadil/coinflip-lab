@@ -2293,9 +2293,14 @@ def test_build_minute_panel_from_a_synthetic_cache(tmp_path, monkeypatch):
 
     # calendar facts known in advance, as 0/1
     from qlab.strategies.incubator import load_fomc_dates, load_macro_dates
-    assert list(p.known) == ["early_close", "fomc", "cpi", "empsit"]
+    assert list(p.known)[:4] == ["early_close", "fomc", "cpi", "empsit"]          # the four old names, unchanged
+    assert list(p.known)[4:] == ["ex_dividend_or_split_" + s for s in p.symbols]   # version 1.5 adds one flag per symbol
     for name, series in p.known.items():
-        assert series.index.equals(days) and set(series.unique()) <= {0, 1}, name
+        assert series.index.equals(days), name
+        if not name.startswith("ex_dividend_or_split_"):
+            assert set(series.unique()) <= {0, 1}, name
+        else:                                                                       # 0 or 1, and NaN where nothing is known
+            assert set(series.dropna().unique()) <= {0, 1}, name
     assert p.known["early_close"].tolist() == [0] * (D - 1) + [1]
     assert p.known["fomc"].to_numpy().astype(bool).tolist() == days.isin(load_fomc_dates()).tolist()
     assert p.known["cpi"].to_numpy().astype(bool).tolist() == days.isin(load_macro_dates(("CPI",))).tolist()
@@ -2407,7 +2412,8 @@ def test_build_minute_panel_on_stored_spy_bars():
     assert (p.split_factor == 1.0).all()
 
     # calendar facts: 0/1, the early closes match the session lengths, and the counts are those of a real calendar
-    assert list(p.known) == ["early_close", "fomc", "cpi", "empsit"]
+    assert list(p.known)[:4] == ["early_close", "fomc", "cpi", "empsit"]          # the four old names, unchanged
+    assert list(p.known)[4:] == ["ex_dividend_or_split_" + s for s in p.symbols]   # version 1.5 adds one flag per symbol
     for series in p.known.values():
         assert series.index.equals(p.days) and set(series.unique()) <= {0, 1}
     assert (p.known["early_close"].to_numpy() == early).all()

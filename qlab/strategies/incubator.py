@@ -738,3 +738,7 @@ def make(name: str, params: dict | None = None) -> Strategy:
     if name not in REGISTRY:
         raise KeyError(f"unknown strategy {name!r}; known: {sorted(REGISTRY)}")
     return REGISTRY[name](**(params or {}))
+
+
+# Slate 2 (2026-11-29): the classes live in slate2.py, which registers them in REGISTRY when imported.
+from . import slate2  # noqa: E402,F401
