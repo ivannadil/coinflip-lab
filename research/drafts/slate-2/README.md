@@ -223,3 +223,11 @@ A rough reading: nine drafts make perhaps six or seven independent bets.
 `S04-pre-release-through-the-number.md`, `S05-sector-52-week-high.md`, `S06-pre-fomc-treasuries.md`,
 `S07-round-number-break.md`, `S08-pre-release-run-up.md`, `S09-prior-day-low-bounce.md`; awaiting data:
 `S10-treasury-auction-afternoon.md`, `S11-pre-refunding-treasuries.md`, `S12-dividend-payment-days.md`; and `BRIEF.md`.
+
+## Addendum (lead, 2026-11-29): S01's QQQ neighbour
+
+The analyst asked for a check before registration that Nasdaq-100 monthly options settle on a morning price.
+Nasdaq's own pages list NDX monthly options as A.M.-settled with expiration on the third Friday of the month
+(weekly and other expirations trade as NDXP, P.M.-settled):
+https://www.nasdaq.com/NDX_NDXP_Factsheet and https://www.nasdaq.com/nasdaq-100-index-options (search
+excerpts; how the opening settlement value is computed was not found). The neighbour stands as written.
