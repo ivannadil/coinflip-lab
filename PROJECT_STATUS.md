@@ -1,7 +1,7 @@
 # Project status
 
-Last updated: 2026-11-28, late evening (second research batch: six ideas tested, none passed; the scheduled
-sprint's first real run did not finish; an intraday plan is proposed and waits for the owner).
+Last updated: 2026-11-29, early morning (overnight: minute data, measured costs, an intraday engine and a
+16-rule contest prepared; the contest itself waits for the owner's yes). Read `reports/overnight/2026-11-29.md`.
 Everything is paper trading.
 
 ## Where things stand in one paragraph
@@ -20,6 +20,16 @@ evening the weekly research sprint was scheduled for Saturdays. Its first real r
 because the Mac went to sleep; the batch was then run by hand the same evening. The monthly review is
 not scheduled. **Discord is connected** (the owner stored the webhook himself on 2026-11-21). The broker
 paper account is not connected; the built-in simulator is the book.
+
+## Overnight 2026-11-29 in one paragraph
+
+The owner stored Alpaca paper keys and asked for intraday bots that fight it out on past data. Built and
+committed that night: one-minute bars for the 21 funds since 2016 (`qlab minute download|check|spreads`),
+measured spreads, the intraday engine (`qlab/intraday/`, conventions 1.3, 209 tests of its own), contest
+statistics and a runner (`qlab/research/contest.py`, `league.py`), and 16 draft rules coded and tested on
+synthetic prices (`research/drafts/league-1/`, `qlab/intraday/rules_a.py`, `rules_b.py`). **No draft has been
+run on real prices.** Batch 2's six results were all re-computed independently and match. The whole suite
+passes. Nothing is pushed. Weekly usage after that night: about half of the Fable allowance.
 
 ## What exists and how it was checked
 
@@ -142,6 +152,13 @@ from the trades that took longest to "come back": all nine trades longer than 20
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
+
+0. **The contest (league 1).** Four points need a yes before any of the 16 drafts runs on real prices: 16
+   ideas in one week; a six-year history rule for intraday ideas; the three stretches (2016 to 2019, 2020 to
+   2021, 2022 on); and, separately, the arena. See `docs/INTRADAY-LEAGUE.md`. On a yes: write
+   `research/drafts/league-1/APPROVED.md` quoting the owner, add a `run_league` step to
+   `qlab/research/league.py` that reads the drafts, records every run as a trial, and writes
+   `research/reports/league-1/round1.md`; run round 1 only; report before round 2.
 
 1. **Keep the Mac awake at the decision times.** Plugged in, lid open, Claude app running. The window that
    matters most is 12:20 to 12:45 Pacific on trading days (09:20 to 09:45 on an early-close day such as

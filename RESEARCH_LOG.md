@@ -259,3 +259,50 @@ trade, a first intraday batch, and an "arena": a separate paper book where fixed
 coin-flip bots trade live prices side by side and are judged only on new data. It names four decisions that
 need the owner's yes, the first being that gate G1 (ten years of history) cannot be met with data from 2016.
 Nothing is built.
+
+## 2026-11-29 (overnight): minute data, measured costs, an intraday engine, and a contest prepared but not run
+
+**Instructions.** The owner stored Alpaca paper keys and said "Yes, build it", asked for bots that "fight
+against each other from past data to find the BEST overall one", "a couple [of trades] per hour ... looking
+at EVERY stock", "do deep research", then "im letting it run overnight ... make sure theres no mistakes or
+bugs", then asked for research on "the best software ... to place and do the trades on".
+
+**Data.** 22,322,055 one-minute bars for the 21 funds, 2016-01-04 to 2026-11-27 (Alpaca, all-exchange feed,
+raw prices; `qlab minute download`). `qlab minute check` compares them with the Yahoo daily bars after
+undoing splits: all agree; IEF and SHY are flagged only for minutes without trades. Five sector funds split
+2-for-1 on 2025-12-05. Spreads were measured from 7,392 ten-second windows of historical quotes
+(`data/reference/spread_samples.README.md`): SPY's half-spread is 0.24 bp in 2016 and 0.13 bp in 2026;
+sector funds 0.4 to 2.2 bp and wider at 09:31.
+
+**Reading (five more notes, `research/papers/2026-11-28-*` and `2026-11-29-*`).** Scanning many stocks,
+half-hour horizons, fair contests, a stock universe and its costs, brokers and software. Across all of
+them: gross intraday edges are about the size of one trade's cost; the first-half-hour effect is gone since
+about 2013; the best of K lucky rules needs a field-wide test; an arena needs years, not weeks, to confirm a
+modest edge.
+
+**Engine.** `qlab/intraday/` and `research/CONVENTIONS-INTRADAY.md` (version 1.3). One agent built it from
+the page; another wrote 120 tests from the page alone; their disagreements exposed holes in the page's
+look-ahead test (a single peeking decision, long-history rules, rare-day branches, a field that carried
+future splits, rules that sit out a day because of later bars), each closed. The engine agrees with the
+second agent's own implementation on about 2,500 random panels.
+
+**Contest machinery.** `qlab/research/contest.py` (Reality Check, SPA, luck Sharpe, forward-test length) and
+`qlab/research/league.py`. Calibration on real SPY minutes with random no-information rules (200 contests of
+16, each stretch): twin test passes 5.0% (2016 to 2019) and 1.0% (2020 to 2021); field tests 0 to 1%; in
+2020 to 2021 a random rule made money at double cost in 84% of contests.
+
+**Slate.** 16 DRAFT rules in `research/drafts/league-1/` (mechanism analyst, before any intraday result
+existed), coded in `qlab/intraday/rules_a.py` and `rules_b.py` with tests on synthetic prices. Signal-only
+counts on 2016 to 2019 (weights alone, no returns): from 0.015 round trips a day (L15, 15 trades in four
+years) to 11 (L13) and 8.4 (L03). **No draft has been run on real prices.** The contest needs the owner's
+yes on four points (`docs/INTRADAY-LEAGUE.md`).
+
+**Checks on batch 2.** An independent agent rebuilt H013, H018, H020 and H022 from the cards and raw data:
+all match. A code review found twelve defects in new code (the minute check and splits, a one-sided twin,
+downloader edge cases, test gaps); none changes a batch-2 result; all fixed with tests. Errata for H013 and
+H022; two audit readings recorded as trials (81 before the lockbox).
+
+**Process notes.** Mistakes of the lead's own found and fixed that night: an SPA statistic with 10% false
+alarms (a noisy standard error), a waiting script that matched itself, a timestamp parse that failed on
+mixed formats, and a claim that an arena would be quick. PDFs could not be read on this Mac (no `pdftoppm`),
+so most papers were read from abstract pages; the notes say so item by item.
