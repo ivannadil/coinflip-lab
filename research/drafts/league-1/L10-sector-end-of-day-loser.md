@@ -17,9 +17,6 @@ neighbors:
 - label: signal measured to 15:30 instead of 15:00
   params:
     signal_end_minute: 359
-- label: rank sector returns relative to SPY (beta 1)
-  params:
-    relative_to_spy: true
 sources:
 - Baltussen, Da & Soebhag, "End-of-Day Reversal", SSRN 5039009, working paper (abstract and summaries)
 - Vidovich & Zerjal (Nov 2026), arXiv 2611.09286, preprint, pre-registered (abstract plus secondary summary)
@@ -117,3 +114,9 @@ Baltussen et al. and Vidovich-Zerjal are in `research/papers/2026-11-28-scanning
 `research/papers/2026-11-21-intraday-liquidity-trend-and-niches.md` (10a). The Bogousslavsky papers are in
 `research/papers/2026-11-28-intraday-rules-that-trade-often.md` (2f). `post_publication_from` follows the later
 draft's 1993-2024 sample.
+
+## Correction before registration (2026-11-29)
+The draft first declared a second neighbour, "rank sector returns relative to SPY". The agent that coded the
+rule showed it is not a neighbour at all: taking the same number (SPY's return) off all nine funds never
+changes which one is lowest, so it picks the baseline's fund on every day. It was removed from the header
+before any run. The parameter `relative_to_spy` stays in the rule's code and is not used by the contest.

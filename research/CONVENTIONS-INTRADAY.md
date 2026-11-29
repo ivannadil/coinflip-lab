@@ -248,8 +248,11 @@ in the order of `panel.symbols` restricted to its own symbols (the engine is giv
 - No overnight holdings, no shorting, no leverage, no limit orders and no stop orders: every trade is a
   market order filled at the first price of the minute after the decision, plus a cost. A "stop" in a rule
   means "the bar closed beyond the level, so sell at the next minute's first price".
-- The first trade a rule can make on information from today is at minute 1 (09:31). The opening print and
-  the closing auction print are never traded.
+- The first trade a rule can make on information from today is at minute 1 (09:31). A rule that decides
+  from earlier days alone may hold from minute 0; it is then filled at the first trade of the 09:30 bar. The
+  closing auction print is never traded: a holding kept to the end is sold at the last regular trade.
+- An earlier day's last traded price is `px()` at that day's last minute (`n_minutes - 1`); a rule may read
+  it, like every bar of earlier days.
 - A minute bar does not show the quote. The fill model can be wrong by about the spread; that is why spreads
   are measured from quotes and why costs are also doubled in every report.
 - Arrays are dense. A panel of about 30 symbols over 11 years fits in memory; "every stock" needs a
