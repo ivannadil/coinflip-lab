@@ -468,3 +468,7 @@ class PreFomcBond(_OneFundDaily):
 
 SLATE2 = (ExpirationMorningDrift, FomcCycle, PostFomcBondDrift, PreReleaseRunUp, Sector52WeekHigh, PreFomcBond)
 _inc.REGISTRY.update({cls.name: cls for cls in SLATE2})
+
+
+# Slate 3 (2026-11-29) imports the helpers above; importing it from here keeps every import order working.
+from . import slate3  # noqa: E402,F401
