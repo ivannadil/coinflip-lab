@@ -1,4 +1,4 @@
-# Measurement conventions for intraday tests (version 1.1, 2026-11-29)
+# Measurement conventions for intraday tests (version 1.2, 2026-11-29)
 
 The daily conventions are in `CONVENTIONS.md`. This page defines how a rule that trades inside the day is
 simulated and measured. An auditor should be able to reproduce any intraday number from a hypothesis card,
@@ -7,9 +7,9 @@ the cached minute files and this page, without reading the engine. Everything is
 Version 1 covers rules that are **flat overnight**: every position is closed by the end of the regular
 session. Long-only, no leverage, as everywhere in this lab.
 
-Version 1.1 (the same night as 1.0, before any real test) closes a hole in the look-ahead test, adds four
-panel fields that drafted rules needed, makes costs depend on the time of day, and settles the sentences two
-independent readers found loose. The list of changes is at the end.
+Versions 1.1 and 1.2 (the same night as 1.0, before any real test) close holes in the look-ahead test that
+the independent tests found, add four panel fields that drafted rules needed, make costs depend on the time
+of day, and settle the sentences two independent readers found loose. The lists of changes are at the end.
 
 ## 1. Data
 
@@ -38,7 +38,7 @@ independent readers found loose. The list of changes is at the end.
 | `v` | D x 390 x N | shares traded, 0 where no trade or beyond the last minute |
 | `overnight` | D x N | the total-return night return of day d (previous close to this open) from the daily store; NaN if unknown |
 | `day_return` | D x N | the total-return close-to-close return of day d from the daily store; NaN if unknown |
-| `split_factor` | D x N | the product of every split ratio that takes effect after day d (1.0 when none); a raw price of day d divided by it, or a raw volume multiplied by it, is on today's share basis |
+| `split_factor` | D x N | the product of every split ratio that took effect on or before day d (1.0 before the first split). It only counts splits so far, so it says nothing about the future. A raw volume of day a is put on day b's share basis by multiplying it by `split_factor[b] / split_factor[a]`; a raw price by multiplying it by `split_factor[a] / split_factor[b]` |
 | `aux` | dict of pandas Series indexed by `days` | daily series; `aux[name][d]` is day d's own closing value |
 | `known` | dict of pandas Series indexed by `days` | calendar facts published in advance; `known[name][d]` is about day d and may be used on day d |
 
@@ -56,20 +56,24 @@ Helpers (methods):
 - `last_price()` returns D x N: the last traded price of the session (`px` at the session's last minute).
 - `first_trade_minute()` returns D x N integers: the first minute of the day with a trade, or -1 if none.
 - `copy()`, and `truncate_days(k)` (the first k sessions), and `slice_days(a, b)` (sessions a to b-1).
+- `for_rules()` returns a view of the same data on which `fill_open()` and `last_price()` raise
+  `RuntimeError`. The look-ahead test, the twin test's custom twins and every runner hand a rule this view,
+  never the full panel.
 
-**`fill_open()` and `last_price()` belong to the engine. A rule must never read them**: before a symbol's
-first trade of the day `fill_open()` holds a price from the future, and `last_price()` is the end of the day.
+**`fill_open()` and `last_price()` belong to the engine. A rule cannot read them**: before a symbol's first
+trade of the day `fill_open()` holds a price from the future, and `last_price()` is the end of the day.
 A rule reads `o, h, l, c, vw, v` and `px()`.
 
 Cross-day comparisons must not mix raw prices or volumes from different days (a split or a dividend would
 look like a move). Yesterday's close on today's price scale is
-`o[d, first traded minute] / (1 + overnight[d])`. Volumes of different days are compared after multiplying
-each by its day's `split_factor`.
+`o[d, first traded minute] / (1 + overnight[d])`. Volumes of different days are compared on one share basis
+with `split_factor`, as in the table above.
 
 `qlab.intraday.panel.build_minute_panel(symbols, start=None, end=None)` builds the panel from the cache:
 bars on the calendar's grid, `overnight` and `day_return` from the daily panel's total-return night and
 close-to-close returns, `split_factor` from the daily file's `split` column, `aux["VIX"]`, and `known` with
 `early_close`, `fomc` (scheduled announcement days), `cpi` and `empsit` (scheduled release days) as 0/1.
+Only facts whose dates are published in advance belong in `known`: the look-ahead test trusts it.
 
 ## 3. What a rule may know (the information rule)
 
@@ -78,31 +82,41 @@ held in symbol i **during** minute m of day d. The trade that changes the holdin
 `W[d, m]` is made at the start of minute m.
 
 - `W[d, m]` may use the observed bars of day d for minutes 0 to m-1 only; every bar of earlier days;
-  `day_return`, `split_factor` and `aux` up to day d-1; `known` up to and including day d (and later days:
-  it is public in advance); and `overnight[d, i]` only from the minute after symbol i's first trade of day d
-  (so never for m = 0, and for a symbol whose first trade is at minute k, from m = k+1).
+  `day_return` and `aux` up to day d-1; `split_factor` up to and including day d (a split's date is
+  announced in advance, and the factor counts only splits so far); `known` for any day (it is public in
+  advance); and `overnight[d, i]` only from the minute after symbol i's first trade of day d (so never for
+  m = 0; for a symbol whose first trade is at minute k, from m = k+1; never on a day it does not trade).
 - Weights are finite, between 0 and 1, and sum to at most 1 across symbols in every minute. Weights at
   minutes at or beyond `n_minutes[d]` must be 0.
 
-The look-ahead test is `qlab.intraday.leak.check(strategy, panel, n_points=12, deep_days=3, seed=5)`. A test
-point is a (day, minute) pair. For a point (d, m) it corrupts, in a copy of the panel: every observed field
-(`o, h, l, c, vw, v`) of day d from minute m onward and of every later day; `overnight`, `day_return`,
-`split_factor` and `aux` of every later day; `day_return` and `aux` of day d itself; and `overnight[d, i]`
-for every symbol whose first trade of day d is at minute m or later. It does this twice: once multiplying by
-random factors, once blanking to NaN (volume to 0, `split_factor` to 1). `known` is never corrupted. The
-rule's weights for all earlier days and for day d up to and including minute m must be unchanged.
+The look-ahead test is `qlab.intraday.leak.check(strategy, panel, n_points=12, deep_days=3,
+max_change_points=3000, seed=5)`. A test point is a (day, minute) pair. For a point (d, m) it corrupts, in a
+copy of the panel: every observed field (`o, h, l, c, vw, v`) of day d from minute m onward and of every
+later day; `overnight`, `day_return`, `split_factor` and `aux` of every later day; `day_return` and `aux` of
+day d itself; and `overnight[d, i]` for every symbol whose first trade of day d is at minute m or later, or
+that does not trade that day. It does this twice: once multiplying by random factors, once blanking to NaN
+(volume to 0, `split_factor` to 1). `known`, and `split_factor` of day d and earlier, are not corrupted. The
+rule's weights for all earlier days and for day d up to and including minute m must be unchanged. The rule
+is always given the `for_rules()` view.
 
 Points tested:
 1. `n_points` random points over the whole panel, plus the panel's very last minute.
-2. **Every minute of `deep_days` whole days.** The days are drawn at random from the days on which the rule
-   holds something (if it never trades, from all days). For each such day the test runs on a short panel:
-   that day, the 80 sessions before it and the one after it (`slice_days`), and tries every minute
-   m = 0 .. n_minutes-1 of that day. A rule that looks ahead at a single decision minute is caught because
-   that minute is tried. (Random points alone miss it: found by the independent tests on 2026-11-29.)
+2. **Every minute of `deep_days` whole days**, drawn at random from the days on which the rule holds
+   something (if it never trades, from all days).
+3. **Every point at which the rule's own weight changes**, on every day: each minute m where `W[d, m]`
+   differs from `W[d, m-1]` (with `W[d, -1] = 0`). If there are more than `max_change_points` of them, that
+   many are drawn at random and the result says so. A rule that looks ahead at one decision, or only on a
+   few special days, is caught here because every one of its decisions is tried. (Random points and three
+   whole days miss such rules: found by the independent tests on 2026-11-29.)
 
-It returns `{"ok": bool, "failures": [...], "points_tested": int}`. A rule whose weights on the short panel
-cannot be computed (it needs more than 80 sessions of history) must still pass: with too little history it
-should simply hold nothing.
+To keep points 2 and 3 fast, a point on day d is first tried on a short panel: day d, the 80 sessions before
+it and the one after it (`slice_days`). That is valid only if the rule behaves the same there, so the test
+first compares the rule's weights for day d on the short panel with its weights on the full panel. If they
+differ (the rule needs more history), the point is tried on the panel from the first session to the day
+after d instead.
+
+It returns `{"ok": bool, "failures": [...], "points_tested": int, "change_points_total": int,
+"change_points_tested": int}`.
 
 ## 4. Fills and returns
 
@@ -131,12 +145,14 @@ should simply hold nothing.
   - `floor` = 0.15 basis points. The floor applies to every half-spread, measured or assumed.
   - `half_spread[d, m, i]` comes from the measured table when the model has one for the symbol:
     `table[symbol][year]` holds two numbers in basis points, `open` and `rest`. Minutes 0 to 14 use `open`,
-    later minutes use `rest`. A year missing from the table uses the nearest year that is present.
+    later minutes use `rest`. A year missing from the table uses the nearest year that is present (the
+    earlier one when two are equally near). Year keys may be integers or strings.
   - Without a table entry for the symbol: half of a one-cent spread, `0.5 x tick / P[d, i]`, where
     `P[d, i]` is the open of the day's first bar that has a trade and `tick` = 0.01 dollars.
 - `qlab.intraday.costs.IntradayCostModel(tick=0.01, extra_bps=0.35, floor_bps=0.15, multiplier=1.0,
   half_spread_table=None, open_minutes=15)`. `scaled(k)` returns a copy with every cost multiplied by k.
-  `side_cost(panel)` returns the D x 390 x N array (zeros beyond a session's last minute).
+  `side_cost(panel)` returns the D x 390 x N array (zeros beyond a session's last minute, and zeros for a
+  symbol on a day it does not trade, where no weight can be held anyway).
   `IntradayCostModel.measured()` loads the table from `data/reference/half_spread_bps.json`
   (written by `qlab minute spreads`; see `qlab/data/quotes.py`).
 - Cost in minute m: `cost[d, m] = sum over i of dW[d, m, i] x side[d, m, i]`; the closing sale is charged at
@@ -206,8 +222,9 @@ rounded to 2 places as in the daily summary), `first`, `last`, `mean_excess_annu
 share of twins strictly below the rule, times 100; `p_value = (1 + number of twins whose mean net daily
 return is at least the rule's) / (1 + n)`. `kind` is `"day_shuffle"`, `"time_shift"` or `"custom"` (then
 `null_weights(panel, rng)` supplies each twin); any other kind raises `ValueError`. `applicable` is False,
-and the p-value and percentile NaN, when the rule never trades, or when the first 20 twins all equal the
-rule's own weights (a rule with the same pattern every day cannot be tested by shuffling days).
+and the p-value and percentile NaN, when the rule never trades, or when the first 20 twins (all of them if
+n is below 20) equal the rule's own weights (a rule with the same pattern every day cannot be tested by
+shuffling days).
 
 ## 10. The strategy contract
 
@@ -242,3 +259,15 @@ in the order of `panel.symbols` restricted to its own symbols (the engine is giv
    defines every field, refuses an unknown kind, and is not applicable when twins equal the rule (section 9).
 8. Defined: `daily_gross_excess`, `daily_cost`, `exposure` over the day's own minutes, `zeroed_weights`,
    `P[d, i]`, rounding of `years` and `by_year`, and what a trade's `ret` leaves out (sections 4 to 8).
+
+## Changes from version 1.1 to 1.2 (2026-11-29, before any real test)
+
+1. `split_factor` now counts the splits so far (on or before day d), so it carries no information about the
+   future; it may be used on day d; the test corrupts it for later days only (sections 2 and 3).
+2. Look-ahead test: every point at which the rule's weight changes is tried, on every day, up to
+   `max_change_points`; a short panel is used only when the rule gives the same weights on it; the result
+   reports how many change points exist and how many were tried (section 3).
+3. Rules receive `panel.for_rules()`, on which `fill_open()` and `last_price()` raise (section 2).
+4. `overnight[d, i]` is never usable on a day symbol i does not trade (section 3).
+5. Cost table: the earlier year wins a tie, string year keys are accepted, and a symbol on a day it does not
+   trade costs zero (section 5). Twin test: "the first 20 twins" means all of them when n is below 20.
