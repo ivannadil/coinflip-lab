@@ -69,7 +69,31 @@ prices. The arena cannot be quick: telling a true Sharpe ratio of 1 from zero ta
 results, and about 8 years if 20 bots are watched at once; a Sharpe ratio of 2 takes about half a year. So
 the arena is a slow confirmation and a monitor, not a second contest.
 
-## What the engine can and cannot do (version 1.1)
+## The contest's tests, tried on rules with no skill (2026-11-29)
+
+Before any real rule runs, the whole machinery was run on real SPY minute prices with rules that have no
+information at all: they enter at random minutes and hold for a fixed time
+(`research/reports/calibration/intraday-noise-2026-11-29.json`; 200 contests of 16 random rules for each
+stretch, measured costs).
+
+| | 2016 to 2019 | 2020 to 2021 |
+|---|---|---|
+| Average random rule, a year, after costs | -4.5% | -2.8% |
+| What it paid in costs, a year | 5.5% | 5.2% |
+| Sharpe ratio of the best of the 16, typical | 0.12 | 0.77 |
+| Sharpe ratio of the best of the 16, luckiest 5% of contests | 0.46 | 1.33 |
+| Contests where some random rule made money even at double cost | 1.5% | 84% |
+| Contests where the Reality Check cried wolf (p at most 0.05) | 0.0% | 1.0% |
+| Contests where the SPA test cried wolf | 0.0% | 0.5% |
+| Random rules that "beat their coin-flip twins" (p at most 0.05) | 5.0% | 1.0% |
+
+Two things follow. First, the tests behave: the twin test passes a no-skill rule about 5 times in 100, as
+designed, and the field-wide tests almost never. Second, "it made money" proves nothing. In 2020 and 2021
+SPY rose so much inside trading hours that in 84 contests out of 100 a rule picking its minutes at random
+made money even with costs doubled, and the luckiest looked like a Sharpe ratio above 1.3. That is why a
+rule goes through only if it also beats its own coin-flip twins, and why round 2 is not judged on profit.
+
+## What the engine can and cannot do (version 1.3)
 
 - One-minute bars for the 21 funds from 2016-01-04, checked against the daily bars (all agree; see
   `qlab minute check`). Costs come from measured bid-ask spreads sampled from past quotes, by fund, year and

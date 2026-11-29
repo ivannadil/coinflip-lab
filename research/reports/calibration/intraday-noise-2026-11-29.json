@@ -1,0 +1,42 @@
+{
+ "what": "contest calibration with no-information rules on real SPY minute bars; measured costs",
+ "made": "2026-11-29",
+ "results": {
+  "round 1 (2016 to 2019)": {
+   "sessions": 1006,
+   "years": 3.99,
+   "fields": 200,
+   "rules_per_field": 16,
+   "reality_check_false_alarms": 0.0,
+   "spa_false_alarms": 0.0,
+   "fields_with_a_rule_profitable_at_double_cost": 0.015,
+   "best_sharpe_mean": 0.116653683537772,
+   "best_sharpe_p95": 0.4599358337354675,
+   "luck_sharpe_formula": 0.9015697410121355,
+   "mean_net_a_year": -0.0446505081775533,
+   "mean_cost_a_year": 0.05470767525048458,
+   "twin_rules": 100,
+   "twin_p_at_or_below_5pct": 0.05,
+   "twin_p_median": 0.3756218905472637,
+   "seconds": 148.0
+  },
+  "round 2 (2020 to 2021)": {
+   "sessions": 505,
+   "years": 2.0,
+   "fields": 200,
+   "rules_per_field": 16,
+   "reality_check_false_alarms": 0.01,
+   "spa_false_alarms": 0.005,
+   "fields_with_a_rule_profitable_at_double_cost": 0.84,
+   "best_sharpe_mean": 0.7665985785300172,
+   "best_sharpe_p95": 1.3287030033100702,
+   "luck_sharpe_formula": 1.2731134018323211,
+   "mean_net_a_year": -0.02801863411168899,
+   "mean_cost_a_year": 0.051686283281881185,
+   "twin_rules": 100,
+   "twin_p_at_or_below_5pct": 0.01,
+   "twin_p_median": 0.44029850746268656,
+   "seconds": 80.4
+  }
+ }
+}
