@@ -1,7 +1,7 @@
 # Project status
 
-Last updated: 2026-11-29, midday (league 1 ran on the owner's yes: no champion; slate 2 of new ideas being
-drafted). Read `research/reports/league-1/round1.md` and `reports/overnight/2026-11-29.md`.
+Last updated: 2026-11-29, early afternoon (league 1: no champion; slate 2's nine ideas ran on the owner's yes and
+were all rejected; slate 3, "more creative", in research). Read `RESEARCH_LOG.md` from 2026-11-29 on.
 Everything is paper trading.
 
 ## Where things stand in one paragraph
@@ -161,6 +161,16 @@ opened. A clean-room recomputation of L08 matched (two cent-exact ties aside; co
 trial in the ledger. The owner then asked for more ideas ("buy the rumor, sell the news" before CPI and payrolls,
 support and resistance, anything creative): six literature notes are in `research/papers/2026-11-29-*`, and
 slate 2 is being drafted from `research/drafts/slate-2/BRIEF.md`.
+
+## Slate 2 (2026-11-29) in one paragraph
+
+On "Yes, run all nine" the seven daily drafts ran as H021 and H023 to H028 and the two intraday drafts as league 2.
+All nine were rejected. The owner's own idea in both forms: "out the day before" (H028) -0.15% a year, "out at the
+open of the release day" (H025) +1.27% a year, t 1.02, no better than its twins. The near miss is H023, SPY in the
+even weeks of the FOMC cycle: +8.96% a year, t 3.88, beat 99.8% of its twins, alpha t 2.12, rejected only by G9
+(deflated Sharpe 0.945 against 0.95). It stays rejected. Both intraday rules lost before costs. Clean-room
+recomputations match to four decimals. On the owner's "if none of them still work, turn up the creativity a
+notch", slate 3 started from `research/drafts/slate-3/BRIEF.md`.
 
 ## Needs you
 
