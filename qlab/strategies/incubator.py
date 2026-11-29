@@ -418,6 +418,11 @@ def load_macro_dates(reports=("CPI", "EMPSIT")) -> pd.DatetimeIndex:
     """BLS release dates. Rows marked scheduled == 0 (delayed or moved releases) are
     left out: their dates were not on the calendar a month ahead. Empty means 'not
     known to be moved' (1994 to 1996, all opened and read) and is kept."""
+    if isinstance(reports, str):                 # a bare "CPI" would otherwise be read letter by letter
+        reports = (reports,)
+    unknown = set(reports) - {"CPI", "EMPSIT"}
+    if unknown or not reports:
+        raise ValueError(f"unknown report name(s) {sorted(unknown)}; known: CPI, EMPSIT")
     df = pd.read_csv(config.REFERENCE / "macro_release_dates.csv", parse_dates=["date"])
     df = df[df["report"].isin(list(reports))]
     df = df[df["scheduled"].fillna(1) != 0]

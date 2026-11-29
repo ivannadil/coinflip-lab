@@ -5,8 +5,8 @@ a wrong count on the card, found by the independent audit after the run (`resear
 
 **The card says:** "662 usable release days from February 1994 to December 2021; none fall on the same day."
 
-**What is true.** 662 is the number of calendar rows. Ten Employment Situation releases in that span fell on
-Good Friday, when the stock market is closed. A release on a closed day has no session, so the rule never
+**What is true.** 662 is the number of calendar rows. Ten releases in that span fell on Good Friday, when the
+stock market is closed: eight Employment Situation reports and two CPI reports (2017-04-14 and 2020-04-10). A release on a closed day has no session, so the rule never
 holds for it: the test has **652 trades**, not 662.
 
 **Two readings of the rule for those ten releases.**

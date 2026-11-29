@@ -86,3 +86,11 @@ body
     bad.write_text(text % "costum")
     with pytest.raises(ValueError, match="unknown coin-flip twin"):
         cards.parse(bad)
+
+
+def test_the_release_date_loader_refuses_names_it_does_not_know():
+    assert len(inc.load_macro_dates("CPI")) == len(inc.load_macro_dates(("CPI",))) > 300     # a bare string is one name
+    assert len(inc.load_macro_dates(("CPI", "EMPSIT"))) > len(inc.load_macro_dates(("CPI",)))
+    for bad in (("cpi",), ("CPI", "PPI"), ()):
+        with pytest.raises(ValueError, match="unknown report"):
+            inc.load_macro_dates(bad)
