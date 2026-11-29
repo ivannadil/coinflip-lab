@@ -85,3 +85,24 @@ def test_measure_skips_windows_already_saved_and_the_summary_halves_the_median(t
     out = quotes.summarise()
     assert out["SPY"]["half_spread_bps"] == {2024: 1.0, 2025: 3.0}
     assert json.loads(quotes.SUMMARY.read_text())["symbols"]["SPY"]["windows"] == len(df)
+
+
+def test_quote_times_with_and_without_fractions_of_a_second_are_both_read():
+    """The API writes whole seconds without a fraction (2016-02-29T14:31:06Z) and others with up to
+    nine digits. A real run on 2026-11-29 failed on exactly this mix."""
+    end = pd.Timestamp("2016-02-29T14:31:10Z")
+    frame = pd.DataFrame([q("2016-02-29T14:31:00.123456789Z", 99.99, 100.01),
+                          q("2016-02-29T14:31:06Z", 99.98, 100.02),
+                          q("2016-02-29T14:31:08.5Z", 99.99, 100.01)])
+    out = quotes.time_weighted_spread(frame, end)
+    assert out["quotes"] == 3
+    seconds = np.array([6 - 0.123456789, 2.5, 1.5])
+    assert out["spread_cents"] == pytest.approx(float((np.array([2.0, 4.0, 2.0]) * seconds).sum() / seconds.sum()))
+
+
+def test_window_reads_a_page_with_mixed_time_formats(monkeypatch):
+    page = {"quotes": [q("2016-02-29T14:31:00Z", 99.99, 100.01), q("2016-02-29T14:31:05.25Z", 99.99, 100.03)],
+            "next_page_token": None}
+    monkeypatch.setattr(minute, "_get", lambda path, params, session=None: page)
+    out = quotes.window("SPY", pd.Timestamp("2016-02-29"), "09:31")
+    assert out["quotes"] == 2 and out["complete"] is True

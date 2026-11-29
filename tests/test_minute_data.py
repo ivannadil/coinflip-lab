@@ -25,6 +25,7 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setenv(minute.KEY_ENV, FAKE_KEY)
     monkeypatch.setenv(minute.SECRET_ENV, FAKE_SECRET)
     monkeypatch.setattr(minute._throttle, "gap", 0.0)
+    monkeypatch.setattr(minute, "_market_open_now", lambda: False)      # tests must not depend on the clock
     return tmp_path
 
 
@@ -44,10 +45,42 @@ def test_keys_must_exist_and_must_be_paper_keys(monkeypatch):
     assert minute._credentials() == (FAKE_KEY, "s")                     # falls back to the .env values
 
 
-def test_only_the_stock_data_host_is_ever_called(sandbox):
-    with pytest.raises(minute.MinuteDataError, match="outside"):
-        minute._get("/v2/orders", {})
+def test_only_stock_bars_and_quotes_on_the_data_host_can_be_asked_for(sandbox):
+    for path in ("/v2/orders", "/v2/stocks/../../v1beta1/news", "/v2/stocks/SPY/trades", "/v2/stocks/spy/bars",
+                 "/v2/stocks/SPY/bars/../../x", "/v1/corporate-actions", "/v2/stocks//bars"):
+        with pytest.raises(minute.MinuteDataError, match="outside"):
+            minute._get(path, {})
     assert minute.DATA_HOST == "https://data.alpaca.markets"
+
+
+def test_a_symbol_must_look_like_a_ticker(sandbox):
+    for bad in ("../daily", "SPY/../X", "", "spy", "S P", "TOOLONGTICKER", None):
+        with pytest.raises(minute.MinuteDataError, match="not a ticker"):
+            minute._symbol(bad)
+        with pytest.raises(minute.MinuteDataError):
+            minute._year_path(bad, 2024)
+    assert minute._symbol("BRK.B") == "BRK.B" and minute._symbol("SPY") == "SPY"
+    with pytest.raises(minute.MinuteDataError, match="not a ticker"):
+        minute.load("../daily")
+    with pytest.raises(minute.MinuteDataError, match="not a ticker"):
+        minute.fetch("../x", "2024-01-02", "2024-01-02")
+
+
+def test_a_redirect_is_refused_so_the_keys_cannot_travel(sandbox):
+    session = FakeSession([FakeResponse(302, {"message": "moved"})])
+    with pytest.raises(minute.MinuteDataError, match="redirect") as err:
+        minute._get("/v2/stocks/SPY/bars", {}, session)
+    assert session.calls[0]["allow_redirects"] is False and len(session.calls) == 1
+    assert FAKE_KEY not in str(err.value) and FAKE_SECRET not in str(err.value)
+
+
+def test_a_strange_answer_is_refused_cleanly(sandbox):
+    with pytest.raises(minute.MinuteDataError, match="not JSON"):
+        minute._get("/v2/stocks/SPY/bars", {}, FakeSession([FakeResponse(200, ValueError("no json"))]))
+    with pytest.raises(minute.MinuteDataError, match="unexpected body"):
+        minute._get("/v2/stocks/SPY/bars", {}, FakeSession([FakeResponse(200, ["a", "list"])]))
+    with pytest.raises(minute.MinuteDataError, match="HTTP 400"):
+        minute._get("/v2/stocks/SPY/bars", {}, FakeSession([FakeResponse(400, ["a", "list"])]))
 
 
 class FakeResponse:
@@ -64,8 +97,9 @@ class FakeSession:
     def __init__(self, responses):
         self.responses, self.calls = list(responses), []
 
-    def get(self, url, params=None, headers=None, timeout=None):
-        self.calls.append({"url": url, "params": dict(params or {}), "headers": dict(headers or {})})
+    def get(self, url, params=None, headers=None, timeout=None, allow_redirects=True):
+        self.calls.append({"url": url, "params": dict(params or {}), "headers": dict(headers or {}),
+                           "allow_redirects": allow_redirects})
         return self.responses.pop(0)
 
 
@@ -162,3 +196,118 @@ def test_load_returns_new_york_time_and_respects_the_dates(sandbox):
     assert list(minute.load("SPY", end="2024-01-02")["o"]) == [100.0]
     with pytest.raises(FileNotFoundError):
         minute.load("QQQ")
+
+
+def test_a_year_fetched_from_a_late_start_or_returned_empty_is_fetched_again(sandbox, monkeypatch):
+    monkeypatch.setattr(minute, "_market_open_now", lambda: False)
+    this_year = minute._latest_allowed().year
+    past = this_year - 1
+    calls = []
+
+    def fake_fetch(symbol, start, end=None, feed="sip"):
+        calls.append(start)
+        if len(calls) == 3:                                             # the third call comes back empty
+            return pd.DataFrame(columns=minute.COLUMNS)
+        return pd.DataFrame([bar(f"{pd.Timestamp(start).year}-06-03T14:30:00Z")])[minute.COLUMNS]
+
+    monkeypatch.setattr(minute, "fetch", fake_fetch)
+    minute.download(["SPY"], start=f"{past}-06-03", verbose=False)        # a late start: the past year is partial
+    manifest = json.loads(minute.MANIFEST.read_text())
+    assert manifest[f"SPY/{past}"]["complete_year"] is False
+    minute.download(["SPY"], start=f"{past}-01-01", verbose=False)        # asked again from January: fetched again
+    assert calls[2] == f"{past}-01-01"
+    manifest = json.loads(minute.MANIFEST.read_text())
+    assert manifest[f"SPY/{past}"]["rows"] == 0 and manifest[f"SPY/{past}"]["complete_year"] is False   # empty: not finished
+    calls.clear()
+    minute.download(["SPY"], start=f"{past}-01-01", verbose=False)
+    assert calls[0] == f"{past}-01-01"                                    # so it is asked for once more
+    assert json.loads(minute.MANIFEST.read_text())[f"SPY/{past}"]["complete_year"] is True
+    assert not minute.MANIFEST.with_suffix(".json.tmp").exists()
+
+
+def test_nothing_is_downloaded_while_the_market_is_open(sandbox, monkeypatch):
+    monkeypatch.setattr(minute, "_market_open_now", lambda: True)
+    monkeypatch.setattr(minute, "fetch", lambda *a, **k: pytest.fail("fetch must not be called"))
+    with pytest.raises(minute.MinuteDataError, match="market is open"):
+        minute.download(["SPY"], verbose=False)
+
+
+def test_market_open_now_follows_the_calendar(monkeypatch):
+    class Clock(pd.Timestamp):
+        pass
+
+    def at(text):
+        monkeypatch.setattr(minute.pd.Timestamp, "now", classmethod(lambda cls, tz=None: pd.Timestamp(text, tz=tz)))
+        return minute._market_open_now()
+
+    assert at("2026-11-25 10:00") is True          # a Wednesday session
+    assert at("2026-11-25 09:29") is False
+    assert at("2026-11-25 16:19") is True and at("2026-11-25 16:21") is False
+    assert at("2026-11-26 11:00") is False         # Thanksgiving
+    assert at("2026-11-27 13:10") is True and at("2026-11-27 13:30") is False   # early close at 13:00
+    assert at("2026-11-28 11:00") is False         # Saturday
+
+
+def test_the_same_data_gives_the_same_file(sandbox, monkeypatch):
+    monkeypatch.setattr(minute, "_market_open_now", lambda: False)
+    this_year = minute._latest_allowed().year
+    monkeypatch.setattr(minute, "fetch", lambda symbol, start, end=None, feed="sip":
+                        pd.DataFrame([bar(f"{this_year}-03-02T14:30:00Z")])[minute.COLUMNS])
+    minute.download(["SPY"], start=f"{this_year}-01-01", verbose=False)
+    first = json.loads(minute.MANIFEST.read_text())[f"SPY/{this_year}"]["sha256"]
+    import time as _time
+    _time.sleep(1.1)
+    minute.download(["SPY"], start=f"{this_year}-01-01", verbose=False)
+    assert json.loads(minute.MANIFEST.read_text())[f"SPY/{this_year}"]["sha256"] == first
+
+
+def _store_minutes(folder, year, rows):
+    folder.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows)[minute.COLUMNS].to_csv(folder / f"{year}.csv.gz", index=False, compression="gzip")
+
+
+def test_check_puts_the_daily_bars_back_on_the_raw_scale_before_comparing(sandbox, monkeypatch):
+    """Raw minute prices 200, 200, then 100, 100 after a 2-for-1 split. The daily file is
+    split-adjusted (100 throughout) and records the split. The check must agree, not complain."""
+    days = ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]
+    raw = [200.0, 200.0, 100.0, 100.0]
+    rows = []
+    for d, price in zip(days, raw):
+        for k in range(390):
+            ts = (pd.Timestamp(f"{d} 09:30", tz="America/New_York") + pd.Timedelta(minutes=k)).tz_convert("UTC")
+            rows.append({"t": ts.strftime("%Y-%m-%dT%H:%M:%SZ"), "o": price, "h": price, "l": price, "c": price,
+                         "v": 100, "n": 1, "vw": price})
+    _store_minutes(minute.MINUTE_DIR / "SPLT", 2024, rows)
+    index = pd.DatetimeIndex(days)
+    daily = pd.DataFrame({"open": 100.0, "high": 100.0, "low": 100.0, "close": 100.0, "adj_close": 100.0,
+                          "volume": [78000.0, 78000.0, 39000.0, 39000.0], "dividend": 0.0,
+                          "split": [0.0, 0.0, 2.0, 0.0]}, index=index)
+    from qlab.data import store
+    monkeypatch.setattr(store, "load", lambda name: daily)
+    out = minute.check("SPLT", expected_start="2024-01-02")
+    assert out["ok"] is True and out["sessions"] == 4 and out["sessions_with_no_bars"] == 0
+    assert out["share_of_days_within_10bps"]["close"] == 1.0 and out["share_of_days_within_10bps"]["open"] == 1.0
+    assert out["splits_since_start"] == {"2024-01-04": 2.0}
+    assert out["volume_vs_daily_median"] == pytest.approx(1.0)
+    wrong = daily.assign(split=0.0)                                       # the same file without the split record
+    monkeypatch.setattr(store, "load", lambda name: wrong)
+    bad = minute.check("SPLT", expected_start="2024-01-02")
+    assert bad["ok"] is False and bad["share_of_days_within_10bps"]["close"] == 0.5
+
+
+def test_check_sees_a_missing_first_stretch_and_thin_days(sandbox, monkeypatch):
+    days = ["2024-01-03", "2024-01-04"]                                  # 2024-01-02 was never stored
+    rows = []
+    for d in days:
+        for k in range(390 if d == "2024-01-03" else 100):               # the second day has 100 of 390 minutes
+            ts = (pd.Timestamp(f"{d} 09:30", tz="America/New_York") + pd.Timedelta(minutes=k)).tz_convert("UTC")
+            rows.append({"t": ts.strftime("%Y-%m-%dT%H:%M:%SZ"), "o": 50.0, "h": 50.0, "l": 50.0, "c": 50.0, "v": 10, "n": 1, "vw": 50.0})
+    _store_minutes(minute.MINUTE_DIR / "THIN", 2024, rows)
+    index = pd.DatetimeIndex(["2024-01-02", "2024-01-03", "2024-01-04"])
+    daily = pd.DataFrame({"open": 50.0, "high": 50.0, "low": 50.0, "close": 50.0, "adj_close": 50.0, "volume": 3900.0,
+                          "dividend": 0.0, "split": 0.0}, index=index)
+    from qlab.data import store
+    monkeypatch.setattr(store, "load", lambda name: daily)
+    out = minute.check("THIN", expected_start="2024-01-02")
+    assert out["sessions"] == 3 and out["sessions_with_no_bars"] == 1 and out["ok"] is False
+    assert out["share_of_expected_minutes"] == pytest.approx(490 / 1170)

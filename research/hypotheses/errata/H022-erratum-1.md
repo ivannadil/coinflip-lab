@@ -16,6 +16,11 @@ first lockbox session. The pre-lockbox test has **74 trades**. That is still abo
   75 trades, mean +5.62% a year, t = 2.97. Run by the auditor and counted as a trial for this family in the
   ledger.
 
+**3. "The four-fund basket has exactly 60 entries".** For the same reason as point 1, the four-fund neighbour
+has 58 trades inside the pre-lockbox test, not 60 (found by the code review of 2026-11-29). A neighbour is not
+held to gate G1's minimum, so nothing changes; had the baseline used four funds it would have been two trades
+short of that minimum.
+
 **Effect:** none on any gate. H022 fails G3, G8 and G9 under either reading.
 
 Lesson for future cards: give the count of trades inside the test window, and name the window a warm-up is

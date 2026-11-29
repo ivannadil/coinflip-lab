@@ -170,9 +170,11 @@ def run_prelock(hyp_id: str, rerun: bool = False) -> dict:
         row = {"label": nb["label"], "params": nb["params"],
                **{k: e2["metrics"][k] for k in ("mean_excess_annual", "sharpe", "t_hac", "sr_daily", "trades", "years")}}
         ev["neighbours"].append(row)
+        # a neighbour on another fund is recorded with the fingerprint of the data it really used
+        names2 = sorted(set(s2.symbols) | set(b2)) + ["VIX", "^IRX"]
         ledger.record_trial(con, kind="neighbour", label=nb["label"], params=s2.params,
                             metrics={k: row[k] for k in ("mean_excess_annual", "sharpe", "t_hac", "sr_daily", "trades")},
-                            **common)
+                            **{**common, "data_fingerprint": store.dataset_fingerprint(names2)})
 
     fam = [t.get("sr_daily") for t in ledger.family_trials(con, meta["family"]) if t.get("sr_daily") is not None]
     n_family, n_lab = ledger.count_trials(con, meta["family"]), ledger.count_trials(con)

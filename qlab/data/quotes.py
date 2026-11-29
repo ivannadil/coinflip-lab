@@ -52,7 +52,7 @@ def time_weighted_spread(quotes: pd.DataFrame, window_end: pd.Timestamp) -> dict
     q = quotes[(quotes["ap"] > 0) & (quotes["bp"] > 0) & (quotes["ap"] >= quotes["bp"])].copy()
     if q.empty:
         return None
-    t = pd.to_datetime(q["t"], utc=True)
+    t = pd.to_datetime(q["t"], utc=True, format="ISO8601")
     q = q.assign(t=t).sort_values("t")
     until = q["t"].shift(-1).fillna(window_end)
     seconds = (until - q["t"]).dt.total_seconds().clip(lower=0.0).to_numpy()
@@ -85,7 +85,7 @@ def window(symbol: str, day: pd.Timestamp, moment: str) -> dict | None:
     if not frames:
         return None
     quotes = pd.concat(frames, ignore_index=True)
-    last_seen = pd.to_datetime(quotes["t"], utc=True).max()
+    last_seen = pd.to_datetime(quotes["t"], utc=True, format="ISO8601").max()
     out = time_weighted_spread(quotes, end if complete else last_seen)
     if out is not None:
         out["complete"] = bool(complete)

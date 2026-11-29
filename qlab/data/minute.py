@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -41,6 +42,17 @@ NY = "America/New_York"
 
 class MinuteDataError(RuntimeError):
     pass
+
+
+_SYMBOL = re.compile(r"[A-Z][A-Z0-9.\-]{0,9}")
+_PATH = re.compile(r"/v2/stocks/[A-Z][A-Z0-9.\-]{0,9}/(bars|quotes)")
+
+
+def _symbol(symbol: str) -> str:
+    """A ticker and nothing else: it becomes part of a URL and of a folder name."""
+    if not isinstance(symbol, str) or not _SYMBOL.fullmatch(symbol):
+        raise MinuteDataError(f"not a ticker symbol: {symbol!r}")
+    return symbol
 
 
 def _env_file_values(path: Path) -> dict[str, str]:
@@ -86,28 +98,38 @@ _throttle = _Throttle(MAX_CALLS_PER_MINUTE)
 def _get(path: str, params: dict, session=None) -> dict:
     """One GET to the data host. Errors carry the status and Alpaca's message, never a header."""
     import requests
+    if not _PATH.fullmatch(path):
+        raise MinuteDataError("refusing a request outside Alpaca's stock bars and quotes API")
     url = DATA_HOST + path
-    if not url.startswith(DATA_HOST + "/v2/stocks/"):
-        raise MinuteDataError("refusing a request outside Alpaca's stock market-data API")
     key, secret = _credentials()
     headers = {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret, "accept": "application/json"}
     http = session or requests
     for attempt in range(6):
         _throttle.wait()
         try:
-            resp = http.get(url, params=params, headers=headers, timeout=40)
+            # never follow a redirect: the key and secret would travel with it to another host
+            resp = http.get(url, params=params, headers=headers, timeout=40, allow_redirects=False)
         except requests.RequestException as exc:      # network trouble: wait and retry
             if attempt == 5:
                 raise MinuteDataError(f"network error talking to Alpaca's data API: {type(exc).__name__}") from None
             time.sleep(2 + 3 * attempt)
             continue
         if resp.status_code == 200:
-            return resp.json()
+            try:
+                body = resp.json()
+            except ValueError:
+                raise MinuteDataError("Alpaca data API answered HTTP 200 with a body that is not JSON") from None
+            if not isinstance(body, dict):
+                raise MinuteDataError("Alpaca data API answered HTTP 200 with an unexpected body")
+            return body
+        if 300 <= resp.status_code < 400:
+            raise MinuteDataError(f"Alpaca data API answered with a redirect (HTTP {resp.status_code}); it is not followed")
         if resp.status_code in (429, 500, 502, 503, 504) and attempt < 5:
             time.sleep(5 + 5 * attempt)
             continue
         try:
-            message = str(resp.json().get("message", ""))[:200]
+            body = resp.json()
+            message = str(body.get("message", ""))[:200] if isinstance(body, dict) else ""
         except ValueError:
             message = ""
         raise MinuteDataError(f"Alpaca data API answered HTTP {resp.status_code}: {message}")
@@ -121,7 +143,7 @@ def _latest_allowed() -> datetime:
 def _regular_session(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty:
         return df
-    ny = pd.to_datetime(df["t"], utc=True).dt.tz_convert(NY)
+    ny = pd.to_datetime(df["t"], utc=True, format="ISO8601").dt.tz_convert(NY)
     minutes = ny.dt.hour * 60 + ny.dt.minute
     return df[(minutes >= 9 * 60 + 30) & (minutes <= 16 * 60)].reset_index(drop=True)
 
@@ -129,6 +151,7 @@ def _regular_session(df: pd.DataFrame) -> pd.DataFrame:
 def fetch(symbol: str, start: str, end: str | None = None, feed: str = "sip") -> pd.DataFrame:
     """Regular-session one-minute bars for one symbol between two dates (inclusive), raw prices."""
     import requests
+    _symbol(symbol)
     stop = pd.Timestamp(end, tz="UTC") + pd.Timedelta(days=1) if end else pd.Timestamp(_latest_allowed())
     stop = min(stop, pd.Timestamp(_latest_allowed()))
     params = {"timeframe": "1Min", "start": pd.Timestamp(start, tz="UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -155,7 +178,18 @@ def fetch(symbol: str, start: str, end: str | None = None, feed: str = "sip") ->
 
 
 def _year_path(symbol: str, year: int) -> Path:
-    return MINUTE_DIR / symbol / f"{year}.csv.gz"
+    return MINUTE_DIR / _symbol(symbol) / f"{int(year)}.csv.gz"
+
+
+def _market_open_now() -> bool:
+    """True from the open of a session until twenty minutes after its close (New York time)."""
+    now = pd.Timestamp.now(tz=NY)
+    today = now.normalize().tz_localize(None)
+    if len(cal.sessions(today, today)) == 0:
+        return False
+    close = cal.session_close(today)
+    close = close.tz_convert(NY) if close.tzinfo is not None else close.tz_localize(NY)
+    return now.replace(hour=9, minute=30, second=0, microsecond=0) <= now <= close + pd.Timedelta(minutes=20)
 
 
 def _read_manifest() -> dict:
@@ -172,12 +206,21 @@ def _record(symbol: str, year: int, df: pd.DataFrame, path: Path, feed: str, com
         "retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "path": str(path.relative_to(config.ROOT)) if path.is_relative_to(config.ROOT) else str(path),
     }
-    MANIFEST.write_text(json.dumps(manifest, indent=1, sort_keys=True))
+    scratch = MANIFEST.with_suffix(".json.tmp")          # write whole, then swap: a crash cannot leave half a file
+    scratch.write_text(json.dumps(manifest, indent=1, sort_keys=True))
+    os.replace(scratch, MANIFEST)
 
 
 def download(symbols: list[str], start: str = FIRST_DAY, feed: str = "sip", verbose: bool = True) -> dict:
     """Fetch every missing year for each symbol. A finished past year is never fetched twice;
-    the current year is fetched again each time (its file is replaced)."""
+    the current year is fetched again each time (its file is replaced). A past year counts as
+    finished only if it was asked for from its first of January and came back with bars: a year
+    fetched from a later start date, or one that came back empty, is fetched again next time.
+    Refuses to run while the market is open, so that no half-finished day is ever stored."""
+    if _market_open_now():
+        raise MinuteDataError("the market is open: minute bars are downloaded only when it is closed")
+    for symbol in symbols:
+        _symbol(symbol)
     MINUTE_DIR.mkdir(parents=True, exist_ok=True)
     this_year = _latest_allowed().year
     done = _read_manifest()
@@ -193,8 +236,9 @@ def download(symbols: list[str], start: str = FIRST_DAY, feed: str = "sip", verb
             first = max(pd.Timestamp(start), pd.Timestamp(f"{year}-01-01")).strftime("%Y-%m-%d")
             df = fetch(symbol, first, f"{year}-12-31" if year < this_year else None, feed)
             path.parent.mkdir(parents=True, exist_ok=True)
-            df.to_csv(path, index=False, compression="gzip")
-            _record(symbol, year, df, path, feed, complete=year < this_year)
+            df.to_csv(path, index=False, compression={"method": "gzip", "mtime": 0})   # mtime 0: the same data gives the same file
+            _record(symbol, year, df, path, feed,
+                    complete=year < this_year and first == f"{year}-01-01" and len(df) > 0)
             total += len(df)
             if verbose:
                 print(f"  {symbol} {year}: {len(df):,} bars", flush=True)
@@ -204,7 +248,7 @@ def download(symbols: list[str], start: str = FIRST_DAY, feed: str = "sip", verb
 
 def load(symbol: str, start: str | None = None, end: str | None = None) -> pd.DataFrame:
     """Stored bars for one symbol, indexed by New York time (the start of each minute)."""
-    folder = MINUTE_DIR / symbol
+    folder = MINUTE_DIR / _symbol(symbol)
     files = sorted(folder.glob("*.csv.gz")) if folder.exists() else []
     lo = pd.Timestamp(start).year if start else None
     hi = pd.Timestamp(end).year if end else None
@@ -213,7 +257,7 @@ def load(symbol: str, start: str | None = None, end: str | None = None) -> pd.Da
     if not frames:
         raise FileNotFoundError(f"no minute bars stored for {symbol}")
     df = pd.concat(frames, ignore_index=True)
-    df.index = pd.to_datetime(df.pop("t"), utc=True).dt.tz_convert(NY)
+    df.index = pd.to_datetime(df.pop("t"), utc=True, format="ISO8601").dt.tz_convert(NY)
     df.index.name = "time"
     if start:
         df = df[df.index >= pd.Timestamp(start, tz=NY)]
@@ -222,12 +266,16 @@ def load(symbol: str, start: str | None = None, end: str | None = None) -> pd.Da
     return df
 
 
-def check(symbol: str) -> dict:
+def check(symbol: str, expected_start: str | None = None) -> dict:
     """Coverage and a comparison with the lab's daily bars (a different source, Yahoo).
 
-    For every session: how many regular minutes have a bar (390 expected, fewer on an early
+    For every session: how many regular minutes have a bar (390 expected, 210 on an early
     close), and how far the minutes' own open, high, low and last price are from the daily bar.
-    Prices here are raw, so the daily file's raw open/high/low/close columns are the comparison."""
+    Minute prices are raw. The daily file's open, high, low and close are adjusted for splits,
+    so they are first put back on the raw scale with the file's own `split` column (a price
+    before a split is multiplied by every later split ratio).
+    Sessions are counted from `expected_start` (default: the later of 2016-01-01 and the fund's
+    first daily bar), so a missing first stretch shows up as empty sessions."""
     from . import store
     bars = load(symbol)
     minute_of_day = bars.index.hour * 60 + bars.index.minute
@@ -238,16 +286,22 @@ def check(symbol: str) -> dict:
     grouped = regular.groupby(day)
     per_day = pd.DataFrame({"bars": grouped["c"].size(), "o": grouped["o"].first(), "h": grouped["h"].max(),
                             "l": grouped["l"].min(), "last": grouped["c"].last(), "v": grouped["v"].sum()})
-    sessions = cal.sessions(per_day.index[0], per_day.index[-1])
+    daily_all = store.load(symbol)
+    start = pd.Timestamp(expected_start) if expected_start else max(pd.Timestamp(FIRST_DAY), daily_all.index[0])
+    sessions = cal.sessions(min(start, per_day.index[0]), per_day.index[-1])
     expected = pd.Series([210 if cal.is_early_close(s) else 390 for s in sessions], index=sessions)
     have = per_day["bars"].reindex(sessions).fillna(0)
-    daily = store.load(symbol).reindex(sessions)
+    ratio = daily_all["split"].where(daily_all["split"] > 0, 1.0) if "split" in daily_all else pd.Series(1.0, index=daily_all.index)
+    later_splits = ratio[::-1].cumprod()[::-1].shift(-1).fillna(1.0)     # product of the split ratios after each day
+    daily = daily_all.reindex(sessions)
+    to_raw = later_splits.reindex(sessions)
     rel = lambda a, b: ((a - b).abs() / b)                      # noqa: E731
-    cmp = pd.DataFrame({"open": rel(per_day["o"].reindex(sessions), daily["open"]),
-                        "high": rel(per_day["h"].reindex(sessions), daily["high"]),
-                        "low": rel(per_day["l"].reindex(sessions), daily["low"]),
-                        "close": rel(per_day["last"].reindex(sessions), daily["close"])})
-    return {
+    cmp = pd.DataFrame({"open": rel(per_day["o"].reindex(sessions), daily["open"] * to_raw),
+                        "high": rel(per_day["h"].reindex(sessions), daily["high"] * to_raw),
+                        "low": rel(per_day["l"].reindex(sessions), daily["low"] * to_raw),
+                        "close": rel(per_day["last"].reindex(sessions), daily["close"] * to_raw)})
+    volume_ratio = per_day["v"].reindex(sessions) / (daily["volume"] / to_raw)
+    out = {
         "symbol": symbol, "first": str(sessions[0].date()), "last": str(sessions[-1].date()),
         "sessions": int(len(sessions)), "sessions_with_no_bars": int((have == 0).sum()),
         "share_of_expected_minutes": float(have.sum() / expected.sum()),
@@ -255,5 +309,11 @@ def check(symbol: str) -> dict:
         "worst_sessions": {str(k.date()): int(v) for k, v in (have / expected).nsmallest(3).mul(100).round().items()},
         "median_gap_bps": {k: float(cmp[k].median() * 1e4) for k in cmp},
         "share_of_days_within_10bps": {k: float((cmp[k] <= 1e-3).mean()) for k in cmp},
-        "volume_vs_daily_median": float((per_day["v"].reindex(sessions) / daily["volume"]).median()),
+        "share_of_days_within_50bps": {k: float((cmp[k] <= 5e-3).mean()) for k in cmp},
+        "volume_vs_daily_median": float(volume_ratio.median()),
+        "splits_since_start": {str(k.date()): float(v) for k, v in ratio[(ratio != 1.0) & (ratio.index >= sessions[0])].items()},
     }
+    out["ok"] = bool(out["sessions_with_no_bars"] == 0 and out["share_of_expected_minutes"] >= 0.98
+                     and out["share_of_days_within_50bps"]["close"] >= 0.99
+                     and out["share_of_days_within_50bps"]["open"] >= 0.99)
+    return out

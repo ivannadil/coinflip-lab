@@ -210,14 +210,18 @@ def cmd_minute(args) -> int:
         bad = 0
         for sym in symbols:
             r = minute.check(sym)
-            ok = r["share_of_expected_minutes"] >= 0.98 and r["sessions_with_no_bars"] == 0
-            bad += not ok
-            print(f"  {'OK ' if ok else 'LOOK'} {sym:5s} {r['first']} .. {r['last']}  {r['share_of_expected_minutes']:.2%} of minutes, "
+            bad += not r["ok"]
+            splits = f"; splits {r['splits_since_start']}" if r["splits_since_start"] else ""
+            print(f"  {'OK ' if r['ok'] else 'LOOK'} {sym:5s} {r['first']} .. {r['last']}  {r['share_of_expected_minutes']:.2%} of minutes, "
                   f"{r['sessions_with_no_bars']} empty sessions; within 10 bp of the daily bar on "
-                  f"{r['share_of_days_within_10bps']['close']:.1%} of closes, {r['share_of_days_within_10bps']['open']:.1%} of opens; "
-                  f"volume {r['volume_vs_daily_median']:.0%} of the daily figure")
+                  f"{r['share_of_days_within_10bps']['close']:.1%} of closes and {r['share_of_days_within_10bps']['open']:.1%} of opens "
+                  f"(within 50 bp: {r['share_of_days_within_50bps']['close']:.1%}, {r['share_of_days_within_50bps']['open']:.1%}); "
+                  f"volume {r['volume_vs_daily_median']:.0%} of the daily figure{splits}", flush=True)
         return 1 if bad else 0
     except minute.MinuteDataError as exc:
+        print(f"  refused: {exc}")
+        return 1
+    except FileNotFoundError as exc:
         print(f"  refused: {exc}")
         return 1
 

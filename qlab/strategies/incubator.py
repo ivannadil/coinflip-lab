@@ -396,8 +396,22 @@ class RebalanceFlowOneSide(RebalanceFlow):
         """Coin-flip twin: the parent's twin (same window sessions, a monthly coin picks
         stock or bond), with the other side's picks left in cash. So in each month the
         coin decides whether this side is held over the whole window. Tests the drift
-        signal against the plain month-end calendar."""
-        return self._drop_other(*super().null_weights(panel, rng))
+        signal against the plain month-end calendar.
+
+        Built from the parent's two-sided holdings on purpose. Until 2026-11-29 it called
+        the parent's twin, which reads `self.weights`, here already one-sided: the twin was
+        then a random half of this strategy's own trades and could never hold a session the
+        strategy did not (found in review before any card used this class)."""
+        st, bd = self.params["stock"], self.params["bond"]
+        wn, wd = RebalanceFlow.weights(self, panel)
+        held = (wn[st] + wn[bd]) > 0
+        months = panel.sessions.to_period("M")
+        flip = pd.Series(rng.random(len(months.unique())) < 0.5, index=months.unique())
+        pick_stock = pd.Series(flip.reindex(months).to_numpy(), index=panel.sessions)
+        for frame in (wn, wd):
+            frame[st] = (held & pick_stock).astype(float).to_numpy()
+            frame[bd] = (held & ~pick_stock).astype(float).to_numpy()
+        return self._drop_other(wn, wd)
 
 
 def load_macro_dates(reports=("CPI", "EMPSIT")) -> pd.DatetimeIndex:
@@ -420,6 +434,9 @@ class MacroEventDay(EventDay):
 
     def _flags(self, panel):
         reports = tuple(r.strip() for r in str(self.params["reports"]).split(","))
+        unknown = set(reports) - {"CPI", "EMPSIT"}
+        if unknown or not reports:
+            raise ValueError(f"macro_event_day: unknown report name(s) {sorted(unknown)}; known: CPI, EMPSIT")
         return pd.Series(panel.sessions.isin(load_macro_dates(reports)), index=panel.sessions)
 
 

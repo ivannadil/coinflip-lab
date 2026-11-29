@@ -13,6 +13,7 @@ import yaml
 from .. import config
 
 REQUIRED = ["id", "title", "family", "status", "novelty", "strategy", "params", "null", "t_hurdle"]
+NULL_KINDS = {"shift", "custom", "paired_night_day", "n/a"}
 CARD_DIR = config.RESEARCH / "hypotheses"
 
 
@@ -45,6 +46,8 @@ def parse(path: Path) -> Card:
         raise ValueError(f"{path.name}: missing fields {missing}")
     if len(meta.get("neighbors") or []) > 4:
         raise ValueError(f"{path.name}: at most four pre-declared neighbours")
+    if meta["null"] not in NULL_KINDS:      # a misspelt kind would otherwise fall back to the time-shift twins
+        raise ValueError(f"{path.name}: unknown coin-flip twin {meta['null']!r}; known: {sorted(NULL_KINDS)}")
     return Card(path, meta, body.strip())
 
 
