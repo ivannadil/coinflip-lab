@@ -243,3 +243,19 @@ stays where it is.
 `(1 + night - rf_night) x (1 + day) - 1`, over the days both exist, with a Newey-West t-statistic for the alpha
 (`floor(4 x (n/100)^(2/9))` lags). NaN with fewer than 10 days or without SPY on the panel. `alpha_annual` is the
 daily alpha x 252. SPY's `day` is open to close (P8).
+
+## C. Costs at the official open (`costs.py`, page section 5, version 1.3)
+
+**C1. "Without a measured auction value for the key"** means the key has no auction value in any year; a key with
+values for other years uses the nearest sampled year (the earlier on a tie), as the spread table does.
+
+**C2. The fallbacks follow the page's order:** the auction value, else the 09:31 quoted `open` half-spread, else half
+a cent over the open, even when the key has a `rest` value. Without an auction table (the file missing, or the round's
+snapshot marked `{"absent": true}`), bar 0 is charged exactly as round 1 ran: the quoted `open`, else the key's `rest`,
+else half a cent. `StockCostModel.open_rule` says which applied (`auction` or `quoted_open`), and `sources` names the
+files and their hashes.
+
+**C3. One table per round.** The league-4 runner copies the auction file next to its spread snapshot when a round
+begins (or writes the `absent` marker if the file is not there yet), loads both snapshots, and puts both in each run's
+data fingerprint. A round therefore never mixes two versions of either table; to take a newer auction table into a
+round, its snapshot must be removed before the round's first run.
