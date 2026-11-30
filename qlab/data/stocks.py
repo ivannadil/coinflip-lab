@@ -515,7 +515,8 @@ BARS15_DIR = ROOT / "bars15"
 MANIFEST15 = ROOT / "manifest15.json"
 
 
-def download_bars15(plan: pd.DataFrame | None = None, verbose: bool = True) -> dict:
+def download_bars15(plan: pd.DataFrame | None = None, verbose: bool = True, first_year: int = 2016,
+                    last_year: int = 2026) -> dict:
     """Alpaca's own 15-minute bars for every key and year in the minute plan, regular session only (bars that
     start from 09:30 up to, not including, 16:00 New York time). They equal the one-minute bars added up (checked on
     AAPL, 2026-11-29) and are about thirty times smaller, so league 4's 15- and 30-minute panels are built from them
@@ -524,7 +525,9 @@ def download_bars15(plan: pd.DataFrame | None = None, verbose: bool = True) -> d
     _guard()
     plan = minute_plan() if plan is None else plan
     done = json.loads(MANIFEST15.read_text()) if MANIFEST15.exists() else {}
-    jobs = [(r.key, r.ticker, r.asof, y) for r in plan.itertuples() for y in r.years]
+    # year by year, so the earliest stretches (league 4's round 1, then round 2) are complete first
+    jobs = sorted(((r.key, r.ticker, r.asof, y) for r in plan.itertuples() for y in r.years if first_year <= y <= last_year),
+                  key=lambda j: (j[3], j[0]))
     refused = []
     with requests.Session() as session:
         for n, (key, ticker, asof, year) in enumerate(jobs, 1):
