@@ -1,4 +1,4 @@
-# Measurement conventions for stock tests (league 4, version 1.6, 2026-11-29)
+# Measurement conventions for stock tests (version 1.7, 2026-11-30; league 4's rounds and final are 1.6)
 
 The daily conventions are in `CONVENTIONS.md` and the intraday ones in `CONVENTIONS-INTRADAY.md`. This page defines
 how a rule that picks among many stocks is simulated and measured. An auditor should be able to reproduce any number
@@ -224,6 +224,10 @@ the span, section 4's rule ends the twin's trade.
   (`(1 + night) x (1 + day) - 1`) over the 60 sessions before d, with at least 40 of them present; otherwise unknown.
   The quintiles are those of the keys in day d's universe whose volatility is known (quintile 1 the calmest).
   It uses earlier days only, like everything a rule could have known.
+- From version 1.7 the quintiles are measured on the whole panel, history included, and then cut to the scored
+  sessions (`twin_test(..., quintiles=...)`, passed by `qlab.research.league4.run_scored` by default). Before 1.7 they
+  were measured on the scored slice alone, so the first ~40 sessions of each stretch had no volatility and drew from
+  every volatility level.
 - If the rule's key has an unknown volatility, the twin draws from the eligible keys with unknown volatility, or,
   if there are none, from all eligible keys. If the rule's quintile has no eligible key left, the twin draws from
   the nearest quintile that has one (the calmer one on a tie). If no key at all is eligible, the trade is dropped from
@@ -353,3 +357,17 @@ unknown parameters. The rule gets the rules view only.
 4. **`known` flags on a day without a daily bar** (`exdate`, `added`, `removed`) still come from the event records
    (corporate actions and membership spells), never from the missing bar: a dividend, split or spin-off dated on an
    outage or halt day is flagged as usual. This is what the engine does; the D08 re-audit asked for it in writing.
+
+## Changes from version 1.6 to 1.7 (2026-11-30, after league 4's final, on the owner's yes)
+
+1. **The twins' volatility quintiles are measured with the history before the scored slice** (section 9). Under 1.6
+   they were measured on the slice alone, so the first ~40 sessions of each stretch had no known volatility. Twins of
+   trades in those sessions drew from every volatility level, which favours a rule that picks jumpy stocks a little
+   (the D09 red-team memo, section 10). Found by the red team; the owner said yes to fixing it on 2026-11-30 ("Yes, fix
+   them", the bot's list of remaining review fixes, which named it). Improvement bank entry B008.
+2. **What is not re-run.** League 4's rounds and its once-only final stay under 1.6 as published (`run_round` and
+   `run_final` pass `twin_vol_history=False`). Re-scoring the final would open its held-back data a second time, and no
+   verdict could change: every league-4 rule that failed its twins also failed another condition. New leagues, and the
+   stock bot's weekly live test against 500 twins, use 1.7.
+3. **Nothing else changes.** The panel's own rules (sections 1 to 8) are as in 1.6, so a panel still records
+   `conventions: 1.6` in its meta and its data fingerprint is unchanged.

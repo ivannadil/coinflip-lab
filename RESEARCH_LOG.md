@@ -491,3 +491,59 @@ stocks (two downloads, his yes), a day-at-a-time engine, measured stock spreads,
   edge found (beat its twins in 2016-19, 2020-21 and 2022-26), but two auction trades a night cost more than it earns.
   D09's picks beat 92 to 98% of random same-volatility stocks in all three periods, not enough to pass, and much of
   its return is a 1.3 beta.
+
+## 2026-11-30 (morning): the stock bot's review fixes, and the improvement bank
+
+**What the owner asked.**
+- "Yes, fix them" (the bot's remaining review fixes).
+- His idea of a bank of improvements, "change just one thing" each time, with a second bank so "we don't overfit the
+  past data".
+- To use incoming live data to make D09 "more proven".
+- "A solid bot that can survive everything and improve over time if needed".
+
+**What was done.** The bot's first live day ran on the old code while the fixes were built and tested in a separate
+worktree (`bot-fixes-1130`). They were merged after that day's REFRESH. The fixes:
+- the bot's own process, lock and time budget;
+- catch-up in full;
+- today's decision before older bookkeeping, and quiet windows;
+- `run-phase` windows and real dry runs;
+- the nightly self-check;
+- stop rules C, D and F, and `resume`;
+- the cash rate;
+- REFRESH without 15-minute bars outside the universe;
+- the twins' volatility measured with history (conventions 1.7).
+
+There is one regression test per fix. An independent reviewer read the diff before the merge.
+
+**The bank** (`research/bank/README.md`). Four lanes:
+- **Fix:** never the rule's picks; a regression test each.
+- **Rule:** one change, its reason first, only on data the rule was never judged on, every trial raising the bar.
+- **Watch:** nothing changes until 60 live sessions or a published study.
+- **Evidence:** the frozen rule on fresh data, once.
+
+`spent-data.yaml` records that all of 2016-2026 in the top 200 is spent for D09. `qlab bank check` is in the test
+suite.
+
+**Live data and "more proven", in numbers** (red-team step 3). At the final's edge (about 4.8 points a year over the
+twins' average), live data need about 9.5 years for t = 2 against 500 twins. So live data serve to catch breakage
+(nightly), to check costs (100 trades), to stop a failing rule (thresholds set beforehand), and to keep a weekly score.
+
+The forward test is pre-registered (`research/bank/D09-forward-test.md`): yearly checkpoints at p <= 0.005 each. The
+quickest new evidence is E001, D09 unchanged on ranks 201-400. It waits for the owner's yes to a download.
+
+**A second independent review, before the merge**, found 12 defects in the fixes. The worst: the nightly CHECK would
+have crashed on every session from 12-01, because the kept bars were read through the one-row-a-day reader. Also:
+- almost any difference counted as "explained";
+- a catch-up summary could be dropped;
+- a sleeping run would have been killed as stuck;
+- waiting and stopped phases restarted every tick;
+- the cost check's fallback was biased;
+- C and D went silent after a restart;
+- the bank's guard counted trials backwards and never spent looked-at data;
+- an older defect: a booked decision could be undone.
+
+All 12 are fixed, each with a test: bank entries B021 to B031, B031 being a check added along the way for a run that
+dies silently. The self-check now replays twice: with the decision's own data (it must match), then with the stored
+data (a difference is a data revision only if the bars changed).
+
+**Not done.** The member-list refresh and E001's download both need the owner's yes. Nothing about D09's rule changed.

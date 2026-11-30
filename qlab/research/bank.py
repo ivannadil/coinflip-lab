@@ -7,9 +7,10 @@ The guard (check) refuses a register that breaks the bank's rules:
                  known status, dates as YYYY-MM-DD
   fix            a regression test that exists; touches code or data only, never the rule's params or components
   rule           exactly one change; its reason written (and dated) before any test; tested only on data that is not
-                 spent for the rule and did not suggest the change; motivated by live data only after 60 sessions;
-                 adopted only at p <= 0.05 / (the rule's rule-lane trials) and t >= the rule's own t-hurdle, with its
-                 neighbours checked
+                 spent for the rule (spent-data.yaml, or looked at by an earlier entry of the register) and did not
+                 suggest the change; motivated by live data only after 60 sessions; adopted only at
+                 p <= 0.05 / (the rule's rule-lane trials up to it) and t >= the rule's own t-hurdle, with its neighbours
+                 checked
   watch          its sessions counted; promoted only after 60 sessions (or a published study) into a rule entry
   evidence       data never spent for the rule; at most one look
 """
@@ -84,14 +85,30 @@ def check(entries: list[dict], data: dict, root: Path | None = None) -> list[str
     """Every way the register breaks the bank's rules (an empty list when it keeps them)."""
     root = Path(root) if root is not None else lab_config.ROOT
     problems = []
-    spent = {s["id"]: set(s.get("spent_for") or []) for s in data.get("spent") or []}
+    base_spent = {s["id"]: set(s.get("spent_for") or []) for s in data.get("spent") or []}
     fresh = {s["id"] for s in data.get("fresh") or []}
-    known_data = set(spent) | fresh
+    known_data = set(base_spent) | fresh
+    # data a test has looked at (an evidence look, a tested rule change) is spent for that rule for every test after
+    # that day; tests on the same day are one batch, registered together before any result
+    looks = []                                    # (date, rule, data)
+    for e in entries:
+        when = e.get("looked") if e.get("lane") == "evidence" else e.get("tested")
+        done = (e.get("lane") == "evidence" and int(e.get("looks") or 0) >= 1) or \
+            (e.get("lane") == "rule" and e.get("status") in ("testing", "adopted", "rejected"))
+        if done and when and e.get("rule"):
+            data_of = e.get("test_data")
+            for d in ([data_of] if isinstance(data_of, str) else list(data_of or [])):
+                looks.append((str(when), str(e["rule"]), str(d)))
+
+    def spent_for(rule: str, dataset: str, when) -> bool:
+        if rule in base_spent.get(dataset, set()):
+            return True
+        return any(r == rule and d == dataset and (when is None or day < str(when)) for day, r, d in looks)
     ids = [str(e.get("id")) for e in entries]
     for dup in sorted({i for i in ids if ids.count(i) > 1}):
         problems.append(f"{dup}: the id is used twice")
     by_id = {str(e.get("id")): e for e in entries}
-    for e in entries:
+    for i, e in enumerate(entries):
         eid, lane = str(e.get("id")), e.get("lane")
         say = lambda msg: problems.append(f"{eid}: {msg}")  # noqa: E731
         if lane not in LANES:
@@ -123,10 +140,11 @@ def check(entries: list[dict], data: dict, root: Path | None = None) -> list[str
                 say("a rule change touches one param (params.x) or one component (component:x)")
             motivated = [str(x) for x in e.get("motivated_by") or []]
             tests = [str(x) for x in e.get("test_data") or []]
+            tested_on = e.get("tested") if e.get("status") in ("testing", "adopted", "rejected") else None
             for t in tests:
                 if t not in known_data:
                     say(f"test data {t} is not in spent-data.yaml")
-                elif e.get("rule") in spent.get(t, set()):
+                elif spent_for(str(e.get("rule")), t, tested_on):
                     say(f"test data {t} is spent for {e.get('rule')}: the rule was already judged on it")
                 if t in motivated:
                     say(f"test data {t} also suggested the change")
@@ -141,7 +159,7 @@ def check(entries: list[dict], data: dict, root: Path | None = None) -> list[str
                 if int(e.get("trials") or 0) < 1:
                     say("a tested change counts at least one trial")
             if e.get("status") == "adopted":
-                n = trials_of(entries, str(e.get("rule")))
+                n = trials_of(entries[:i + 1], str(e.get("rule")))      # the trials up to this one, not later ones
                 bar = BASE_P / max(n, 1)
                 th = t_hurdle(str(e.get("rule")), root)
                 if e.get("p_value") is None or float(e["p_value"]) > bar:
@@ -162,12 +180,15 @@ def check(entries: list[dict], data: dict, root: Path | None = None) -> list[str
                     say("promoted_to must name a rule-lane entry")
         elif lane == "evidence":
             t = str(e.get("test_data"))
+            looked_on = e.get("looked") if int(e.get("looks") or 0) >= 1 else None
             if t not in known_data:
                 say(f"test data {t} is not in spent-data.yaml")
-            elif e.get("rule") in spent.get(t, set()):
+            elif spent_for(str(e.get("rule")), t, looked_on):        # its own look is not before itself
                 say(f"test data {t} is spent for {e.get('rule')}: evidence needs data the rule has never seen")
             if int(e.get("looks") or 0) > 1:
                 say("an evidence test is looked at once")
+            if int(e.get("looks") or 0) >= 1 and not e.get("looked"):
+                say("a look needs its date (looked)")
             if e.get("status") == "done" and not e.get("result"):
                 say("a done evidence test needs its result")
     return problems

@@ -149,8 +149,11 @@ def cmd_stockbot(args) -> int:
                     for r in cfg.rules:
                         for kind in ("flag", "review", "beta"):
                             bot.ledger.set_flag(f"stop_active:{r.id}:{kind}", {})
+                    for cause in ("sectors", "costs"):
+                        bot.ledger.set_flag(f"retire_active:{cause}", None)
                     print(f"resumed (it was suspended since {s['session']}); new entries start again at the next "
-                          f"decision, and the stop rules count from {base or 'the start'}")
+                          f"decision; stop rules A and B count from {base or 'the start'}, C and D keep the whole "
+                          "record")
                 finally:
                     bot.close()
         except Busy:

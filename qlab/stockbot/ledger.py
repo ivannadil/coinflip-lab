@@ -248,10 +248,15 @@ class Ledger:
         return [dict(r) for r in rows]
 
     # ------------------------------------------------------------------ clean sessions
-    def set_session(self, session, clean: bool, why: list[str]) -> None:
-        with self.tx() as con:
+    def set_session(self, session, clean: bool, why: list[str], con=None) -> None:
+        """With `con`, inside the caller's transaction (so a phase and its session record commit together)."""
+        if con is not None:
             con.execute("INSERT OR REPLACE INTO sessions VALUES (?, ?, ?)", (_day(session), int(bool(clean)),
                                                                              json.dumps(list(why))))
+            return
+        with self.tx() as c:
+            c.execute("INSERT OR REPLACE INTO sessions VALUES (?, ?, ?)", (_day(session), int(bool(clean)),
+                                                                           json.dumps(list(why))))
 
     def session_record(self, session) -> dict | None:
         row = self.con.execute("SELECT * FROM sessions WHERE session=?", (_day(session),)).fetchone()

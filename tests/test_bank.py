@@ -108,3 +108,25 @@ def test_incidents_no_entry_has_taken_up_are_listed(tmp_path):
     left = bank.incidents_untaken(entries, tmp_path / "state.db")
     assert [(r["session"], r["cause"]) for r in left] == [("2026-12-02", "error:REFRESH")]
     assert bank.incidents_untaken(entries, tmp_path / "missing.db") == []
+
+
+def test_a_later_trial_does_not_unadopt_an_earlier_change_and_looked_at_data_is_spent():
+    adopted = {**RULE, "id": "R960", "status": "adopted", "tested": "2026-12-01", "trials": 1, "p_value": 0.04,
+               "t": 3.2, "neighbours_ok": True}
+    later = {**RULE, "id": "R961", "status": "rejected", "tested": "2026-12-02", "trials": 1,
+             "test_data": ["live-from-2026-11-30"]}
+    assert _problems(adopted, later) == []                     # its bar was 0.05 / 1 when it was adopted
+    # after E900 has looked at the fresh stocks for D09, no later change of D09 may be tested on them, wherever the
+    # change stands in the register; a change tested on them before that look is not affected
+    looked = {**EVIDENCE, "looks": 1, "status": "done", "result": "p 0.2", "looked": "2026-12-01"}
+    assert _problems(looked) == []
+    assert any("spent for D09" in p for p in _problems(looked, {**RULE, "id": "R962"}))
+    assert any("spent for D09" in p for p in _problems({**RULE, "id": "R962"}, looked))
+    # a change tested on those stocks before the evidence look is itself fine, but then the look is not on data the
+    # rule has never seen
+    before = {**RULE, "id": "R963", "status": "rejected", "tested": "2026-11-30", "trials": 1}
+    probs = _problems(before, looked)
+    assert not any(p.startswith("R963") for p in probs) and any(p.startswith("E900") and "never seen" in p for p in probs)
+    after = {**RULE, "id": "R964", "status": "rejected", "tested": "2026-12-02", "trials": 1}
+    assert any("spent for D09" in p for p in _problems(looked, after))
+    assert any("needs its date" in p for p in _problems({**EVIDENCE, "looks": 1, "status": "done", "result": "x"}))

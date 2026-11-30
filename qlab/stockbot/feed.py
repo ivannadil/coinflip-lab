@@ -466,8 +466,10 @@ class BotCache:
         _write_csv(out[["name", *BARS_COLUMNS]], self.live_bars_path(session))
 
     def live_bars(self, session) -> pd.DataFrame | None:
+        """The decision's bars, one row per name and bar (`t` kept: never through _read_csv, which keeps one row a
+        day)."""
         path = self.live_bars_path(session)
-        return _read_csv(path) if path.exists() else None
+        return pd.read_csv(path) if path.exists() else None
 
     def stored_day_bars(self, session, names) -> dict[str, pd.DataFrame]:
         """name -> the bot's stored 15-minute bars of `session` (written by REFRESH)."""
@@ -559,7 +561,11 @@ class LiveSource(PanelSource):
 
     def __init__(self, cache: BotCache, session=None, opens: dict | None = None, bars: dict | None = None,
                  fund_opens: dict | None = None, fund_bars: dict | None = None, declared: dict | None = None,
-                 unknown: set | None = None, live_top: pd.DataFrame | None = None):
+                 unknown: set | None = None, live_top: pd.DataFrame | None = None, keep_only: set | None = None):
+        """keep_only: when given, the only names (keys and funds) whose bars on `session` are kept; every other name's
+        bars that day are cleared. The nightly self-check's exact replay uses it: the names the live decision had bars
+        for, although REFRESH stored more later."""
+        self.keep_only = None if keep_only is None else set(keep_only)
         self.cache = cache
         self.session = pd.Timestamp(session).normalize() if session is not None else None
         self.opens = dict(opens or {})
@@ -653,7 +659,8 @@ class LiveSource(PanelSource):
 
     def year_bars(self, year: int, bar_minutes: int) -> dict:
         data = self.cache.year_bars(year, bar_minutes)
-        if self.session is None or self.session.year != int(year) or not (self.bars or self.fund_bars):
+        if self.session is None or self.session.year != int(year) or \
+                not (self.bars or self.fund_bars or self.keep_only is not None):
             return data
         data = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in data.items()}
         days = pd.DatetimeIndex(pd.to_datetime(data["days"], unit="s"))
@@ -691,6 +698,13 @@ class LiveSource(PanelSource):
 
         put("k_", "keys", self.bars, panel_mod.BAR_FIELDS)
         put("f_", "funds", self.fund_bars, [f for f in panel_mod.BAR_FIELDS if f != "n"])
+        if self.keep_only is not None:
+            for prefix, names_field, fields in (("k_", "keys", panel_mod.BAR_FIELDS),
+                                                ("f_", "funds", [f for f in panel_mod.BAR_FIELDS if f != "n"])):
+                for j, name in enumerate(data[names_field]):
+                    if name not in self.keep_only:
+                        for f in fields:
+                            data[prefix + f][d, :, j] = 0.0 if f in panel_mod.BAR_COUNT_FIELDS else np.nan
         return data
 
     def fund_daily(self, fund: str) -> pd.DataFrame:

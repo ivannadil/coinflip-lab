@@ -160,9 +160,9 @@ def test_replay_daily_pnl_equals_the_engines_daily_net_return(replayed, rule_id)
             m = led.mark(T, rule_id, "rule")
             assert m is not None
             worst = max(worst, abs(m["ret"] - float(excess.loc[T])))
-            if equity is not None:
-                assert abs(m["equity"] - equity * (1 + m["ret"])) < 1e-6
-                assert abs(m["pnl"] - equity * m["ret"]) < 1e-6
+            if equity is not None:                                      # the account also earns the cash rate
+                assert abs(m["equity"] - equity * (1 + m["ret"] + m["cash"])) < 1e-6
+                assert abs(m["pnl"] - equity * (m["ret"] + m["cash"])) < 1e-6
             equity = m["equity"]
         assert worst < 1e-9
         ctl = [led.mark(T, rule_id, "control") for T in cal.sessions(FIRST, LAST)]
@@ -696,19 +696,20 @@ def test_the_live_path_from_alpacas_answers_and_the_bots_cache_gives_the_researc
             assert live2.O[d, j] == live2.o[d, 0, j] and live2.O[d, j] > 0
         assert bot._data_problems(live2, d, report2) == []
         fake.no_open = set()
-        # the nightly self-check: after REFRESH has stored the day, the decision panel rebuilt from the bot's own files
-        # (today's complete bars, cut at 15:30 by the panel builder) gives every rule the live decision's book
+        # the nightly self-check on the live path (review finding 1): DECIDE keeps the data it read, REFRESH stores the
+        # day, and CHECK's two replays (with the decision's own data, and with the stored data) both give the live
+        # decision, with no bar revised
+        fake.now = clock.times(T)["DECIDE"] + pd.Timedelta(minutes=2)
+        res = bot.run_phase(T, "DECIDE", fake.now)
+        assert res["status"] == "DONE" and not res.get("fail_closed"), res
+        kept = bot.cache.live_bars(T)
+        assert kept is not None and kept["name"].nunique() >= 200 and len(kept) > 200 * 20
         fake.now = clock.times(T)["REFRESH"] + pd.Timedelta(minutes=1)
         res = bot.provider.refresh(bot, T, fake.now)
         assert res["error_count"] == 0, res
-        again, rep = bot.provider.check_panel(bot, T)
-        assert sorted(rep["inputs"]["open_from_first_bar"]) == some
-        for r in cfg.rules:
-            _, N1 = rules.make(r.strategy, r.params).weights(live2.for_rules())
-            _, N2 = rules.make(r.strategy, r.params).weights(again.for_rules())
-            a = pd.Series(N1[d], index=live2.keys)
-            b = pd.Series(N2[again.days.get_loc(T)], index=again.keys)
-            assert a[a > 0].sort_index().equals(b[b > 0].sort_index()), r.id
+        cmp = bot._compare_with_replay(T)
+        assert cmp["compared"] and cmp["exact_matched"] and cmp["differences"] == [], cmp
+        assert cmp["bars_revised"] == [] and "explained" not in cmp
         assert all(p in ("/v2/stocks/bars", "/v1/corporate-actions") or (p.startswith("/v2/stocks/") and
                                                                           p.endswith("/bars")) for p in fake.paths)
         assert len(fake.paths) < 90                                   # three refreshes and two decisions in all
@@ -1345,6 +1346,7 @@ def test_stop_rule_f_retires_on_sectorless_stocks_or_costs_above_the_model(resea
         _run_days(bot, ["2026-11-20"])
         acts = [x["action"] for x in bot.ledger.decisions("2026-11-20", "D09") if x["book"] == "rule"]
         assert "buy" not in acts
+        assert sum("retire condition" in m[1] for m in note.sent) == 1        # said when it starts, not daily
     finally:
         bot.close()
     # the cost condition: the quoted half-spread over the last 100 trades above 1.5 times the model's
@@ -1449,3 +1451,174 @@ def test_the_twins_can_match_on_volatility_measured_with_history(research, costs
         assert "quintiles" not in seen
     finally:
         monkey.undo()
+
+
+def test_a_run_that_died_before_its_finish_line_is_reported_once(tmp_path, monkeypatch):
+    import time as _time
+    from qlab.stockbot import runner
+    monkeypatch.setattr("qlab.stockbot.config.load", lambda *a, **k: _config(("D09",), unproven=()))
+    monkeypatch.setattr(runner, "pending", lambda now, root=None: [])
+    note = FakeNotifier()
+    runner._write_json(tmp_path / "last_start.json", {"pid": 4242, "at": _time.time() - 60})
+    runner.launch(_ny("2026-12-01 10:00"), notifier=note, root=tmp_path)
+    assert not note.sent                                                    # still young: it may be running
+    runner._write_json(tmp_path / "last_start.json", {"pid": 4242, "at": _time.time() - 2000})
+    runner.launch(_ny("2026-12-01 10:00"), notifier=note, root=tmp_path)
+    runner.launch(_ny("2026-12-01 10:02"), notifier=note, root=tmp_path)
+    assert sum("died before it finished" in m[1] for m in note.sent) == 1
+    # a run that finished writes its finish line, so nothing is reported for it
+    runner._write_json(tmp_path / "last_start.json", {"pid": 4243, "at": _time.time() - 2000})
+    out = runner.run(notifier=note, root=tmp_path, hook=lambda *a, **k: {"ran": []})
+    assert out == {"ran": []} and runner._died(tmp_path) is None
+
+
+# ---------------------------------------------------------------- the second independent review's findings (11-30)
+def _two_replays(bot, monkeypatch, exact_out, stored_out, revised):
+    """The self-check's classification alone: the exact replay gives `exact_out`, the stored-data replay `stored_out`
+    (rule id -> (book, entries)), and the bars revised after 15:47 are `revised`."""
+    T = pd.Timestamp("2026-11-18")
+    bot.provider.replay = False
+    bot.cache.store_live_bars(T, {"AAPL": pd.DataFrame({"t": ["2026-11-18T14:30:00Z"], "o": [1.0], "h": [1.0],
+                                                        "l": [1.0], "c": [1.0], "v": [1], "n": [1], "vw": [1.0]})})
+    monkeypatch.setattr(bot.provider, "check_panel", lambda b, s, exact=False: ("exact" if exact else "stored",
+                                                                                 {"inputs": {}}))
+    monkeypatch.setattr(bot, "_rule_outputs", lambda panel, s: exact_out if panel == "exact" else stored_out)
+    monkeypatch.setattr(bot, "_revised_bars", lambda s: (revised, []))
+    return T
+
+
+def test_the_self_check_tells_a_data_revision_from_a_bug(research, costs, tmp_path, ten_days, monkeypatch):
+    shutil.copy(Path(ten_days) / "state.db", tmp_path / "state.db")
+    note = FakeNotifier()
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), note, sb.ReplayProvider(research),
+                      costs=costs)
+    try:
+        T = pd.Timestamp("2026-11-18")
+        det = json.loads(bot.ledger.phase(T, "DECIDE")["detail"])["D09"]
+        live = {"D09": ({k: float(v) for k, v in det["book"].items()}, sorted(det["entries"]))}
+        other = {"D09": ({**live["D09"][0], "ZZZ_19990101": 0.05}, live["D09"][1])}
+
+        def run_check():
+            bot.ledger.con.execute("DELETE FROM phases WHERE session=? AND phase='CHECK'", (f"{T:%Y-%m-%d}",))
+            bot.ledger.con.execute("DELETE FROM alerts WHERE session=?", (f"{T:%Y-%m-%d}",))
+            bot.ledger.set_session(T, True, [])
+            return bot.run_phase(T, "CHECK", clock.times(T)["CHECK"])
+        # 1. the decision follows from the data it read, and the bars were revised afterwards: a known difference
+        _two_replays(bot, monkeypatch, live, other, ["AAPL"])
+        res = run_check()
+        assert res["match"] is False and bot.ledger.session_record(T)["clean"] is True
+        assert any(i["cause"] == "check:data_revised" for i in bot.ledger.incidents())
+        assert not any("self-check" in a["title"] for a in bot.ledger.alerts())
+        # 2. the same, but no bar was revised: the live and stored data paths differ, a bug
+        _two_replays(bot, monkeypatch, live, other, [])
+        run_check()
+        assert bot.ledger.session_record(T)["clean"] is False
+        assert any("data paths differ" in a["body"] for a in bot.ledger.alerts())
+        # 3. the decision does not even follow from the data it read: a bug, whatever the bars did
+        _two_replays(bot, monkeypatch, other, other, ["AAPL"])
+        run_check()
+        assert bot.ledger.session_record(T)["clean"] is False
+        assert any("with the very data it read" in a["body"] for a in bot.ledger.alerts())
+    finally:
+        bot.close()
+
+
+def test_a_catch_up_summary_is_never_dropped(research, costs, tmp_path):
+    note = FakeNotifier()
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), note, sb.ReplayProvider(research),
+                      costs=costs)
+    try:
+        for _ in range(2):                                  # two runs the same day, the same sessions
+            bot.digest = [("2026-11-18", "ERROR", "Stock bot [SHADOW]: D09 suspended by its stop rules", "x")]
+            bot._send_digest(pd.Timestamp("2026-11-20"))
+        assert sum("caught up 1 session(s)" in m[1] for m in note.sent) == 2
+    finally:
+        bot.close()
+
+
+def test_a_run_asleep_with_the_mac_is_not_stuck(tmp_path, monkeypatch):
+    import fcntl
+    import time as _time
+    from qlab.stockbot import runner
+    fh = open(runner.lock_path(tmp_path), "a+")
+    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    fh.write(json.dumps({"pid": 1234, "started": _time.time() - 7200, "uptime": runner.uptime() - 120}))
+    fh.flush()
+    killed = []
+    monkeypatch.setattr(runner, "_is_stockbot_run", lambda pid: True)
+    monkeypatch.setattr(runner.os, "kill", lambda pid, sig: killed.append(pid))
+    out = runner.launch(_ny("2026-12-01 10:00"), root=tmp_path, spawn=lambda: None)
+    assert out.get("busy") and not killed               # two hours of wall time, two minutes awake: not stuck
+    fcntl.flock(fh, fcntl.LOCK_UN)
+    fh.close()
+
+
+def test_a_waiting_or_stopped_phase_backs_off_and_a_booked_decision_is_never_undone(research, costs, tmp_path,
+                                                                                     ten_days):
+    from qlab.stockbot import runner
+    shutil.copy(Path(ten_days) / "state.db", tmp_path / "state.db")
+
+    class Failing(sb.ReplayProvider):
+        def refresh(self, bot, session, now):
+            raise RuntimeError("Alpaca answered HTTP 500")
+
+        def close_panel(self, bot, session, keys, now=None):
+            raise runner.OverBudget("the run took more than 25 minutes")
+    note = FakeNotifier()
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), note, Failing(research), costs=costs)
+    try:
+        bot.ledger.set_flag("first_session", "2026-11-05")
+        S = pd.Timestamp("2026-11-19")
+        bot.run_phase(S, "OPEN_BOOK", clock.times(S)["OPEN_BOOK"])
+        bot.run_phase(S, "DECIDE", clock.times(S)["DECIDE"])
+        with pytest.raises(runner.OverBudget):                   # the run's time is up inside CLOSE_BOOK
+            bot.run_due(clock.times(S)["CLOSE_BOOK"] + pd.Timedelta(minutes=1))
+        assert bot.ledger.phase_status(S, "CLOSE_BOOK") == "RETRY"
+        assert bot.plan(clock.times(S)["CLOSE_BOOK"] + pd.Timedelta(minutes=5)) == []   # backs off
+        # a decision that is booked and then fails to post stays booked (review finding 12)
+        T = pd.Timestamp("2026-11-20")
+        bot.provider = sb.ReplayProvider(research)
+        bot.run_phase(S, "CLOSE_BOOK", clock.times(S)["CLOSE_BOOK"])
+        bot.run_phase(T, "OPEN_BOOK", clock.times(T)["OPEN_BOOK"])
+
+        class Down:
+            def send(self, *a, **k):
+                raise OSError("No space left on device")
+        bot.notifier = Down()
+        out = bot.run_due(clock.times(T)["DECIDE"] + pd.Timedelta(minutes=1))
+        assert f"{T:%Y-%m-%d}:DECIDE" in out["failed"]
+        assert bot.ledger.phase_status(T, "DECIDE") == "DONE" and bot.ledger.targets(T, "D09", "rule")
+        assert any(i["cause"] == "error:DECIDE" and i["detail"]["booked"] for i in bot.ledger.incidents())
+    finally:
+        bot.close()
+
+
+def test_the_cost_model_of_a_stock_never_measured_is_what_the_engine_charges(research, costs, tmp_path):
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), FakeNotifier(),
+                      sb.ReplayProvider(research), costs=costs)
+    try:
+        assert bot._model_half_bps("ZZZZ_NEVER_MEASURED", "2026-12-01", 100.0) == pytest.approx(0.5)  # half a cent
+        rate = bot._rate("ZZZZ_NEVER_MEASURED", "2026-12-01", 100.0)
+        assert rate == pytest.approx((0.5 + costs.extra_bps) / 1e4)
+    finally:
+        bot.close()
+
+
+def test_a_decision_made_before_the_self_check_gets_its_first_bar_opens_back(research, costs, tmp_path):
+    from qlab.data import stocks
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), FakeNotifier(),
+                      sb.ReplayProvider(research), costs=costs)
+    try:
+        T = pd.Timestamp("2026-11-25")
+        uni = sorted(bot.universe_keys(T))
+        k = uni[0]
+        bot.cache.store_opens(T, {x: 100.0 for x in uni[1:]} | {"XLK": 50.0})
+        bot.cache.store_bars(k, pd.DataFrame({"t": ["2026-11-25T14:30:00Z", "2026-11-25T14:45:00Z"],
+                                              "o": [99.5, 99.7], "h": [100.0, 100.0], "l": [99.0, 99.0],
+                                              "c": [99.6, 99.8], "v": [10, 10], "n": [1, 1], "vw": [99.6, 99.8]}))
+        got = bot._legacy_inputs(T)
+        assert got["opens"][k] == 99.5 and got["open_from_first_bar"] == [k]
+        assert got["fund_opens"] == {"XLK": 50.0} and "XLK" not in got["opens"]
+        assert len(stocks.top200()) > 0
+    finally:
+        bot.close()

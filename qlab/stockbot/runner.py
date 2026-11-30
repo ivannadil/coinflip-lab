@@ -12,7 +12,9 @@ That process:
   - is stopped by an alarm after HARD_BUDGET seconds; the phase it was in is tried again by the next run;
   - writes one line per run to var/logs/stockbot.log.
 A later tick kills a run that has held the lock for more than STALE_LOCK seconds (a hang the alarm could not break)
-and says so in Discord.
+and says so in Discord. Each start is written to var/stockbot/last_start.json and each finish (whatever its result) to
+last_finish.json; a start with no finish after DIED_AFTER seconds means the run died before it could say anything (an
+import error, a crash of the interpreter), and the next tick says so in Discord, once a day.
 """
 from __future__ import annotations
 
@@ -32,10 +34,18 @@ import pandas as pd
 from .. import config as lab_config
 
 SOFT_BUDGET = 600.0          # seconds: no bookkeeping phase starts after this
+DIED_AFTER = 900.0           # seconds: a run started this long ago that never wrote its finish line died
 HARD_BUDGET = 1500.0         # seconds: the alarm stops the run
 STALE_LOCK = 1800.0          # seconds: a later tick kills a run that has held the lock this long
 LOG_NAME = "stockbot.log"
 log = logging.getLogger("qlab.stockbot.runner")
+
+
+def uptime() -> float:
+    """Seconds the Mac has been awake since it started (macOS CLOCK_UPTIME_RAW: sleep is not counted), so a run that
+    was asleep with the Mac does not look stuck."""
+    clk = getattr(time, "CLOCK_UPTIME_RAW", None)
+    return time.clock_gettime(clk) if clk is not None else time.monotonic()
 
 
 class Busy(RuntimeError):
@@ -63,7 +73,7 @@ def bot_lock(root: Path):
             raise Busy("another stock-bot run holds the lock") from None
         fh.seek(0)
         fh.truncate()
-        fh.write(json.dumps({"pid": os.getpid(), "started": time.time()}))
+        fh.write(json.dumps({"pid": os.getpid(), "started": time.time(), "uptime": uptime()}))
         fh.flush()
         yield
     finally:
@@ -130,21 +140,65 @@ def launch(now, notifier=None, root: Path | None = None, spawn=None) -> dict:
     root = Path(root) if root is not None else BotPaths.live().root
     h = holder(root)
     if h is not None:
-        started = float(h.get("started") or time.time())
-        age = time.time() - started
+        now_up = uptime()
+        if h.get("uptime") is not None and float(h["uptime"]) <= now_up:
+            age = now_up - float(h["uptime"])                 # awake time only: a sleep does not make a run stuck
+        else:                                                 # an older lock file, or the Mac restarted since
+            age = time.time() - float(h.get("started") or time.time())
         pid = h.get("pid")
         if age > STALE_LOCK and pid and _is_stockbot_run(int(pid)):
             with contextlib.suppress(ProcessLookupError):
                 os.kill(int(pid), signal.SIGKILL)
             _alert_killed(root, notifier, int(pid), age)
+            _write_json(Path(root) / "last_finish.json", {"pid": int(pid), "at": time.time(), "killed": True})
             return {"killed": int(pid), "age_seconds": round(age)}
         return {"busy": True, "age_seconds": round(age)}
-    todo = pending(now, root)
+    died = _died(root)
+    if died is not None:
+        _report(root, notifier, "runner:died", "a run died before it finished",
+                f"The stock-bot run started at {died['at']} (process {died.get('pid')}) never wrote its finish line: it "
+                "died before it could say why (see var/logs/stockbot.log). The fund bots were not affected; the next "
+                "run tries again.")
+        _write_json(Path(root) / "last_finish.json", {"pid": died.get("pid"), "at": time.time(), "died": True})
+    try:
+        todo = pending(now, root)
+    except Exception as exc:  # noqa: BLE001 - a ledger left mid-commit: the run's own open repairs it
+        log.warning("the read-only look at the stock bot failed (%s); starting a run anyway", exc)
+        todo = [(f"look failed: {type(exc).__name__}", "", "")]
     if not todo:
         return {"idle": True}
     proc = (spawn or _spawn)()
-    return {"started": getattr(proc, "pid", None), "due": [f"{pd.Timestamp(s):%Y-%m-%d}:{p}" if p else str(s)
-                                                            for s, p, _ in todo[:6]]}
+    pid = getattr(proc, "pid", None)
+    _write_json(Path(root) / "last_start.json", {"pid": pid, "at": time.time()})
+    return {"started": pid, "due": [f"{pd.Timestamp(s):%Y-%m-%d}:{p}" if p else str(s) for s, p, _ in todo[:6]]}
+
+
+def _write_json(path: Path, value: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    scratch = path.with_name(path.name + ".tmp")
+    scratch.write_text(json.dumps(value))
+    os.replace(scratch, path)
+
+
+def _read_json(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _died(root: Path) -> dict | None:
+    """The last start, if it is older than DIED_AFTER and no finish (or lock) came after it."""
+    start = _read_json(Path(root) / "last_start.json")
+    if not start or start.get("at") is None:
+        return None
+    finish = _read_json(Path(root) / "last_finish.json") or {}
+    if finish.get("at") is not None and float(finish["at"]) >= float(start["at"]):
+        return None
+    if time.time() - float(start["at"]) < DIED_AFTER:
+        return None
+    return {"pid": start.get("pid"), "at": pd.Timestamp(float(start["at"]), unit="s", tz="UTC")
+            .tz_convert("America/New_York").strftime("%Y-%m-%d %H:%M:%S New York")}
 
 
 def _spawn():
@@ -203,6 +257,16 @@ def run(notifier=None, root: Path | None = None, clock_fn=None, hard_budget: flo
     from .clock import as_ny
     root = Path(root) if root is not None else BotPaths.live().root
     started = time.monotonic()
+    try:
+        return _run(root, notifier, clock_fn, hard_budget, soft_budget, hook, started)
+    finally:
+        if holder(root) is None:
+            _write_json(Path(root) / "last_finish.json", {"pid": os.getpid(), "at": time.time()})
+
+
+def _run(root, notifier, clock_fn, hard_budget, soft_budget, hook, started) -> dict:
+    from .bot import tick_hook
+    from .clock import as_ny
     try:
         with bot_lock(root):
             notifier = notifier if notifier is not None else live_notifier()

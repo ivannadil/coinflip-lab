@@ -229,6 +229,132 @@ entries:
     test: tests/test_stockbot.py::test_refresh_downloads_no_15_minute_bars_for_members_outside_the_universe
     status: fixed
     closed: '2026-11-30'
+  # ------------------------------------------------------------------------------------------------ fixes, second review
+  - id: B021
+    lane: fix
+    opened: '2026-11-30'
+    source: second independent review of the stock bot (before the merge), finding 1
+    what_went_wrong: The nightly self-check read the decision's kept bars through the daily-file reader, which keeps
+      one row a day and drops the time column, so CHECK would have crashed on every session from 12-01.
+    one_change: Read the kept bars as plain rows, and let a failure to compare bars never take the comparison down.
+    touches: [code:qlab/stockbot/feed.py, code:qlab/stockbot/bot.py]
+    test: tests/test_stockbot.py::test_the_live_path_from_alpacas_answers_and_the_bots_cache_gives_the_research_holdings
+    status: fixed
+    closed: '2026-11-30'
+  - id: B022
+    lane: fix
+    opened: '2026-11-30'
+    source: second independent review of the stock bot, finding 2
+    what_went_wrong: Almost any difference counted as explained by revised data, because one revised name anywhere
+      excused every difference; the self-check would rarely have flagged a bug.
+    one_change: Two replays. The first uses the very data the decision read and must match, or it is a bug. The
+      second uses the evening's stored data; a difference there is a data revision only if the bars really changed.
+    touches: [code:qlab/stockbot/bot.py, code:qlab/stockbot/feed.py]
+    test: tests/test_stockbot.py::test_the_self_check_tells_a_data_revision_from_a_bug
+    status: fixed
+    closed: '2026-11-30'
+  - id: B023
+    lane: fix
+    opened: '2026-11-30'
+    source: second independent review of the stock bot, finding 3
+    what_went_wrong: A second catch-up summary on the same day for the same sessions was silently dropped, with the
+      alerts inside it.
+    one_change: Never deduplicate a summary (each line in it was sent once already).
+    touches: [code:qlab/stockbot/bot.py]
+    test: tests/test_stockbot.py::test_a_catch_up_summary_is_never_dropped
+    status: fixed
+    closed: '2026-11-30'
+  - id: B024
+    lane: fix
+    opened: '2026-11-30'
+    source: second independent review of the stock bot, finding 4
+    what_went_wrong: A run's age counted the hours the Mac slept, so a healthy run would have been killed as stuck
+      after any sleep.
+    one_change: Measure a run's age in awake time (the Mac's uptime clock).
+    touches: [code:qlab/stockbot/runner.py]
+    test: tests/test_stockbot.py::test_a_run_asleep_with_the_mac_is_not_stuck
+    status: fixed
+    closed: '2026-11-30'
+  - id: B025
+    lane: fix
+    opened: '2026-11-30'
+    source: second independent review of the stock bot, findings 5 and 7
+    what_went_wrong: A phase waiting on another one, or stopped by the time budget, left no retry record, so a new
+      process started every two minutes for it.
+    one_change: Record every wait and every stop as a retry, so it backs off for 20 minutes.
+    touches: [code:qlab/stockbot/bot.py]
+    test: tests/test_stockbot.py::test_a_waiting_or_stopped_phase_backs_off_and_a_booked_decision_is_never_undone
+    status: fixed
+    closed: '2026-11-30'
+  - id: B026
+    lane: fix
+    opened: '2026-11-30'
+    source: second independent review of the stock bot, finding 6
+    what_went_wrong: Stop rule F's cost check compared live quotes with a 0.15 bp floor for stocks the cost table
+      never measured, where the engine charges half a cent over the price; new stocks could have tripped a false
+      retire.
+    one_change: Compare with what the engine charges (the same fallback), by medians.
+    touches: [code:qlab/stockbot/bot.py]
+    test: tests/test_stockbot.py::test_the_cost_model_of_a_stock_never_measured_is_what_the_engine_charges
+    status: fixed
+    closed: '2026-11-30'
+  - id: B027
+    lane: fix
+    opened: '2026-11-30'
+    source: second independent review of the stock bot, finding 8
+    what_went_wrong: A restart silenced stop rules C and D for 60 and 252 sessions, and a retire condition would have
+      alerted every session it lasted.
+    one_change: C and D keep the whole record (only A and B count from a restart); a retire condition alerts when it
+      starts.
+    touches: [code:qlab/stockbot/bot.py, code:qlab/stockbot/cli.py]
+    test: tests/test_stockbot.py::test_stop_rule_f_retires_on_sectorless_stocks_or_costs_above_the_model
+    status: fixed
+    closed: '2026-11-30'
+  - id: B028
+    lane: fix
+    opened: '2026-11-30'
+    source: second independent review of the stock bot, finding 9
+    what_went_wrong: The self-check of 11-30, a decision made before the self-check existed, lacked the opens that
+      decision took from the 09:30 bar, which could raise a false difference.
+    one_change: Rebuild those opens from the stored 09:30 bar.
+    touches: [code:qlab/stockbot/bot.py]
+    test: tests/test_stockbot.py::test_a_decision_made_before_the_self_check_gets_its_first_bar_opens_back
+    status: fixed
+    closed: '2026-11-30'
+  - id: B029
+    lane: fix
+    opened: '2026-11-30'
+    source: second independent review of the stock bot, finding 11
+    what_went_wrong: The bank's guard counted later trials against an earlier adoption, and never marked data as
+      spent after a test had looked at it.
+    one_change: Count the trials up to each entry, and treat data looked at by a test as spent for every later test
+      of that rule.
+    touches: [code:qlab/research/bank.py]
+    test: tests/test_bank.py::test_a_later_trial_does_not_unadopt_an_earlier_change_and_looked_at_data_is_spent
+    status: fixed
+    closed: '2026-11-30'
+  - id: B030
+    lane: fix
+    opened: '2026-11-30'
+    source: second independent review of the stock bot, finding 12 (older than this change)
+    what_went_wrong: A decision that was booked and then failed to post (Discord down, a full disk) was marked for a
+      retry, and a later run could redo it on newer data or wipe it.
+    one_change: Never downgrade a phase that is already booked; record the failure instead.
+    touches: [code:qlab/stockbot/bot.py]
+    test: tests/test_stockbot.py::test_a_waiting_or_stopped_phase_backs_off_and_a_booked_decision_is_never_undone
+    status: fixed
+    closed: '2026-11-30'
+  - id: B031
+    lane: fix
+    opened: '2026-11-30'
+    source: the lead, while fixing B024
+    what_went_wrong: A stock-bot run that died before it could say anything (an import error, a crashed interpreter)
+      would have gone unnoticed, the tick starting a new one every two minutes.
+    one_change: Each run writes its start and finish; a start with no finish after 15 minutes is reported once a day.
+    touches: [code:qlab/stockbot/runner.py]
+    test: tests/test_stockbot.py::test_a_run_that_died_before_its_finish_line_is_reported_once
+    status: fixed
+    closed: '2026-11-30'
   # ------------------------------------------------------------------------------------------------ watch
   - id: W001
     lane: watch

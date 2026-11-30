@@ -1,8 +1,7 @@
 # Project status
 
-Last updated: 2026-11-29, afternoon (league 1: no champion; slates 2 and 3, seventeen more ideas, all rejected;
-the owner's stock-scanner idea is planned in `docs/STOCK-SCANNER-PLAN.md` and waits for his yes on downloads and
-short selling). Read `RESEARCH_LOG.md` from 2026-11-29 on.
+Last updated: 2026-11-30, morning (the stock bot's first live day; the review's fixes and the improvement bank
+on the owner's "Yes, fix them"). Read `RESEARCH_LOG.md` from 2026-11-29 on.
 Everything is paper trading.
 
 ## Where things stand in one paragraph
@@ -195,14 +194,44 @@ t 1.44 against its 3.0). By the pre-registered fallback, **D09 runs as the daily
 (`docs/STOCK-BOT.md`, `config/stockbot.yaml`, `qlab/stockbot/`); the red-team memo (`D09-red-team.md`) rates it
 weakened, close to broken as a profit claim (about 60-80% of its return is a 1.3 beta), and sets its stop rules.
 
+## 2026-11-30: the stock bot's fixes and the improvement bank
+
+On the owner's "Yes, fix them" (the remaining findings of the bot's independent review and the red team's stop rules),
+built in a separate worktree while the bot's first live day ran on the old code, and merged after that day's REFRESH:
+- **Its own process.** The fund tick only starts `qlab stockbot tick` and returns. That run has its own lock, a time
+  budget, and no bookkeeping in the fund bots' order windows or the run-up to its decision.
+- **Catch-up in full.** However long the Mac slept, holdings are carried, and one summary message goes out.
+- **The nightly self-check (`CHECK`, 16:50 New York).** It rebuilds each decision from the stored data, tells a revision
+  of the data from a bug, and records incidents.
+- **Stop rules C, D and F**, and `resume` counting from the owner's restart.
+- **The cash rate** in the pretend account.
+- **Safe `run-phase` windows and dry runs.**
+- **A Friday summary with a live test against 500 twins.**
+- **Twins' volatility measured with history** (conventions 1.7; league 4 keeps 1.6).
+
+The owner's own idea, **the improvement bank** (`research/bank/`, `qlab bank`):
+- every change is one change in one of four lanes (fix, rule, watch, evidence), with a guard against overfitting;
+- `spent-data.yaml` lists the data each rule was already judged on;
+- 31 fixes are entered, each with its regression test: 20 from the first review and the red team, and 11 from a
+  second independent review of the fixes, done before the merge.
+
+D09's forward test is pre-registered (`research/bank/D09-forward-test.md`). The fastest honest route to more evidence
+is E001: D09 unchanged on S&P 500 stocks ranked 201 to 400. That needs a download and the owner's yes.
+
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
-0. **The stock bot (shadow, UNPROVEN) from Monday 2026-11-30.** It decides at 15:47 New York (12:47 Pacific) and posts to
-   Discord at about 06:50, 12:47 and 13:20 Pacific. Keep the Mac awake through 13:45 Pacific. Moving it to paper needs
-   ten clean sessions and your yes; its stop rules can suspend it. Two things are yours: the S&P 500 member list ends
-   2026-08-18 (refreshing it is a download, your call), and whether to keep running an unproven rule at all.
+0. **The stock bot (shadow, UNPROVEN), live since Monday 2026-11-30.**
+   - It decides at 15:47 New York (12:47 Pacific). It posts to Discord at about 12:47 and 13:20 Pacific, plus a
+     summary every Friday at about 13:50.
+   - Keep the Mac awake through 13:55 Pacific.
+   - Moving it to paper needs ten clean sessions and your yes. Its stop rules can suspend it; `qlab stockbot resume
+     --owner-yes` restarts it, on your word only.
+   - Three decisions are yours:
+     - the S&P 500 member list ends 2026-08-18 (a 5.5 MB download from GitHub);
+     - E001, the test of D09 on stocks it has never seen (about 0.3 to 0.5 GB from Alpaca's data API);
+     - whether to keep running an unproven rule at all.
 1. **Keep the Mac awake at the decision times.** Plugged in, lid open, Claude app running. The window that
    matters most is 12:20 to 12:45 Pacific on trading days (09:20 to 09:45 on an early-close day such as
    11-27); the pre-open window is 05:30 to 06:18. A missed window is logged and skipped. A bot needs at
@@ -236,6 +265,12 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
     `qlab noise-test`.
 
 ## Next (for the next working session)
+
+0. **The stock bot's first week.**
+   - Read `qlab stockbot status` each evening: the phases, the self-checks, the incidents. Also read
+     `var/logs/stockbot.log`, where each run of its own process writes one line.
+   - Triage new incidents into the bank (`qlab bank incidents`).
+   - The first Friday summary, with the test against 500 twins, is due 2026-12-04 at about 16:50 New York.
 
 1. Read Monday 2026-11-30, the last session of both November windows: `Q status`,
    `reports/daily/2026-11-30.md`, `reports/ops/notes.md`, `var/logs/tick.log`. H004 (SPY) and H007 (TLT)

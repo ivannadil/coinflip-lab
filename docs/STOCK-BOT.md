@@ -60,8 +60,12 @@ read-only at whether a stock-bot phase is due. If one is due and no stock-bot ru
   by the next run;
 - writes a line per run to `var/logs/stockbot.log`.
 
-A later tick kills a run that has held the lock for more than 30 minutes, and says so in Discord. It first checks that
-the process really is a `qlab.cli stockbot tick`; it never kills anything else.
+A later tick kills a run that has held the lock for more than 30 minutes of awake time (the Mac's sleep is not
+counted), and says so in Discord. It first checks that the process really is a `qlab.cli stockbot tick`; it never
+kills anything else. Each run writes its start (`var/stockbot/last_start.json`) and its finish (`last_finish.json`). A
+start with no finish after 15 minutes means the run died before it could say why, and a tick reports it once a day.
+If the tick's read-only look at the ledger fails, it starts a run anyway, because the run's own open repairs a ledger
+left mid-commit.
 
 ## 3. The live panel
 
@@ -109,19 +113,25 @@ the bot's first session (conventions 1.7).
 
 ## 6a. The nightly self-check (`CHECK`) and the stop rules
 
-`CHECK` rebuilds the decision panel from the bot's stored data as it stood at 15:47 and runs each rule on it. The
-stored data are today's complete 15-minute bars, cut at 15:30 by the panel builder, plus the opens and declared
-actions the decision read. It then compares each rule's book for the night and its picks with what the bot decided
-live.
+`CHECK` replays each decision twice. The decision keeps what it read: its bars to 15:30 (`today/<T>.bars.csv.gz`), its
+opens and its declared actions (`today/<T>.inputs.json`).
 
-- **The same:** the session can count as clean.
-- **Different, and the bars the decision read differ from the bars stored that evening:** a known live-data difference
-  (red-team memo L6). It is recorded as an incident for the bank's watch lane, and the session stays clean.
-- **Different, and the data were not revised:** possibly a bug. A Discord warning goes out, an incident is recorded
-  for the bank, and the session is not clean.
+1. **The exact replay**, with the very data the decision read (every other name's bars that day are cleared, as at
+   15:47). It must give each rule the same book for the night and the same picks. If it does not, the decision is not
+   a function of its inputs: a bug.
+2. **The stored-data replay**, with the complete 15-minute bars REFRESH stored that evening, cut at 15:30 by the panel
+   builder. After the exact replay matched:
+   - **The same:** nothing to report.
+   - **Different, and the bars the decision read differ from the stored ones:** the data were revised after 15:47 (the
+     red-team memo's L6). An incident goes to the bank's watch lane, and the session stays clean.
+   - **Different, and the bars were not revised:** the live and stored data paths differ, a bug.
+
+Every bug gets a Discord warning and an incident for the bank, and the session is not clean. A decision made before
+the bars were kept (2026-11-30) gets the stored-data replay alone, and any difference counts as a bug.
 
 The stop rules (red-team memo, section 12) are read on the rule's net return in excess of cash, the series they were
-measured on. They count from the bot's start, or from the owner's last restart (`resume`).
+measured on. A and B count from the bot's start, or from the owner's last restart (`resume`), so the fall that led to
+a suspension does not suspend again. C and D keep the whole record.
 
 | Rule | What | Flag (Discord warning) | Owner decides | Suspends (exits only) |
 |---|---|---|---|---|
@@ -132,7 +142,11 @@ measured on. They count from the bot's start, or from the owner's last restart (
 | E | Plumbing: a skipped or fail-closed decision, one finished after 15:50, a chase, an unexplained self-check difference | the session is not clean | | |
 | F | Retire conditions: more than 40 of the universe without a sector; the quoted half-spread at 15:30 above 1.5 times the model's over 100 trades | | the owner decides on retiring | yes |
 
-A warning or a review is sent when its condition starts, not every day it lasts.
+A warning, a review or a retire condition is sent when its condition starts, not every day it lasts.
+
+**Reverting the code.** The bot from 2026-11-30 adds a `cash` column to the ledger's `marks`. Code from before then
+cannot write marks to such a ledger. To go back, first drop that column (`ALTER TABLE marks DROP COLUMN cash`, SQLite
+3.35 or later). Switch code only between two ticks (the tick runs the working tree).
 
 ## 7. Discord (the existing webhook; every message labelled PAPER and SHADOW)
 
