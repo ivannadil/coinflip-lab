@@ -61,6 +61,19 @@ def promoted_date(entry: dict, bots: list[dict]) -> str | None:
     return None
 
 
+def range_flags(realised: float, p5: float, p95: float) -> list[str]:
+    """Where a live result sits against the range its own history gives for a stretch that long. Above the range is
+    flagged too (2026-11-30: the evening check-in saw +5.93% labelled "inside" a range whose top was +1.56%): a result
+    far better than its history is suspected as a bug or luck first."""
+    flags = []
+    if realised < p5:
+        flags.append("below the 5th percentile of its own history for a window this long")
+    if realised > p95:
+        flags.append("above the 95th percentile of its own history for a window this long: suspect a bug or luck "
+                     "before reading anything into it")
+    return flags
+
+
 def check_bot(entry: dict, since: str | None = None, n_boot: int = 4000, promoted: str | None = None) -> dict:
     strategy = _strategy(entry)
     panel = panel_for(strategy, strategy.symbols, None)
@@ -101,9 +114,7 @@ def check_bot(entry: dict, since: str | None = None, n_boot: int = 4000, promote
         "dd_halve": entry.get("dd_halve"), "dd_suspend": entry.get("dd_suspend"),
         "trades": int((np.diff((sl.W.sum(axis=1) > 0).astype(int), prepend=0) == 1).sum()),
     })
-    flags = []
-    if realised < out["expected_p5"]:
-        flags.append("below the 5th percentile of its own history for a window this long")
+    flags = range_flags(realised, out["expected_p5"], out["expected_p95"])
     if entry.get("dd_suspend") and out["max_drawdown"] >= float(entry["dd_suspend"]):
         flags.append("drawdown has reached the written suspend level")
     elif entry.get("dd_halve") and out["max_drawdown"] >= float(entry["dd_halve"]):
