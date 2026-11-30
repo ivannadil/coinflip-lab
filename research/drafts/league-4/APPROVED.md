@@ -163,3 +163,23 @@ How the lab holds to it: a rule enters the bot only if it held up on years it wa
 one look at 2022 onward), after an independent audit; its expected profit is quoted from those years, not from round 1;
 every trial stays counted, so the bar rises with each idea tried; and no setting is changed after a result (a changed
 rule is a new trial that starts over on unseen years). "No bot" remains an acceptable answer.
+
+## Round 2 and the final's conditions (2026-11-29, about 21:00 Pacific, before any 2022-2026 result)
+
+Round 2 (2020-2021, `research/reports/league-4/round2.md`): D06, D08 and D09 held up (look-ahead ok, money after
+costs, matched twins p 0.002, 0.036 and 0.032, at least 300 trades); D07 did not (p 0.20). The field-wide luck test
+over round 2's four entrants did not pass (SPA p 0.075, deciding at 0.05), so **round 2 names no champion**, as written
+above. As also written above, anything that held up is audited and then has the held-back final opened, once:
+
+1. **Audit first.** An independent clean-room recomputation of each of D06, D08 and D09 on round 2, from its draft, the
+   conventions page and the raw files only (no engine, rules or runner code). A difference that is not explained stops
+   the final until it is.
+2. **The final**, once per rule, never re-run: scored 2022-01-03 to 2026-11-27 (every session the lab has), history
+   from 2016-01-04, starting flat, conventions 1.4 costs, 500 volatility-matched twins, the look-ahead test, double
+   cost. A rule passes the final if it passes the look-ahead test, makes money after costs and at double cost, beats its
+   matched twins with p at most 0.05, and makes at least 300 trades; and the field-wide luck test over the final's
+   entrants (SPA p at most 0.05) is reported with it.
+3. **What the final can and cannot do.** It cannot name a champion that round 2's rules did not allow. It adds evidence
+   on nearly five more unseen years (part of it, from July 2026, after the model's knowledge cutoff). Whether a rule
+   that passes it goes into the bot is put to the owner with all of it, round 2's failed luck test included, after a
+   red-team memo.
