@@ -67,7 +67,7 @@ night beyond plus or minus 20% of a key in a ranked month, 2016-04 to 2021-12, n
 keys, was checked by hand against the known event (earnings, deals and crashes are real; the false ones were
 UTX 2020-04-03 at -70%, DowDuPont 2019-06-03 at +115% and CSX 2021-06-29 at -66%); and the known spin-offs of S&P
 500 members in those years were checked one by one (Yum China, Adient, Bioverativ, Equitrans, Viatris, Organon and
-Kyndryl were missing). The years from 2022 are checked the same way before the held-back final. Smaller misses can
+Kyndryl were missing). The years from 2022 to 2026-11 were checked the same way before the held-back final was opened (Embecta from BDX and Qnity from DuPont were missing). Smaller misses can
 remain; they show up as false moves of a few percent on one night.
 
 ## 2. The stock panel

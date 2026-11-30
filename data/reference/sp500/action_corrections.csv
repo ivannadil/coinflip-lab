@@ -11,3 +11,6 @@ PFE,2020-11-17,1.0,1.9084,0.124 x Viatris's open (15.39) on 2020-11-17,"Pfizer: 
 MRK,2021-06-03,1.0,2.2154,night set to SPY's night (spun-off company not in the lab's data),"Organon spin-off, 1 OGN per 10 MRK; missing from Alpaca's adjusted closes"
 IBM,2021-11-04,1.0,4.2492,night set to SPY's night (spun-off company not in the lab's data),"Kyndryl spin-off, 1 KD per 5 IBM; missing from Alpaca's adjusted closes"
 CSX,2021-06-29,3.0,0.0,split ratio,CSX 3-for-1 split; missing from Alpaca's split-adjusted closes
+BDX,2022-04-01,1.0,6.4099,night set to SPY's night (spun-off company not in the lab's data),"Embecta spin-off, 1 EMBC per 5 BDX; missing from Alpaca's adjusted closes"
+DD,2025-11-03,1.0,48.1374,night set to SPY's night (spun-off company not in the lab's data),"Qnity Electronics spin-off, 1 Q per 2 DD; missing from Alpaca's adjusted closes"
+DD_20170831,2025-11-03,1.0,48.1374,night set to SPY's night (spun-off company not in the lab's data),Qnity Electronics spin-off (the same company under the old DOW mapping); missing from Alpaca's adjusted closes
