@@ -209,3 +209,15 @@ existing tick and Discord, and push the repository to GitHub when everything is 
 bot starts in shadow: every trading day it decides on its own and posts each decision and its would-be fill to Discord,
 with no orders; after ten clean sessions the owner's one yes moves it to paper. If no rule passes the final, there is no
 bot, which the owner said is fine. Market open on Monday 2026-11-30 is 06:30 Pacific.
+
+## If no rule passes the final (2026-11-29, about 22:55 Pacific, before the final was opened)
+
+> if no ruleb passes, still upload the closest possible bot that j ust missed out slightly
+
+Decided before the final, so that "closest" is not chosen from its results: if no rule passes the final, the bot runs
+the single rule that met the most of the final's conditions (look-ahead, money after costs, money at double cost,
+matched twins p at most 0.05, at least 300 trades, net t at least its own hurdle); ties go to the lower matched-twin
+p-value, then to the higher ratio of net t to its hurdle. A rule that failed the look-ahead test is never eligible. It
+runs in shadow exactly like a passing rule, but every Discord message and report names it **UNPROVEN** and lists the
+conditions it failed. If one or more rules pass, the bot runs those (combined, with equal capital fractions) and no
+unproven rule is added.
