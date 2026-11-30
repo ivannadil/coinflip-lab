@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -69,7 +70,7 @@ def read_drafts(folder=DRAFTS, pattern: str = PATTERN) -> list[dict]:
     return out
 
 
-def data_fingerprint(keys, first_day: str, last_day: str) -> str:
+def data_fingerprint(keys, first_day: str, last_day: str, spreads: Path | None = None) -> str:
     """Short hash of every file a run read: 15-minute bars by key and year, daily and adjusted-all files, the top
     200 table."""
     m15 = json.loads(stockdata.MANIFEST15.read_text()) if stockdata.MANIFEST15.exists() else {}
@@ -79,7 +80,7 @@ def data_fingerprint(keys, first_day: str, last_day: str) -> str:
     parts = [f"{k}/{y}:{m15.get(f'{k}/{y}', {}).get('sha256', '-')}" for k in sorted(keys) for y in years]
     parts += [f"d/{k}:{daily.get(f'daily/{k}', {}).get('sha256', '-')}:{allm.get(k, {}).get('sha256', '-')}" for k in sorted(keys)]
     parts.append("top:" + hashlib.sha256(stockdata.TOP_FILE.read_bytes()).hexdigest())
-    for extra in (CORRECTIONS, stockdata.SPREAD_SUMMARY):           # corporate-action corrections; measured spreads
+    for extra in (CORRECTIONS, spreads or stockdata.SPREAD_SUMMARY):   # corporate-action corrections; measured spreads
         parts.append(f"{extra.name}:" + (hashlib.sha256(extra.read_bytes()).hexdigest() if extra.exists() else "-"))
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:12]
 
@@ -177,7 +178,11 @@ def run_round(number: int, n_twins: int = 500, n_boot: int = 2000, verbose: bool
     REPORTS.mkdir(parents=True, exist_ok=True)
     parts = REPORTS / f"round{number}_runs"
     parts.mkdir(parents=True, exist_ok=True)
-    costs = StockCostModel.measured()
+    # the spread table can grow while a round runs (sampling of later years); every run of the round uses one snapshot
+    snapshot = parts / "half_spread_bps_stocks.snapshot.json"
+    if not snapshot.exists():
+        snapshot.write_bytes(stockdata.SPREAD_SUMMARY.read_bytes())
+    costs = StockCostModel.measured(snapshot)
     con = ledger.connect()
     strategies = {r["id"]: stock_rules.make(r["strategy"], r["params"]) for r in runs}
     panels: dict[int, object] = {}
@@ -198,7 +203,7 @@ def run_round(number: int, n_twins: int = 500, n_boot: int = 2000, verbose: bool
             e = run_scored(strategy, run["null"], panel, scored_from, costs, n_twins=n_twins)
             saved = _clean({**_row(run, e), "params": strategy.params, "bar_minutes": bm,
                             "card_sha": run["card_sha"], "code_sha": code_sha,
-                            "data_fingerprint": data_fingerprint(panel.keys, HISTORY_FROM, end),
+                            "data_fingerprint": data_fingerprint(panel.keys, HISTORY_FROM, end, snapshot),
                             "history_sessions": e["history_sessions"], "scored_sessions": e["scored_sessions"],
                             "seconds": round(time.time() - t0, 1),
                             "daily": [[str(pd.Timestamp(d).date()), float(v)] for d, v in e["daily"].items()]})
