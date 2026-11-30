@@ -406,7 +406,9 @@ entries:
     status: waiting
     looks: 0
     note: Needs 15-minute bars and quote samples for about 300 stocks (Alpaca's market-data API, about 0.3 to 0.5 GB,
-      a few hours) and the owner's yes. A pass would be the first evidence for D09 from data it has never seen.
+      a few hours) and the owner's yes. A pass would be the first evidence for D09 from data it has never seen. The
+      owner said "Yes, run E001 tonight" on 2026-11-30; the plan in full, written before any of its data was
+      downloaded, is research/bank/E001-plan.md (553 stocks over 128 months, 2,181 stock-years of bars to fetch).
   # ------------------------------------------------------------------------------------------------ rule (ideas)
   - id: R001
     lane: rule

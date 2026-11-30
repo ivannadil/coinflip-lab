@@ -426,16 +426,20 @@ def download_all_adjusted(verbose: bool = True) -> dict:
 
 
 def sample_spreads(first_year: int = 2016, last_year: int = 2026, per_year: int = 2,
-                   moments: tuple[str, ...] = ("09:31", "10:30", "15:30"), seed: int = 7, verbose: bool = True) -> pd.DataFrame:
+                   moments: tuple[str, ...] = ("09:31", "10:30", "15:30"), seed: int = 7, verbose: bool = True,
+                   top: pd.DataFrame | None = None, samples: Path | None = None) -> pd.DataFrame:
     """Measured quoted spreads for the stocks, the way qlab.data.quotes does it for the funds, but smaller: `per_year`
     full sessions a year drawn at random (seed 7), and on each of them every key in that month's top 200, at each
     moment (New York time), a 10-second window of national best bids and offers. Appends to the samples file and
-    skips windows already there, so an interrupted run can be started again."""
+    skips windows already there, so an interrupted run can be started again. `top` and `samples` (default: the top
+    200 and SPREAD_SAMPLES) let another ranked band, such as E001's ranks 201 to 400, keep its own file; the days
+    drawn depend only on the seed, so both bands are sampled on the same days."""
     from . import quotes
     _guard()
-    top = top200()
+    top = top200() if top is None else top
+    SPREAD_SAMPLES_ = SPREAD_SAMPLES if samples is None else Path(samples)
     rng = np.random.default_rng(seed)
-    have = pd.read_csv(SPREAD_SAMPLES) if SPREAD_SAMPLES.exists() else pd.DataFrame(columns=["key"] + quotes.COLUMNS)
+    have = pd.read_csv(SPREAD_SAMPLES_) if SPREAD_SAMPLES_.exists() else pd.DataFrame(columns=["key"] + quotes.COLUMNS)
     seen = set(zip(have["key"], have["date"], have["moment"]))
     asof_of = {k.split("/", 1)[1]: v.get("asof") for k, v in _manifest().items() if k.startswith("daily/")}
     rows = []
@@ -456,10 +460,10 @@ def sample_spreads(first_year: int = 2016, last_year: int = 2026, per_year: int 
                     rows.append({"key": key, "symbol": ticker_of[key], "date": f"{day:%Y-%m-%d}", "moment": moment,
                                  **(res or {"quotes": 0, "spread_bps": np.nan, "spread_cents": np.nan, "mid": np.nan, "complete": True})})
             out = pd.concat([have, pd.DataFrame(rows)], ignore_index=True) if rows else have
-            out.to_csv(SPREAD_SAMPLES, index=False)
+            out.to_csv(SPREAD_SAMPLES_, index=False)
             if verbose:
                 print(f"  spreads {day:%Y-%m-%d}: {len(keys)} keys", flush=True)
-    return pd.read_csv(SPREAD_SAMPLES)
+    return pd.read_csv(SPREAD_SAMPLES_)
 
 
 def _quote_window(ticker: str, asof: str | None, day: pd.Timestamp, moment: str, seconds: int | None = None) -> dict | None:
@@ -493,9 +497,10 @@ def _quote_window(ticker: str, asof: str | None, day: pd.Timestamp, moment: str,
     return res
 
 
-def summarise_spreads() -> dict:
-    """Per key and year: half the median sampled spread in basis points, overall and at 09:31."""
-    df = pd.read_csv(SPREAD_SAMPLES).dropna(subset=["spread_bps"])
+def summarise_spreads(samples: Path | None = None, summary: Path | None = None) -> dict:
+    """Per key and year: half the median sampled spread in basis points, overall and at 09:31. `samples` and `summary`
+    default to the top 200's files."""
+    df = pd.read_csv(SPREAD_SAMPLES if samples is None else samples).dropna(subset=["spread_bps"])
     df["year"] = pd.to_datetime(df["date"]).dt.year
     out = {}
     for key, g in df.groupby("key"):
@@ -503,7 +508,7 @@ def summarise_spreads() -> dict:
         at_open = g[g["moment"] == "09:31"].groupby("year")["spread_bps"].median() / 2.0
         out[key] = {"rest": {int(y): round(float(v), 4) for y, v in rest.items()},
                     "open": {int(y): round(float(v), 4) for y, v in at_open.items()}, "windows": int(len(g))}
-    SPREAD_SUMMARY.write_text(json.dumps({"note": "half the median time-weighted quoted spread in 10-second windows; "
+    (SPREAD_SUMMARY if summary is None else Path(summary)).write_text(json.dumps({"note": "half the median time-weighted quoted spread in 10-second windows; "
                                                   "Alpaca historical quotes (all-exchange feed); qlab/data/stocks.py",
                                           "keys": out}, indent=1, sort_keys=True))
     return out

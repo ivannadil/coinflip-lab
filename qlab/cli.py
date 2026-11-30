@@ -381,7 +381,7 @@ def main(argv: list[str] | None = None) -> int:
         bank_mod.register(sub)
     except Exception as exc:  # noqa: BLE001
         print(f"qlab bank is unavailable ({type(exc).__name__}: {str(exc)[:200]}); the other commands are not affected")
-    for name in ("memory", "critic"):   # the research loop's memory and weekly critic: same rule as the bank
+    for name in ("memory", "critic", "evidence"):   # the research loop's memory and weekly critic: same rule as the bank
         try:
             __import__(f"qlab.research.{name}", fromlist=["register"]).register(sub)
         except Exception as exc:  # noqa: BLE001
