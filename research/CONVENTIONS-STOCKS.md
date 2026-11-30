@@ -1,4 +1,4 @@
-# Measurement conventions for stock tests (league 4, version 1.3, 2026-11-29)
+# Measurement conventions for stock tests (league 4, version 1.4, 2026-11-29)
 
 The daily conventions are in `CONVENTIONS.md` and the intraday ones in `CONVENTIONS-INTRADAY.md`. This page defines
 how a rule that picks among many stocks is simulated and measured. An auditor should be able to reproduce any number
@@ -176,13 +176,9 @@ after), then 400 sessions, then the full panel, each used only if the rule gives
   - `half_spread` comes from `data/reference/sp500/half_spread_bps_stocks.json` (made by
     `qlab.data.stocks.summarise_spreads`): `rest` for later bars and the close, for the key's year, or the nearest
     sampled year (the earlier on a tie).
-  - **For a trade at the official open (bar 0), since version 1.3:** the key's measured opening-auction cost for the
-    year (nearest sampled year, the earlier on a tie) from `data/reference/sp500/open_auction_bps_stocks.json` (made by
-    `qlab.data.stocks.summarise_open_auction`): the median of `|official open - midquote| / midquote` in basis points,
-    the midquote time-weighted over 09:30:00 to 09:30:01 New York time, on the sessions of the spread sample, for every
-    key in that month's top 200. It is what an opening-auction order pays against the market's own price a moment
-    later, on whichever side it trades. Without a measured auction value for the key, the 09:31 quoted `open`
-    half-spread (the charge of versions 1.0 to 1.2, which is higher); without that, half a cent over the open.
+  - **For a trade at the official open (bar 0), since version 1.4:** the same as the closing auction, the key's
+    `rest` half-spread. (Versions 1.0 to 1.2 charged the 09:31 quoted `open` half-spread; version 1.3, never used for a
+    run, charged a measured auction gap; see the change lists.)
   - Without a measured value: half of a one-cent spread at the day's open, `0.5 x 0.01 / O[d, k]`.
 - `qlab.stocks.costs.StockCostModel(...)` with `scaled(k)`. Every result is also reported with costs doubled.
 
@@ -307,3 +303,13 @@ unknown parameters. The rule gets the rules view only.
    from 09:30:00 that had a valid quote for at least 95% of keys on a pilot session (2018-03-22, 40 keys: all three
    had 95%). The shortest window mixes in the least price movement after the open. A first try with ten seconds from
    09:30:05 was dropped for that reason after one stock, before the sample ran.
+
+## Changes from version 1.3 to 1.4 (2026-11-29, before any run under 1.3, on the owner's choice)
+
+1. **Orders at the official open pay what the closing auction pays** (section 5): max(floor, `rest` half-spread) +
+   0.35 bp. The 1.3 measurement (2,285 opens, 2016-2021) found the open a median 9.8 bp from the midquote one second
+   later, in both directions, and a signed average of -1.1 bp (standard error 0.5 bp). The absolute gap that 1.3 had
+   written down counts the price noise of the first second as a cost, and an auction order crosses no quoted spread.
+   The owner chose, among three options put to him, to charge the open like the close
+   (`research/drafts/league-4/APPROVED.md`). The measured samples and summary stay in `data/reference/sp500/` as the
+   evidence. No run used version 1.3.

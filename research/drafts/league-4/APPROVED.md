@@ -95,3 +95,17 @@ What this covers, written before any 2020-2021 price is read for a rule:
    (2020-2021) only; round 1 is not evidence for them. Each must pass round 2's conditions (look-ahead, money after
    costs, its matched twins at p 0.05 or less), make at least 300 trades in round 2, and, for a champion, round 2's
    field-wide luck test. Anything that holds up is audited before the held-back final (2022 on) is opened.
+
+## The opening-auction charge: decided (2026-11-29, about 19:20 Pacific)
+
+The measurement (2,285 opens, 2016-2021; `data/reference/sp500/open_auction_samples_stocks.csv`) found the official open a
+median 9.8 bp away from the midquote of the next second, in both directions; the signed average was -1.1 bp (the open a
+little below the market a second later: a small cost for a sale, a small gain for a purchase; standard error 0.5 bp).
+The rule written into conventions 1.3 before measuring charged the absolute gap, noise included, which is higher than
+the old 7.4-bp charge. Changing it after seeing the numbers was put to the owner with three choices (the same as the
+close; the measured average by side; the rule as written). He chose:
+
+> Same as the close (Recommended)
+
+So from round 2 on, an order at the official open pays what an order in the closing auction pays: max(floor, the key's
+mid-day `rest` half-spread) + 0.35 bp (conventions 1.4). Round 1 is not re-judged.
