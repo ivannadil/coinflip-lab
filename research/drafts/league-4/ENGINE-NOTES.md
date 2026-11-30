@@ -133,12 +133,18 @@ literal reading would give 0 and lose the whole move across the halt. The engine
 valuation price before the gap (the close of the last day with a bar) to the next open, with the gap's corporate
 actions put on the new share basis, in the first night after the gap.
 
-**E3. A stock that stops trading.** If a holding is carried into the night after its last day with a bar and the key
-then has no daily bar for 5 sessions, the holding ends on that day: the night after it returns 0 (worth the close)
-or -1 (worth nothing), and that night counts in the next day's result, as every night does. The exit is charged at
-that close's rate (a cash takeover costs nothing in reality, so this is the safe side). The trade table shows
-`exit_day` = the last day with a bar, `exit_at` = `close`, `ended_by` = `stopped_trading` or `failed`. After that,
-nothing is held in the key until the rule's own weight in it goes back to 0, even if the data comes back.
+**E3. A stock that stops trading.** If a holding is carried past the close of its last day with a bar and the key
+then has no daily bar for 5 sessions, the holding ends at that close, on that day, as the page says. Worth the close
+(`stopped_trading`): it is sold there. Worth zero (`failed`): the part of the last bar's holding carried past the
+close loses its value in that last bar, and so does anything the rule bought at that close (otherwise a rule buying
+at the last close before a failure would escape it). The sale at that close is charged at its rate, in the next day's
+night as every close transition is (a cash takeover costs nothing in reality, so this is the safe side). The trade
+ends with the last bar of that day (`exit_at` = `close`; `gross` = -1 for a failure). After that, nothing is held in
+the key until the rule's own weight in it goes back to 0, even if the data comes back; `zeroed_weights` counts the
+weights the rule still asked for. A purchase made at that very close (the rule was not holding in the last bar) leaves
+no trade row, because it ends where it starts; a failure's loss on it is still in the daily series. (A first version booked the ending in the night after that day; the independent
+tests in `tests/test_stocks_spec.py` read the page as ending on the day itself, which is what the page says, so the
+engine follows it. The two give the same total, one day apart.)
 
 **E4. "The close 20 sessions earlier"** is the close at session L-20 of the panel (or the latest close before it),
 put on the last day's share basis with the splits, dividends and spin-offs in between, so that a reverse split before
@@ -154,8 +160,8 @@ carried with return 0 to the end (`end_of_panel`).
 cost of the close that starts it falls after the panel. A holding still open at the end is `end_of_panel`; its trade
 row ends at the last close and its `ret` charges that exit, as in the other engines (the daily series does not).
 
-**E8. Cost rates on a day without an open** (only needed for the forced exit of E3) use the last day with an open for
-the half-cent rule.
+**E8. Cost rates on a day without an open** are defined (the half-cent rule uses the last day with an open) but
+never charged: under E1 nothing is bought or sold on such a day, and the ending of E3 is a sale at a real close.
 
 **E9. Entering needs the universe** applies to every rise in time order, including adding to a holding: a rise of
 more than 1e-12 at a transition on a day where U is not 1 raises `ValueError`.

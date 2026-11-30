@@ -1,4 +1,4 @@
-# Measurement conventions for stock tests (league 4, version 1.1, 2026-11-29)
+# Measurement conventions for stock tests (league 4, version 1.2, 2026-11-29)
 
 The daily conventions are in `CONVENTIONS.md` and the intraday ones in `CONVENTIONS-INTRADAY.md`. This page defines
 how a rule that picks among many stocks is simulated and measured. An auditor should be able to reproduce any number
@@ -54,6 +54,21 @@ of about `0.01 / price`; the derivation must not turn that noise into events.
   Tests: AAPL 4:1 on 2020-08-31, TSLA 5:1 on 2020-08-31, NVDA 10:1 on 2024-06-10, AMZN 20:1 on 2022-06-06; AAPL
   dividends near 0.52 (2016-02-04) and 0.82 (2020-08-07); most dividend payers show about four dividends a year; no
   event is found on a day with no change in the factors beyond the rounding noise.
+
+### 1b. Corrections to Alpaca's adjusted closes (since version 1.2)
+
+Alpaca's adjusted closes miss some corporate actions, and book a few spin-offs as odd split ratios. A missed one
+looks like a crash or a jump of tens of percent in one night, which would hit whichever rule or twin held the stock.
+`data/reference/sp500/action_corrections.csv` overrides the derived `split` and `spin_value` (never the dividend) on
+the listed key and date. Each row says how its value was found: from the spun-off company's own official open when
+the lab has its prices (Carrier, Otis, Viatris, Corteva), otherwise by setting that night's total return to SPY's
+night return (the spun-off company is not in the lab's data). How the list was made, before any rule was run: every
+night beyond plus or minus 20% of a key in a ranked month, 2016-04 to 2021-12, not shared by more than two ranked
+keys, was checked by hand against the known event (earnings, deals and crashes are real; the false ones were
+UTX 2020-04-03 at -70%, DowDuPont 2019-06-03 at +115% and CSX 2021-06-29 at -66%); and the known spin-offs of S&P
+500 members in those years were checked one by one (Yum China, Adient, Bioverativ, Equitrans, Viatris, Organon and
+Kyndryl were missing). The years from 2022 are checked the same way before the held-back final. Smaller misses can
+remain; they show up as false moves of a few percent on one night.
 
 ## 2. The stock panel
 
@@ -250,3 +265,26 @@ unknown parameters. The rule gets the rules view only.
    of 2026-11-29 warn that the losers a reversal rule buys are high-volatility stocks, which beat random stocks in a
    rising market through market sensitivity alone. The unmatched twin is still computed and reported.
 2. The summary reports beta and alpha against SPY (section 9).
+
+## Changes from version 1.1 to 1.2 (2026-11-29, before any league-4 rule was run)
+
+1. Section 1b: the corrections table for corporate actions Alpaca's adjusted closes miss.
+2. Clarifications, where the independent tester and the builder found the page loose; the engine already does each,
+   and `research/drafts/league-4/ENGINE-NOTES.md` gives the details:
+   - **A stopped holding** (section 4) ends at the close of its last day with a bar; from then the money is cash. A
+     failure's loss is booked in that day's last bar (E3). The close 20 sessions earlier is put on the same share
+     basis; with no such close in the panel, the ending counts as a failure (E4, E5).
+   - **A day without a daily bar** (section 4): nothing in that key can be bought or sold that day; the held weight
+     waits for the next moment that can be filled, and the move across the gap is counted in the first night after
+     it (E1, E2).
+   - **What a rule may read** (sections 1 and 3): `U`, `rank` and `sector` of day d and earlier only; the look-ahead
+     test corrupts later days' values (L3). `aux` of day d is corrupted at every decision point of day d, because the
+     VIX close is published after the close (L4). Short panels in the test end five sessions after the day, so
+     `known`'s read-ahead fits (L1).
+   - **Funds** (section 2): a fund's `day` is open to close, `C / O - 1` (P8).
+   - **Corporate actions** (section 1a): a split ratio is snapped to p/q only when p/q is within the rounding noise or
+     0.1% of the observed ratio, otherwise the observed ratio is kept (A3); below $10 the rounding noise is smaller
+     than a cent's share (A7).
+   - **The twin** (section 9): volatility is the sample standard deviation (n - 1); a key held by the twin just before
+     or just after a trade is not eligible, so the twin's trades never merge (T1); a resize needs the universe like an
+     entry (T2); when no known quintile has an eligible key, keys of unknown volatility are used (T5).
