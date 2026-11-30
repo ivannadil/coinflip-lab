@@ -39,7 +39,7 @@ DRAFT_FIELDS = ("id", "title", "family", "status", "engine", "strategy", "params
 RESULT_KEYS = ("first", "last", "sessions", "mean_excess_annual", "gross_mean_excess_annual", "cost_annual",
                "vol_annual", "sharpe", "t_hac", "max_drawdown", "trades", "trades_per_day", "win_rate", "avg_win",
                "avg_loss", "expectancy_per_trade", "avg_segments_held", "avg_nights_held", "exposure", "by_year",
-               "distinct_keys_traded", "share_of_pnl_top5_keys")
+               "distinct_keys_traded", "share_of_pnl_top5_keys", "beta_spy", "alpha_annual", "alpha_t")
 
 
 def read_drafts(folder=DRAFTS, pattern: str = PATTERN) -> list[dict]:
@@ -120,7 +120,9 @@ def _row(run: dict, e: dict) -> dict:
             "mean_at_double_cost": e["mean_at_double_cost"], "twin_kind": tw.get("kind"),
             "twin_applicable": tw.get("applicable"), "twin_p": tw.get("p_value"),
             "twin_mean_annual": tw.get("twin_mean_annual"), "twin_p95_annual": tw.get("twin_p95_annual"),
-            "twin_dropped_trades": tw.get("dropped_trades"), "look_ahead_ok": lk.get("ok"),
+            "twin_dropped_trades": tw.get("dropped_trades"),
+            "twin_p_unmatched": (tw.get("unmatched") or {}).get("p_value"),        # reported, never deciding
+            "look_ahead_ok": lk.get("ok"),
             "look_ahead": {k: lk.get(k) for k in ("points_tested", "change_points_total", "change_points_tested")},
             "look_ahead_failures": list(lk.get("failures") or [])[:5],
             # round_markdown (shared with leagues 1-3) reads avg_minutes_held; the stock engine holds by segments
