@@ -452,3 +452,22 @@ stocks (two downloads, his yes), a day-at-a-time engine, measured stock spreads,
   multiplicative), entries only inside the month's top 200, closing-auction decisions at 15:45, a stock that stops
   trading after halving ends at zero, costs from sampled quotes, and the stock-swap twin (same moments, random
   stocks from the same day's top 200).
+
+## 2026-11-29 (evening): league 4 round 1, five stock rules on 2016-2019: no finalist; one real overnight edge
+
+- **Research and slate.** Five scouts (notes `2026-11-29-what-lasts-in-single-stocks.md`, `night-and-day`,
+  `dated-demand`, `practitioner-rules`, `stocks-against-their-peers`); the mechanism analyst wrote D01 to D05
+  (19 runs); checks: earnings are released outside trading hours (D05's premise), Connors' rules (D02). Coded by one
+  agent, tested by another from the drafts alone (42 of 43 planted bugs caught). Signal-only counts matched except
+  D01/D05's residual versions, which renew most picks (run as written).
+- **Data fixes before the run:** Alpaca's adjusted closes missed corporate actions that would have shown as false
+  nights: UTX 2020-04-03 -70%, DowDuPont 2019-06-03 +115%, CSX 2021-06-29 -66%, and the spin-offs of Yum China,
+  Adient, Bioverativ, Equitrans, Viatris, Organon and Kyndryl (`data/reference/sp500/action_corrections.csv`).
+- **Round 1 (2016-04 to 2019-12, 945 sessions):** no finalist. Baselines after costs: D01 +18.0% (twin p 0.130),
+  D05 +16.8% (0.172), D03 +6.0% (0.192), D02 +2.7% (0.226), D04 -19.3% (0.421). SPA p 0.047 against cash. The
+  volatility-matched twin decided: D01 would have passed against unmatched twins (p 0.024).
+- **One real edge:** D04.n1, overnight winners over 252 nights held overnight, beat its twins with p 0.002, the same
+  before costs (+17.2% against +11.8% a year); but it lost 8.2% a year after costs, because the conventions charge
+  opening-auction orders the 09:31 quoted half-spread (median 7.4 bp). Notes: `research/reports/league-4/round1-notes.md`.
+- **Next, waiting for the owner:** second tries (at most one per draft, judged on 2020-21 and the final only); the
+  most promising depends on measuring what an opening-auction order really costs, a change of conventions.
