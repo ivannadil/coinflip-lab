@@ -244,6 +244,24 @@ def cmd_stocks(args) -> int:
         return 1
 
 
+def cmd_league4(args) -> int:
+    """League 4, the stock scanner (research/drafts/league-4/APPROVED.md)."""
+    from .research import league4
+    from .research.league import LeagueError
+    try:
+        report = league4.run_round(int(args.round), n_twins=args.twins)
+    except LeagueError as exc:
+        print(f"  refused: {exc}")
+        return 1
+    f = report["field"]
+    print(f"league 4 round {report['round']}: {report['runs']} runs, {report['scored_from']} to {report['scored_to']}; "
+          f"SPA p {f['spa']['p_consistent']}, Reality Check p {f['reality_check']['p_value']}")
+    key = "finalists" if report["round"] == 1 else "held_up_and_history_rule"
+    print(f"  {key.replace('_', ' ')}: {', '.join(report[key]) or 'none'}")
+    print(f"  report: research/reports/league-4/round{report['round']}.md")
+    return 0
+
+
 def cmd_league(args) -> int:
     """League 1, the contest between intraday rules (research/drafts/league-1/APPROVED.md)."""
     from .research import league
@@ -271,6 +289,11 @@ def main(argv: list[str] | None = None) -> int:
     mi.add_argument("symbols", nargs="*", help="default: the lab's 21 funds")
     mi.add_argument("--start", default="2016-01-01")
     mi.set_defaults(fn=cmd_minute)
+
+    l4 = sub.add_parser("league4", help="run a round of league 4, the stock scanner (needs research/drafts/league-4/APPROVED.md)")
+    l4.add_argument("round", choices=["1", "2"])
+    l4.add_argument("--twins", type=int, default=500)
+    l4.set_defaults(fn=cmd_league4)
 
     st = sub.add_parser("stocks", help="league 4's stocks: member list, daily bars, monthly top 200, minute bars (data only)")
     st.add_argument("action", choices=["download", "status"])

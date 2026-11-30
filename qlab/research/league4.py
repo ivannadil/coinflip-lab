@@ -32,6 +32,7 @@ from .league import (LeagueError, MIN_TRADES, SPA_P, TWIN_P, _clean, _pct, _reco
 DRAFTS = config.RESEARCH / "drafts" / "league-4"
 REPORTS = config.RESEARCH / "reports" / "league-4"
 PATTERN = "D[0-9][0-9]-*.md"
+CORRECTIONS = stockdata.REF / "action_corrections.csv"
 HISTORY_FROM = "2016-01-04"
 SCORED = {1: ("2016-04-01", "2019-12-31"), 2: ("2020-01-01", "2021-12-31")}
 TWIN_KINDS = ("stock_swap", "custom")
@@ -78,7 +79,15 @@ def data_fingerprint(keys, first_day: str, last_day: str) -> str:
     parts = [f"{k}/{y}:{m15.get(f'{k}/{y}', {}).get('sha256', '-')}" for k in sorted(keys) for y in years]
     parts += [f"d/{k}:{daily.get(f'daily/{k}', {}).get('sha256', '-')}:{allm.get(k, {}).get('sha256', '-')}" for k in sorted(keys)]
     parts.append("top:" + hashlib.sha256(stockdata.TOP_FILE.read_bytes()).hexdigest())
+    for extra in (CORRECTIONS, stockdata.SPREAD_SUMMARY):           # corporate-action corrections; measured spreads
+        parts.append(f"{extra.name}:" + (hashlib.sha256(extra.read_bytes()).hexdigest() if extra.exists() else "-"))
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:12]
+
+
+def _corrections_committed() -> None:
+    """The corrections table changes returns, so a run refuses an uncommitted or edited table."""
+    if not cards.is_committed(CORRECTIONS) or cards._git("status", "--porcelain", "--", str(CORRECTIONS.relative_to(config.ROOT))):
+        raise LeagueError(f"{CORRECTIONS.name} has uncommitted changes: commit it before a run")
 
 
 def run_scored(strategy, twin_kind: str, panel, scored_from: str, costs, n_twins: int = 500, seed: int = 3,
@@ -152,6 +161,7 @@ def run_round(number: int, n_twins: int = 500, n_boot: int = 2000, verbose: bool
     drafts = read_drafts()
     approval = DRAFTS / "APPROVED.md"
     code_sha = approved_code(drafts, approval)
+    _corrections_committed()
     scored_from, end = SCORED[number]
     runs = slate([d for d in drafts if not d["meta"].get("second_try")])
     if number == 2:

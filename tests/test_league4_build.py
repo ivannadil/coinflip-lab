@@ -1,0 +1,560 @@
+"""The builder's tests for league 4's five rules (qlab/stocks/rules.py, research/drafts/league-4/D01 to D05).
+
+Each rule is checked against a slow copy written with plain loops straight from its draft's text (`_ref_*`), on a
+synthetic panel with sector funds, quarterly dividends, the VIX, halts, a key without a sector, early closes and a
+universe that changes; every baseline and neighbour passes the look-ahead test; and the registry builds each run of
+the slate. The independent tests from the drafts alone are in tests/test_league4_spec.py. Reading choices are in
+research/drafts/league-4/RECONCILIATION.md. Synthetic panels prove the software, never the market. Paper trading only.
+"""
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+import yaml
+
+from qlab import cal
+from qlab.research.league import slate
+from qlab.stocks import engine, leak, rules
+from qlab.stocks.panel import SECTOR_FUNDS, FundRef, StockPanel
+
+NAN = float("nan")
+DRAFTS = Path(__file__).resolve().parents[1] / "research" / "drafts" / "league-4"
+
+
+# =====================================================================================================================
+# a synthetic panel for the five rules
+# =====================================================================================================================
+def league_panel(D=280, K=14, seed=0, start="2018-01-02", halts=((90, 2), (91, 2), (200, 6)), bar_minutes=30):
+    """Sector-driven returns (each key tracks one of the nine sector funds, key 13 has no sector), every other key
+    paying a dividend each quarter, a VIX series, halts, early closes, and keys leaving and joining the universe."""
+    rng = np.random.default_rng(seed)
+    days = cal.sessions(start, pd.Timestamp(start) + pd.Timedelta(days=int(1.6 * D) + 30))[:D]
+    assert len(days) == D
+    B = 390 // bar_minutes
+    n_bars = np.array([(210 if cal.is_early_close(d) else 390) // bar_minutes for d in days])
+    m = rng.normal(0.0004, 0.009, D)
+    sec_r = m[:, None] + rng.normal(0, 0.006, (D, 9))
+    home = np.arange(K) % 9
+    beta = 0.6 + 0.9 * rng.random(K)
+    r = beta[None, :] * sec_r[:, home] + rng.normal(0, 0.012, (D, K))
+
+    def paths(ret, price0, events=None):
+        Dn, Kn = ret.shape
+        O = np.full((Dn, Kn), NAN)
+        C = O.copy()
+        o = np.full((Dn, B, Kn), NAN)
+        c = o.copy()
+        price = np.array(price0, dtype=float)
+        div = np.zeros((Dn, Kn))
+        for d in range(Dn):
+            for k in range(Kn):
+                dv = (events or {}).get((d, k), 0.0)
+                div[d, k] = dv
+                base = price[k] - dv
+                O[d, k] = round(base * (1 + ret[d, k]) ** 0.4, 4)
+                C[d, k] = round(base * (1 + ret[d, k]), 4)
+                nb = n_bars[d]
+                path = O[d, k] * (C[d, k] / O[d, k]) ** (np.arange(nb + 1) / nb)
+                noise = np.exp(rng.normal(0, 1.5e-3, nb))
+                o[d, :nb, k] = np.round(path[:-1] * noise, 4)
+                c[d, :nb, k] = np.round(path[1:] / noise[::-1], 4)
+                c[d, nb - 1, k] = C[d, k]
+                price[k] = C[d, k]
+        return O, C, o, c, div
+
+    events = {}
+    for k in range(0, K, 2):
+        for d in range(int(rng.integers(5, 60)), D, 63):
+            events[(d, k)] = round(0.3 + 0.4 * rng.random(), 2)
+    O, C, o, c, div = paths(r, 50 + 100 * rng.random(K), events)
+    o[40, 3:, 1] = NAN                        # a day whose bars stop early
+    c[40, 3:, 1] = NAN
+    for d, k in halts:                        # days without a daily bar
+        O[d, k] = C[d, k] = NAN
+        o[d, :, k] = c[d, :, k] = NAN
+    U = np.ones((D, K))
+    if K > 5:
+        U[150:200, 3] = 0.0
+        U[:40, 5] = 0.0
+    sector = np.tile(home, (D, 1))
+    sector[:, K - 1] = -1
+    split = np.ones((D, K))
+    ex = ((split != 1) | (div > 0)).astype(float)
+    known = {"exdate": ex, "added": np.zeros((D, K)), "removed": np.zeros((D, K))}
+    FO, FC, fo, fc, _ = paths(sec_r, np.full(9, 60.0))
+    ref = {}
+    for i, name in enumerate(SECTOR_FUNDS):
+        fnight = np.r_[NAN, FO[1:, i] / FC[:-1, i] - 1]
+        ref[name] = FundRef(fo[:, :, i], np.fmax(fo[:, :, i], fc[:, :, i]), np.fmin(fo[:, :, i], fc[:, :, i]),
+                            fc[:, :, i], np.where(np.isfinite(fo[:, :, i]), 1e5, 0.0), (fo[:, :, i] + fc[:, :, i]) / 2,
+                            FO[:, i], FC[:, i], fnight, FC[:, i] / FO[:, i] - 1)
+    vix = 14 + 6 * np.abs(np.sin(np.arange(D) / 23.0)) + rng.normal(0, 0.5, D)
+    v = np.where(np.isfinite(o), 1000.0, 0.0)
+    return StockPanel(days, [f"S{k:02d}" for k in range(K)], o, np.fmax(o, c) * 1.0005,
+                      np.fmin(o, c) * 0.9995, c, v, O, C, n_bars, bar_minutes=bar_minutes,
+                      n=np.where(v > 0, 5.0, 0.0), vw=(o + c) / 2, dividend=div, split=split, U=U, sector=sector,
+                      ref=ref, known=known, aux={"VIX": vix, "rf": np.full(D, 0.02)})
+
+
+@pytest.fixture(scope="module")
+def panel():
+    return league_panel()
+
+
+def _drafts():
+    out = []
+    for path in sorted(DRAFTS.glob("D0*.md")):
+        meta = yaml.safe_load(path.read_text().split("---", 2)[1])
+        out.append({"path": path, "meta": meta, "sha": "x"})
+    return out
+
+
+def _runs():
+    if not DRAFTS.exists():
+        pytest.skip("the league-4 drafts are not in this checkout")
+    return slate(_drafts())
+
+
+# =====================================================================================================================
+# slow copies of the drafts, with plain loops
+# =====================================================================================================================
+def _L(p, d):
+    return int(p.close_bars()[d]) - 1
+
+
+def _last_trade(closes, last):
+    for b in range(last, -1, -1):
+        if np.isfinite(closes[b]):
+            return float(closes[b])
+    return NAN
+
+
+def _r(p, j, k):
+    if j < 0:
+        return NAN
+    return (1 + p.night[j, k]) * p.C[j, k] / p.O[j, k] - 1
+
+
+def _fund(p, i):
+    return p.ref[SECTOR_FUNDS[i]]
+
+
+def _rf(p, j, i):
+    if j < 0:
+        return NAN
+    f = _fund(p, i)
+    return (1 + f.night[j]) * f.C[j] / f.O[j] - 1
+
+
+def _finite(*xs):
+    return all(np.isfinite(x) for x in xs)
+
+
+def _first_of_months(p):
+    out = {}
+    for i, day in enumerate(p.days):
+        out.setdefault((day.year, day.month), i)
+    return out
+
+
+def _betas(p, window=120, minimum=80):
+    D, K = p.O.shape
+    beta = np.full((D, K), NAN)
+    firsts = _first_of_months(p)
+    for (y, mth), i0 in firsts.items():
+        if i0 == 0 and p.days[0] != cal.sessions(f"{y}-{mth:02d}-01", f"{y}-{mth:02d}-28")[0]:
+            continue
+        rows = [i for i, day in enumerate(p.days) if (day.year, day.month) == (y, mth)]
+        for k in range(K):
+            f = int(p.sector[i0, k])
+            if f < 0:
+                continue
+            pairs = [(_rf(p, j, f), _r(p, j, k)) for j in range(max(0, i0 - window), i0)]
+            pairs = [(x, yv) for x, yv in pairs if _finite(x, yv)]
+            if len(pairs) < minimum:
+                continue
+            xs = np.array([a for a, _ in pairs])
+            ys = np.array([b for _, b in pairs])
+            slope = ((xs - xs.mean()) * (ys - ys.mean())).sum() / ((xs - xs.mean()) ** 2).sum()
+            beta[rows, k] = slope
+    return beta
+
+
+def _formation(p, d, k, F, trading_hours, fund=None):
+    """R (or Rd) of a key, or of fund `fund`, to 15:30 of day d over F sessions."""
+    if d - F + 1 < 0:
+        return NAN
+    if fund is None:
+        P = _last_trade(p.c[d, :, k], _L(p, d))
+        night, O, C = p.night[:, k], p.O[:, k], p.C[:, k]
+    else:
+        f = _fund(p, fund)
+        P = _last_trade(f.c[d], _L(p, d))
+        night, O, C = f.night, f.O, f.C
+    if trading_hours:
+        today = P / O[d] - 1
+        earlier = [C[j] / O[j] - 1 for j in range(d - F + 1, d)]
+    else:
+        today = (1 + night[d]) * P / O[d] - 1
+        earlier = [(1 + night[j]) * C[j] / O[j] - 1 for j in range(d - F + 1, d)]
+    value = 1.0
+    for x in reversed(earlier):                        # the same order as the rule: lag 1, lag 2, ...
+        value *= 1 + x
+    return (1 + today) * value - 1
+
+
+def _ref_residual(p, prm, trading_hours=False):
+    D, B, K = p.o.shape
+    F, H = prm["formation_sessions"], prm["hold_sessions"]
+    beta = _betas(p, prm["beta_window"], prm["beta_min_sessions"])
+    vix = p.aux.get("VIX")
+    stress_ok = np.ones(D, dtype=bool)
+    if prm.get("stress_only"):
+        for d in range(D):
+            window = [x for x in vix[max(0, d - 252):d] if np.isfinite(x)]
+            stress_ok[d] = d >= 1 and len(window) >= 60 and np.isfinite(vix[d - 1]) and vix[d - 1] > np.median(window)
+    W = np.zeros((D, B, K))
+    N = np.zeros((D, K))
+    exit_at = {}
+    for d in range(D):
+        top4 = None
+        if prm.get("rising_sectors_only"):
+            vals = [(i, _formation(p, d, None, 21, False, fund=i)) for i in range(9)]
+            vals = [(i, v) for i, v in vals if np.isfinite(v)]
+            vals.sort(key=lambda t: (-t[1], t[0]))
+            top4 = {i for i, _ in vals[:4]}
+        score = {}
+        for k in range(K):
+            s = int(p.sector[d, k])
+            if p.U[d, k] != 1 or not (0 <= s <= 8) or not np.isfinite(beta[d, k]) or not stress_ok[d]:
+                continue
+            if top4 is not None and s not in top4:
+                continue
+            R = _formation(p, d, k, F, trading_hours)
+            Rf = _formation(p, d, None, F, trading_hours, fund=s)
+            e = R - beta[d, k] * Rf
+            if not np.isfinite(e):
+                continue
+            score[k] = e if prm["signal"] == "residual" else R
+        cands = [k for k in score if not (k in exit_at and exit_at[k] > d)]
+        cands.sort(key=lambda k: (score[k], p.keys[k]))
+        picks = cands[:prm["picks_per_session"]]
+        for k in [k for k, e in exit_at.items() if e == d and k not in picks]:
+            del exit_at[k]
+        for k in picks:
+            exit_at[k] = d + H
+        for k, e in exit_at.items():
+            if e > d:
+                N[d, k] = 1 / prm["max_positions"]
+    for d in range(D - 1):
+        W[d + 1, :p.n_bars[d + 1]] = N[d]
+    return W, N
+
+
+def _ref_rsi2(p, prm):
+    D, B, K = p.o.shape
+    n, S, X = prm["rsi_sessions"], prm["trend_sma_sessions"], prm["exit_sma_sessions"]
+    W = np.zeros((D, B, K))
+    N = np.zeros((D, K))
+    T = np.ones((D, K))
+    up = np.zeros((D, K))
+    dn = np.zeros((D, K))
+    for k in range(K):
+        t, a_up, a_dn = 1.0, 0.0, 0.0
+        for j in range(D):
+            before = t
+            rj = _r(p, j, k)
+            if np.isfinite(rj):
+                t *= 1 + rj
+            T[j, k] = t
+            delta = t - before
+            a_up = ((n - 1) * a_up + max(delta, 0.0)) / n
+            a_dn = ((n - 1) * a_dn + max(-delta, 0.0)) / n
+            up[j, k], dn[j, k] = a_up, a_dn
+
+    def t_prev(d, k):
+        return T[d - 1, k] if d > 0 else 1.0
+
+    def sigma(d, k):
+        xs = [_r(p, j, k) for j in range(max(0, d - prm["rank_vol_sessions"]), d)]
+        xs = [x for x in xs if np.isfinite(x)]
+        return float(np.std(xs, ddof=1)) if len(xs) >= 40 else NAN
+
+    def rsi(u, v):
+        return 50.0 if u + v == 0 else 100 * u / (u + v)
+
+    since = {}
+    at_open = prm["trade_at"] == "open"
+    for d in range(D):
+        # the decision: at the close of d (baseline), or at the open of d+1 from the close of d
+        y = (1 + p.night[d, :]) * np.array([_last_trade(p.c[d, :, k], _L(p, d)) for k in range(K)]) / p.O[d, :] - 1
+        if at_open:
+            if d + 1 >= D:
+                break
+            s_ = d + 1
+            level = T[d]
+            ok_level = np.array([np.isfinite(_r(p, d, k)) for k in range(K)])
+        else:
+            s_ = d
+            level = np.array([t_prev(d, k) * (1 + y[k]) for k in range(K)])
+            ok_level = np.isfinite(level)
+        sold = []
+        for k in list(since):
+            if s_ - since[k] >= prm["max_hold_sessions"]:
+                sold.append(k)
+                continue
+            if at_open:
+                window = list(T[d - X + 1:d + 1, k]) if d - X + 1 >= 0 else None
+            else:
+                window = ([level[k]] + list(T[d - X + 1:d, k])) if d - X + 1 >= 0 else None
+            if ok_level[k] and window is not None and level[k] > (sum(window) / X) * (1 + 1e-7):
+                sold.append(k)
+        for k in sold:
+            del since[k]
+        cands = []
+        for k in range(K):
+            if k in since or k in sold or p.U[d, k] != 1 or (at_open and p.U[s_, k] != 1):
+                continue
+            if at_open:
+                if d - S + 1 < 0 or not all(np.isfinite(_r(p, j, k)) for j in range(d - S + 1, d + 1)):
+                    continue
+                A = sum(T[d - S + 1:d + 1, k]) / S
+                value = rsi(up[d, k], dn[d, k])
+            else:
+                if d - S + 1 < 0 or not all(np.isfinite(_r(p, j, k)) for j in range(d - S + 1, d)):
+                    continue
+                if not np.isfinite(y[k]):
+                    continue
+                A = (level[k] + sum(T[d - S + 1:d, k])) / S
+                prev_up = up[d - 1, k] if d > 0 else 0.0
+                prev_dn = dn[d - 1, k] if d > 0 else 0.0
+                delta = level[k] - t_prev(d, k)
+                value = rsi(((n - 1) * prev_up + max(delta, 0)) / n, ((n - 1) * prev_dn + max(-delta, 0)) / n)
+            if prm["trend_filter"] and not level[k] > A * (1 + 1e-7):
+                continue
+            if value > prm["rsi_entry_max"]:
+                continue
+            if prm["ibs_max"] is not None:
+                L = _L(p, d)
+                hi = np.nanmax(p.h[d, :L + 1, k]) if np.isfinite(p.h[d, :L + 1, k]).any() else NAN
+                lo = np.nanmin(p.l[d, :L + 1, k]) if np.isfinite(p.l[d, :L + 1, k]).any() else NAN
+                P = _last_trade(p.c[d, :, k], L)
+                if not (_finite(hi, lo, P) and hi > lo and (P - lo) / (hi - lo) < prm["ibs_max"]):
+                    continue
+            cands.append(k)
+        free = prm["max_positions"] - len(since)
+        cands.sort(key=lambda k: (-(sigma(s_, k)) if np.isfinite(sigma(s_, k)) else math.inf, p.keys[k]))
+        for k in cands[:max(free, 0)]:
+            since[k] = s_
+        book = np.zeros(K)
+        for k in since:
+            book[k] = 1 / prm["max_positions"]
+        if at_open:
+            W[s_, :p.n_bars[s_]] = book
+            N[s_] = book
+        else:
+            N[d] = book
+    if not at_open:
+        for d in range(D - 1):
+            W[d + 1, :p.n_bars[d + 1]] = N[d]
+    return W, N
+
+
+def _ref_dividend(p, prm):
+    D, B, K = p.o.shape
+    lead = prm["lead_sessions"]
+    ex = p.known["exdate"]
+    W = np.zeros((D, B, K))
+    N = np.zeros((D, K))
+
+    def jstar(d, k):
+        for j in range(d, -1, -1):
+            if p.dividend[j, k] > 0:
+                return j
+        return None
+
+    def yield_(d, k):
+        j = jstar(d, k)
+        P = _last_trade(p.c[d, :, k], _L(p, d))
+        if j is None or not np.isfinite(P):
+            return NAN
+        splits = np.prod(p.split[j + 1:d + 1, k])
+        return 4 * p.dividend[j, k] / (P * splits)
+
+    exit_at = {}
+    for d in range(D):
+        for k in [k for k, e in exit_at.items() if e == d]:
+            del exit_at[k]
+        median = None
+        if prm["high_yield_only"]:
+            pool = []
+            for k in range(K):
+                j = jstar(d, k)
+                if p.U[d, k] == 1 and np.isfinite(_last_trade(p.c[d, :, k], _L(p, d))) and j is not None \
+                        and d - j <= 251 and np.isfinite(yield_(d, k)):
+                    pool.append(yield_(d, k))
+            median = np.median(pool) if pool else NAN
+        cands = []
+        for k in range(K):
+            if k in exit_at or p.U[d, k] != 1 or not np.isfinite(_last_trade(p.c[d, :, k], _L(p, d))):
+                continue
+            if d + lead >= D or ex[d + lead, k] != 1 or any(ex[d + a, k] != 0 for a in range(1, lead)):
+                continue
+            j = jstar(d, k)
+            if j is None or not prm["cycle_min_sessions"] <= d + lead - j <= prm["cycle_max_sessions"]:
+                continue
+            if median is not None and not yield_(d, k) >= median:
+                continue
+            cands.append(k)
+        free = prm["max_positions"] - len(exit_at)
+        cands.sort(key=lambda k: (-yield_(d, k), p.keys[k]))
+        hold = lead - 1 if prm["exit_at"] == "last_cum_close" else lead
+        for k in cands[:max(free, 0)]:
+            exit_at[k] = d + hold
+        for k, e in exit_at.items():
+            if e > d:
+                N[d, k] = 1 / prm["max_positions"]
+    for d in range(D - 1):
+        W[d + 1, :p.n_bars[d + 1]] = N[d]
+    return W, N
+
+
+def _ref_night(p, prm):
+    D, B, K = p.o.shape
+    win = prm["window_nights"]
+    need = math.ceil(prm["min_present_share"] * win - 1e-9)
+    W = np.zeros((D, B, K))
+    N = np.zeros((D, K))
+    for d in range(D - 1):
+        score = {}
+        for k in range(K):
+            if p.U[d, k] != 1 or not np.isfinite(_last_trade(p.c[d, :, k], _L(p, d))):
+                continue
+            if prm["skip_exdate_nights"] and p.known["exdate"][d + 1, k] != 0:
+                continue
+            total, count = 0.0, 0
+            for lag in range(win):
+                j = d - lag
+                if j >= 0 and np.isfinite(p.night[j, k]):
+                    total += p.night[j, k]
+                    count += 1
+            if count >= need:
+                score[k] = total / count
+        chosen = sorted(score, key=lambda k: (-score[k], p.keys[k]))[:prm["picks"]]
+        for k in chosen:
+            N[d, k] = 1 / prm["picks"]
+    return W, N
+
+
+REFERENCES = {"sector_residual_reversal": lambda p, prm: _ref_residual(p, prm, trading_hours=False),
+              "trading_hours_residual_reversal": lambda p, prm: _ref_residual(p, prm, trading_hours=True),
+              "rsi2_pullback_uptrend": _ref_rsi2, "dividend_run_up": _ref_dividend,
+              "night_winners_night_only": _ref_night}
+
+
+# =====================================================================================================================
+# tests
+# =====================================================================================================================
+def test_the_registry_builds_every_run_of_the_slate():
+    runs = _runs()
+    assert len(runs) == 19
+    assert sorted({r["strategy"] for r in runs}) == sorted(rules.REGISTRY)
+    for run in runs:
+        rule = rules.make(run["strategy"], run["params"])
+        assert rule.params == {**rule.defaults, **run["params"]} and rule.bar_minutes == run["params"]["bar_minutes"]
+    with pytest.raises(KeyError):
+        rules.make("no_such_rule", {})
+    with pytest.raises(ValueError, match="unknown"):
+        rules.make("night_winners_night_only", {"window": 3})
+    neighbour = [r for r in runs if r["id"] == "D01.n2"][0]
+    assert neighbour["params"]["hold_sessions"] == 10 and neighbour["params"]["signal"] == "residual"
+
+
+@pytest.mark.parametrize("run_id", ["D01", "D01.n1", "D01.n2", "D01.n3", "D01.n4", "D02", "D02.n1", "D02.n2",
+                                    "D02.n3", "D03", "D03.n1", "D03.n2", "D04", "D04.n1", "D04.n2", "D05", "D05.n1",
+                                    "D05.n2", "D05.n3"])
+def test_each_run_matches_the_slow_copy_of_its_draft(panel, run_id):
+    run = [r for r in _runs() if r["id"] == run_id][0]
+    rule = rules.make(run["strategy"], run["params"])
+    W, N = rule.weights(panel.for_rules())
+    W_ref, N_ref = REFERENCES[run["strategy"]](panel, rule.params)
+    assert np.array_equal(N, N_ref), f"{run_id}: N differs on {np.argwhere(N != N_ref)[:5].tolist()}"
+    assert np.array_equal(W, W_ref)
+    engine.checked(W, N, panel)                       # section 3: shapes, sums, the universe rule
+    assert (N > 0).any()
+
+
+def test_every_run_passes_the_look_ahead_test(panel):
+    failures = {}
+    for run in _runs():
+        rule = rules.make(run["strategy"], run["params"])
+        out = leak.check(rule, panel, max_change_points=250, deep_days=2, idle_days=1)
+        if not out["ok"]:
+            failures[run["id"]] = out["failures"][:2]
+        assert out["change_points_total"] > 0
+    assert not failures, failures
+
+
+class _PeekingD01(rules.SectorResidualReversal):
+    """D01 with its 15:30 price taken from the last bar, which ends at 16:00: a planted leak."""
+    name = "peeking_d01"
+
+    def weights(self, panel):
+        original = rules.last_trade_by
+        rules.last_trade_by = lambda c, last_bar: original(c, last_bar + 1)
+        try:
+            return super().weights(panel)
+        finally:
+            rules.last_trade_by = original
+
+
+def test_a_planted_leak_in_a_league4_rule_is_caught(panel):
+    out = leak.check(_PeekingD01(), panel, max_change_points=150, deep_days=1, idle_days=1)
+    assert not out["ok"]
+
+
+def test_weights_have_the_drafts_sizes_and_timing(panel):
+    view = panel.for_rules()
+    W, N = rules.make("sector_residual_reversal", {}).weights(view)
+    assert set(np.unique(N)) <= {0.0, 0.05} and (N > 0).sum(axis=1).max() <= 20
+    assert np.array_equal(W[1:, 0], N[:-1]) and (W[0] == 0).all()           # held from the close to the next close
+    first = int(np.flatnonzero((N > 0).any(axis=1))[0])
+    # the beta needs 80 sessions before the month's first session: 2018-05-01 has 82 behind it, April 61
+    assert panel.days[first] == pd.Timestamp("2018-05-01")
+    Wn, Nn = rules.make("night_winners_night_only", {}).weights(view)
+    assert (Wn == 0).all() and set(np.unique(Nn)) <= {0.0, 0.05}             # nights only
+    assert ((Nn > 0) & (np.r_[panel.known["exdate"][1:], np.zeros((1, Nn.shape[1]))] == 1)).sum() == 0
+    Wo, No = rules.make("rsi2_pullback_uptrend", {"trade_at": "open"}).weights(view)
+    changes = np.abs(np.diff(engine.to_slots(Wo, No, engine.make_grid(panel)), axis=0)).sum(axis=1)
+    g = engine.make_grid(panel)
+    bar0 = g.day_start[:-1] + 1
+    assert changes.sum() > 0 and np.isclose(changes[bar0 - 1].sum(), changes.sum())   # every trade at an open
+    Wd, Nd = rules.make("dividend_run_up", {}).weights(view)
+    ex = panel.known["exdate"]
+    for d, k in zip(*np.nonzero((Nd > 0) & (np.r_[np.zeros((1, Nd.shape[1])), Nd[:-1]] == 0))):
+        assert ex[d + 5, k] == 1 and (ex[d + 1:d + 5, k] == 0).all()        # bought five sessions before
+        assert (Nd[d:d + 4, k] > 0).all() and Nd[d + 4, k] == 0             # sold at the last close before it
+
+
+def test_rules_refuse_a_panel_of_another_bar_length():
+    p15 = league_panel(D=60, K=4, bar_minutes=15, halts=())
+    with pytest.raises(ValueError, match="15-minute"):
+        rules.make("night_winners_night_only", {}).weights(p15.for_rules())
+    W, N = rules.make("night_winners_night_only", {"bar_minutes": 15}).weights(p15.for_rules())
+    assert W.shape == p15.o.shape
+
+
+def test_monthly_betas_recover_a_known_slope():
+    p = league_panel(D=200, K=6, halts=())
+    view = p.for_rules()
+    r = rules.daily_returns(view.night, view.O, view.C)
+    n_f, O_f, C_f, _ = rules._fund_arrays(view, view.close_bars() - 1)
+    r_f = rules.daily_returns(n_f, O_f, C_f)
+    beta = rules.monthly_betas(view, r, r_f, 120, 80)
+    np.testing.assert_allclose(beta, _betas(p), rtol=0, atol=1e-12, equal_nan=True)
+    late = p.days.month >= 7
+    assert np.isfinite(beta[late, :5]).all() and np.isnan(beta[:60]).all()

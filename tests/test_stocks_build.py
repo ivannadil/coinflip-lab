@@ -1360,3 +1360,82 @@ def test_the_strategy_base_class():
     W, N = r.weights(p.for_rules())
     assert W.shape == p.o.shape and N.shape == p.O.shape and r.bar_minutes == 30
     assert r.describe()["params"] == {"x": 3} and r.null_weights(p, None) is None
+
+
+# =====================================================================================================================
+# 8. the corrections table (section 1b, since version 1.2)
+# =====================================================================================================================
+def _need_corrections():
+    if not actions.CORRECTIONS_FILE.exists():
+        pytest.skip("data/reference/sp500/action_corrections.csv is not stored")
+
+
+@pytest.mark.parametrize("key, day, split, spin", [("CSX", "2021-06-29", 3.0, 0.0),
+                                                   ("UTX_20200402", "2020-04-03", 1.0, 35.625),
+                                                   ("RTX", "2020-04-03", 1.0, 35.625),
+                                                   ("YUM", "2016-11-01", 1.0, 24.181)])
+def test_corrections_override_the_derived_split_and_spin_value(key, day, split, spin):
+    _need_corrections()
+    _need_daily(key)
+    ev = actions.corporate_actions(key, require_spin_offs=False)
+    row = ev[ev["date"] == pd.Timestamp(day)]
+    assert len(row) == 1
+    row = row.iloc[0]
+    assert row["split"] == split and row["spin_value"] == spin and row["corrected"] and row["method"]
+    assert not ev.loc[ev["date"] != pd.Timestamp(day), "corrected"].any()
+    assert (ev.loc[~ev["corrected"], "method"] == "").all()
+    assert ev.attrs["corrections_sha"] == actions.corrections_sha()
+
+
+def test_apply_corrections_keeps_the_dividend_and_adds_missing_events(tmp_path):
+    idx = _days(10)
+    derived = pd.DataFrame({"date": [idx[2], idx[6]], "split": [1.0, 0.5], "dividend": [0.41, 0.0],
+                            "spin_value": [0.0, 0.0], "corrected": [False, False], "method": ["", ""]})
+    table = pd.DataFrame({"key": ["ZZZ", "ZZZ", "OTHER"], "date": [idx[2], idx[8], idx[2]],
+                          "split": [1.0, 3.0, 2.0], "spin_value": [5.5, 0.0, 0.0],
+                          "method": ["night set to SPY's night", "split ratio", "x"], "note": ["", "", ""]})
+    out = actions.apply_corrections(derived, "ZZZ", table)
+    assert list(out.columns) == actions.COLUMNS
+    assert list(out["date"]) == [idx[2], idx[6], idx[8]]
+    first, middle, last = (out.iloc[i] for i in range(3))
+    assert (first["split"], first["dividend"], first["spin_value"], first["corrected"]) == (1.0, 0.41, 5.5, True)
+    assert (middle["split"], middle["corrected"], middle["method"]) == (0.5, False, "")
+    assert (last["split"], last["dividend"], last["spin_value"], last["method"]) == (3.0, 0.0, 0.0, "split ratio")
+    assert actions.apply_corrections(derived, "NOT_LISTED", table).equals(derived)
+
+
+def test_the_panel_night_follows_the_corrections(fake_store):
+    _need_corrections()
+    from qlab.data import store as fund_store
+    from qlab.intraday.panel import exact_daily_returns
+    table = actions.corrections().set_index(["key", "date"])
+    spy_night = exact_daily_returns(fund_store.load("SPY"))[0]
+    for key, day, a, b in [("CSX", "2021-06-29", "2021-06-24", "2021-07-02"),
+                           ("RTX", "2020-04-03", "2020-03-31", "2020-04-08"),
+                           ("UTX_20200402", "2020-04-03", "2020-03-31", "2020-04-08"),
+                           ("YUM", "2016-11-01", "2016-10-27", "2016-11-04")]:
+        _need_daily(key)
+        p = panel_mod.build_stock_panel(a, b, keys=[key], allow_missing=True)
+        i = p.days.get_loc(pd.Timestamp(day))
+        row = table.loc[(key, pd.Timestamp(day))]
+        implied = p.O[i, 0] / ((p.C[i - 1, 0] - p.dividend[i, 0] - row["spin_value"]) / row["split"]) - 1
+        assert p.split[i, 0] == row["split"] and p.spin_value[i, 0] == row["spin_value"]
+        assert abs(p.night[i, 0] - implied) < 1e-12 and abs(p.night[i, 0]) < 0.05
+        assert p.known["exdate"][i, 0] == 1 and p.meta["corrections_sha"] == actions.corrections_sha()
+        if "SPY's night" in row["method"]:
+            assert abs(p.night[i, 0] - spy_night.loc[pd.Timestamp(day)]) < 1e-4
+
+
+def test_a_changed_corrections_table_is_read_again(tmp_path, monkeypatch):
+    _need_corrections()
+    _need_daily("YUM")
+    copy_path = tmp_path / "action_corrections.csv"
+    copy_path.write_text(actions.CORRECTIONS_FILE.read_text())
+    monkeypatch.setattr(actions, "CORRECTIONS_FILE", copy_path)
+    before = actions.corrections_sha()
+    assert actions.corporate_actions("YUM", require_spin_offs=False).set_index("date").loc["2016-11-01",
+                                                                                           "spin_value"] == 24.181
+    copy_path.write_text(copy_path.read_text().replace("YUM,2016-11-01,1.0,24.181", "YUM,2016-11-01,1.0,24.0"))
+    assert actions.corrections_sha() != before
+    ev = actions.corporate_actions("YUM", require_spin_offs=False).set_index("date")
+    assert ev.loc["2016-11-01", "spin_value"] == 24.0 and ev.attrs["corrections_sha"] != before

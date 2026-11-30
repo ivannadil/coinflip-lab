@@ -29,12 +29,20 @@ below $2 and $6; they can only remove events, never add one.
 The spin-off factor needs the `c_all` file. A missing file never quietly means "no spin-offs":
 corporate_actions() raises unless the caller passes require_spin_offs=False, and then the result says so
 (`attrs["spin_offs_checked"] is False`).
+
+Corrections (section 1b, since version 1.2). Alpaca's adjusted closes miss some events and book a few spin-offs as
+odd split ratios. data/reference/sp500/action_corrections.csv lists them by key and date; corporate_actions() sets
+`split` and `spin_value` on those rows to the table's values (the derived dividend is kept), adds the row if the
+derivation found nothing that day, and marks it: `corrected` True and the table's `method`. Every other row has
+`corrected` False and an empty `method`. `attrs["corrections_sha"]` names the version of the table used.
 """
 from __future__ import annotations
 
 from fractions import Fraction
 from functools import lru_cache
 from pathlib import Path
+
+import hashlib
 
 import numpy as np
 import pandas as pd
@@ -49,7 +57,9 @@ TICK = 0.01                  # the rounding step of an adjusted close above $10,
 MAX_TERM = 50                # split ratios are snapped to p/q with p and q in 1..50 ...
 SNAP_TOLERANCE = 1e-3        # ... when p/q is within this (or within the rounding noise) of the observed ratio
 DIVIDEND_DECIMALS = 4
-COLUMNS = ["date", "split", "dividend", "spin_value"]
+COLUMNS = ["date", "split", "dividend", "spin_value", "corrected", "method"]
+CORRECTIONS_FILE = stocks.REF / "action_corrections.csv"
+CORRECTION_COLUMNS = ["key", "date", "split", "spin_value", "method", "note"]
 
 
 class MissingSpinOffData(FileNotFoundError):
@@ -121,9 +131,73 @@ def derive(c, c_split, c_div, c_all=None) -> pd.DataFrame:
                 spin[1:] = np.where(is_spin, prev_raw * (1.0 - 1.0 / x), 0.0)
     events = (split != 1.0) | (dividend > 0) | (spin > 0)
     out = pd.DataFrame({"date": pd.DatetimeIndex(index)[events], "split": split[events],
-                        "dividend": dividend[events], "spin_value": spin[events]}, columns=COLUMNS)
+                        "dividend": dividend[events], "spin_value": spin[events],
+                        "corrected": np.zeros(int(events.sum()), dtype=bool),
+                        "method": np.full(int(events.sum()), "", dtype=object)}, columns=COLUMNS)
     out.attrs["spin_offs_checked"] = ca is not None
     return out.reset_index(drop=True)
+
+
+# ---------------------------------------------------------------- corrections (section 1b)
+_corrections_cache: dict = {}
+
+
+def corrections(path: Path | None = None) -> pd.DataFrame:
+    """The corrections table (key, date, split, spin_value, method, note); empty if the file is not stored. Read
+    again whenever the file changes."""
+    path = Path(path) if path is not None else CORRECTIONS_FILE
+    if not path.exists():
+        return pd.DataFrame(columns=CORRECTION_COLUMNS)
+    stamp = (str(path), path.stat().st_size, path.stat().st_mtime_ns)
+    if _corrections_cache.get("stamp") != stamp:
+        table = pd.read_csv(path, dtype={"key": str, "method": str, "note": str})
+        missing = [c for c in CORRECTION_COLUMNS if c not in table.columns]
+        if missing:
+            raise ValueError(f"{path.name} lacks the columns {missing}")
+        table["date"] = pd.to_datetime(table["date"]).dt.normalize()
+        table["split"] = table["split"].astype(float)
+        table["spin_value"] = table["spin_value"].astype(float)
+        if table.duplicated(["key", "date"]).any():
+            raise ValueError(f"{path.name} lists a key and date twice")
+        if not ((table["split"] > 0) & (table["spin_value"] >= 0)).all():
+            raise ValueError(f"{path.name}: split must be positive and spin_value at least 0")
+        _corrections_cache.update(stamp=stamp, table=table,
+                                  sha=hashlib.sha256(path.read_bytes()).hexdigest()[:12])
+    return _corrections_cache["table"].copy()
+
+
+def corrections_sha(path: Path | None = None) -> str:
+    """A short hash of the corrections table ("none" without one): anything computed from corporate actions should
+    carry it, so a change of the table shows."""
+    path = Path(path) if path is not None else CORRECTIONS_FILE
+    if not path.exists():
+        return "none"
+    corrections(path)
+    return _corrections_cache["sha"]
+
+
+def apply_corrections(events: pd.DataFrame, key: str, table: pd.DataFrame | None = None) -> pd.DataFrame:
+    """The derived events of one key with the corrections table applied: on a listed date, `split` and
+    `spin_value` become the table's (the dividend stays as derived), the row is added if the derivation found no
+    event that day, and it is marked `corrected` with the table's `method`."""
+    table = corrections() if table is None else table
+    rows = table[table["key"] == key]
+    out = events.copy()
+    if not len(rows):
+        return out
+    out = out.set_index("date") if len(out) else pd.DataFrame(columns=COLUMNS).set_index("date")
+    for r in rows.itertuples():
+        day = pd.Timestamp(r.date)
+        dividend = float(out.loc[day, "dividend"]) if day in out.index else 0.0
+        out.loc[day, ["split", "dividend", "spin_value", "corrected", "method"]] = [
+            float(r.split), dividend, float(r.spin_value), True, str(r.method)]
+    out = out.sort_index().reset_index().rename(columns={"index": "date"})
+    out["corrected"] = out["corrected"].astype(bool)
+    out["method"] = out["method"].fillna("").astype(object)
+    for name in ("split", "dividend", "spin_value"):
+        out[name] = out[name].astype(float)
+    out.attrs.update(events.attrs)
+    return out[COLUMNS]
 
 
 def all_adjusted_path(key: str) -> Path:
@@ -145,7 +219,8 @@ def load_all_adjusted(key: str) -> pd.Series:
 
 
 def corporate_actions(key: str, require_spin_offs: bool = True, daily: pd.DataFrame | None = None) -> pd.DataFrame:
-    """One row per event day of a stock (date, split, dividend, spin_value), from its daily file and its c_all file.
+    """One row per event day of a stock (date, split, dividend, spin_value, corrected, method), from its daily file,
+    its c_all file and the corrections table (section 1b).
 
     Without the c_all file it raises MissingSpinOffData, unless require_spin_offs=False: then spin-offs are not
     looked for, every spin_value is 0, and `attrs["spin_offs_checked"]` is False. `daily` may pass the key's
@@ -154,6 +229,7 @@ def corporate_actions(key: str, require_spin_offs: bool = True, daily: pd.DataFr
     if frame.empty:
         out = pd.DataFrame(columns=COLUMNS)
         out.attrs["spin_offs_checked"] = False
+        out.attrs["corrections_sha"] = corrections_sha()
         return out
     try:
         c_all = load_all_adjusted(key)
@@ -161,4 +237,6 @@ def corporate_actions(key: str, require_spin_offs: bool = True, daily: pd.DataFr
         if require_spin_offs:
             raise
         c_all = None
-    return derive(frame["c"], frame["c_split"], frame["c_div"], c_all)
+    out = apply_corrections(derive(frame["c"], frame["c_split"], frame["c_div"], c_all), key)
+    out.attrs["corrections_sha"] = corrections_sha()
+    return out

@@ -67,3 +67,12 @@ Asked "Should league 4's simulation be allowed to bet on falls (short selling)?"
 > Stay buy-only
 
 League 4 is long-only, as the lab has been from the start. A short side is not a second try either.
+- **Signal-only counts** (`SIGNAL-COUNTS.md`, weights only, no returns): 18 of 19 runs are within half of the drafts'
+  estimates or have none. D01 and D05 (and D01's ten-session and D05's one-session and ten-session neighbours) make
+  six to seven times fewer entries than estimated, because 86 to 87% of their daily picks are stocks already held and
+  due out that day, so the rule's own renewal keeps them (holding 35 to 49 sessions, mostly in high-beta stocks). Two
+  independent implementations agree, so this is the rule as written. **They run as written**: changing them now
+  would choose a rule from data. The builder's explanation (a beta fixed for the month lets a trending sector leak
+  into the residual) is a candidate for those drafts' second tries, to be written after round 1.
+- **D03's payer twin** (reported only, in its draft) is not built; round 1 reports the volatility-matched and the
+  unmatched stock-swap twins only.

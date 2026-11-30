@@ -566,7 +566,9 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
     file, a c_all file, a 15-minute file of a year in the key's download plan, a fund's files) raises
     MissingStockData, unless allow_missing=True (for tests): then the panel is built with what there is and
     `meta["missing"]` lists the rest. The builder refuses a panel that would need more than 3 GB (PanelTooLarge).
-    meta also records "start" (the first scored session), "history_from" and "end"."""
+    meta also records "start" (the first scored session), "history_from", "end" and "corrections_sha" (the version
+    of the corrections table the corporate actions used; the bar cache does not depend on it, the panel's split,
+    dividend, spin_value, night and exdate fields do)."""
     if int(bar_minutes) not in (15, 30):
         raise ValueError("bar_minutes must be 30 or 15")
     bar_minutes = int(bar_minutes)
@@ -718,7 +720,9 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
     panel.meta = {"start": str(pd.Timestamp(start).date()), "history_from": str(first.date()),
                   "end": str(days[-1].date()), "bar_minutes": bar_minutes, "missing": missing,
                   "spin_offs_checked": spin_checked and not any("c_all" in m for m in missing),
-                  "source": "15-minute bars (qlab.data.stocks.load_bars15); daily files; c_all files"}
+                  "corrections_sha": actions.corrections_sha(),
+                  "source": "15-minute bars (qlab.data.stocks.load_bars15); daily files; c_all files; "
+                            "data/reference/sp500/action_corrections.csv"}
     return panel
 
 
