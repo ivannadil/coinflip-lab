@@ -76,3 +76,22 @@ League 4 is long-only, as the lab has been from the start. A short side is not a
   into the residual) is a candidate for those drafts' second tries, to be written after round 1.
 - **D03's payer twin** (reported only, in its draft) is not built; round 1 reports the volatility-matched and the
   unmatched stock-swap twins only.
+
+## After round 1: the opening-auction cost and the second tries (2026-11-29, evening)
+
+Round 1 had no finalist; the one real edge (D04.n1, overnight winners over a year) beat its twins but lost money to
+the opening-auction charge (`research/reports/league-4/round1-notes.md`). Asked "Measure what an opening-auction trade
+really costs, then run the second tries on 2020–21?", the owner answered:
+
+> Yes, both
+
+What this covers, written before any 2020-2021 price is read for a rule:
+1. **The opening-auction cost is measured** from a sample of past quotes (the stock spread sample's sessions, every
+   key in that month's top 200): how far the official open lies from the midquote in the seconds after it. It
+   replaces the 09:31 quoted half-spread for orders filled at the official open, for every rule, in conventions 1.3.
+   Round 1 is not re-run or re-judged; its affected runs (D02.n2 and D04's three) are re-costed for information only.
+2. **Second tries**, at most one per draft, each one new draft with one big change and the reason for it, never a
+   filter on the old rule, written down and committed before any 2020-2021 result exists. They run in round 2
+   (2020-2021) only; round 1 is not evidence for them. Each must pass round 2's conditions (look-ahead, money after
+   costs, its matched twins at p 0.05 or less), make at least 300 trades in round 2, and, for a champion, round 2's
+   field-wide luck test. Anything that holds up is audited before the held-back final (2022 on) is opened.
