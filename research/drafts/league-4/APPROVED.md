@@ -128,3 +128,7 @@ other twelve never did. Decided before any re-run:
 3. **Positions open when a scored stretch begins** (bought in the history before it) are left out of the scored
    stretch until they would have been sold, so every round starts flat. Round 1 had none; round 2's history ends with
    some.
+- **After the re-run (2026-11-29, about 21:00):** no finalist; the twelve unaffected runs came out identical. D07 runs as
+  committed (D01 is not a finalist). D05's second try, D09, is added: the README had given D05 none because "it shares
+  D01's machinery and its result", which the bug made true and the fix made false. D09 is D05.n3's declared settings and
+  nothing else, written before any 2020-2021 result exists, like D06.
