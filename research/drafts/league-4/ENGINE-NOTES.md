@@ -182,6 +182,30 @@ real-estate spin-off, which Yahoo records as a split).
   CHK_20180318 in 2020; they matter only to a holding kept after a key leaves.
 - **NaN volume.** No daily file has a priced row with no recorded volume; such a row would count as a placeholder.
 
+**P18. An outage day has no daily bar either** (conventions 1.6, item 1; the D08 re-audit found it).
+- **The rule.** A key-day that meets P16's rule and whose daily volume is below 40% of its usual volume counts as a day
+  without a daily bar, exactly as P17: `O, H, L, C, V, VW` NaN, bars cleared, nothing can be bought or sold, a held
+  weight is carried, and the gap is counted in the first night after it (E1, E2).
+- **Usual volume** (`usual_volume`) is the median daily volume of the key's own sessions before the day, read from
+  the daily file: its last 20 rows with a volume above 0 before the day (placeholder rows, P17, are not sessions);
+  fewer if fewer exist; with none the rule is not applied. "Below" is strict.
+- **What the rule does not use.** Volumes are in raw shares, as the page says, with no adjustment for splits. No key-day
+  that P16 counts in 2016-2026 has a split in its 20-session window, so adjusting would change nothing.
+- **Which key-days.** Only those P16 counts: a 15-minute file for the year (not P2's years), a daily bar after P17, and
+  no trade in bar `close_bars() - 1` or later, including a day with no bars at all.
+- **Where.** In the builder, after the bars are read and before the sectors, `night` and the panel are built, so the
+  sector history (`C_full`) and the first night lose the outage day too.
+- **What the panel records.** `meta["outage_days"]`: the fields of P16's record and `by_date` (all keys). An outage
+  key-day stays in `bars_stopped_early`, because its bars did stop early. `meta["conventions"]` is "1.6".
+- **The cache** is not changed by this rule (it holds only bars), so `CACHE_VERSION` stays 2.
+- **Counts on 30-minute panels** (each built over its own span; usual volume over each key's 20 sessions before):
+
+  | Span | Outage key-days | In the universe | Stop-early key-days kept (universe) |
+  |---|---|---|---|
+  | 2016-01-04 to 2019-12-31 | 1 (2018-03-26, outside the universe) | 0 | VRTX 2019-10-21 (volume 120% of usual) |
+  | 2020-2021 | 156, all on 2021-10-25 | 119 of 119 (median volume 9% of usual) | RCL 2020-03-13 (296%) |
+  | 2022-01-01 to 2026-11-27 | 181, all on 2022-03-08 | 129 of 130 (median 11%) | PSX 2022-03-08 (114%); the 25 of 2022-01-26 (median 80%) |
+
 **The bar cache and 1.5.** The cached bars are the 15-minute files' bars, unchanged by 1.5, and both rules are applied
 to them each time a panel is built. `CACHE_VERSION` is 2, so every cache written before 1.5 was rebuilt once (about
 2 seconds a year). **Page looks wrong (small):** the page puts the 15-minute cache at `data/cache/stocks/bars15/`, which

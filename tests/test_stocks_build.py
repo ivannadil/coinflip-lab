@@ -1666,7 +1666,7 @@ def test_a_built_panel_applies_both_rules_and_a_held_position_takes_the_gap(fake
     monkeypatch.setattr(stocks, "load_daily", placeholder)
     p = panel_mod.build_stock_panel("2024-03-04", "2024-03-08", keys=["AAPL"], allow_missing=True)
     daily = real("AAPL").reindex(p.days)
-    assert p.meta["conventions"] == "1.5"
+    assert p.meta["conventions"] == "1.6"
     # Wednesday: no daily bar at all, so nothing can be traded and nothing is valued at the placeholder
     assert np.isnan(p.O[2, 0]) and np.isnan(p.C[2, 0]) and not p.has_daily()[2, 0]
     assert np.isnan(p.night[3, 0]) and np.isnan(p.o[2, :, 0]).all()
@@ -1677,6 +1677,8 @@ def test_a_built_panel_applies_both_rules_and_a_held_position_takes_the_gap(fake
     assert p.O[1, 0] == daily["o"].iloc[1] and p.C[1, 0] == daily["c"].iloc[1]
     assert p.meta["bars_stopped_early"]["universe_cases"] == [["AAPL", "2024-03-05"]]
     assert p.meta["bars_stopped_early"]["with_earlier_bars"] == 1
+    # its daily volume is AAPL's real one, near its usual: not an outage (1.6), so the daily bar is kept
+    assert p.meta["outage_days"]["key_days"] == 0 and p.meta["outage_days"]["by_date"] == {}
     for d in (0, 3, 4):                                                  # the normal days keep their bars
         assert np.isfinite(p.o[d, :, 0]).any()
     # bought at Tuesday's close, to be sold at Wednesday's close: the halt carries it to Thursday's open
@@ -1701,21 +1703,38 @@ def _real_panel_or_skip(*args, **kwargs):
         pytest.skip(f"the files for this real case are not stored: {exc}")
 
 
-def test_the_real_2021_10_25_bars_that_stop_early():
-    """119 universe keys whose 15-minute bars end in the morning on 2021-10-25 although their daily bars are normal."""
+def test_the_real_2021_10_25_outage():
+    """On 2021-10-25 the 15-minute bars of 119 universe keys end in the morning, and their daily bars carry about 9% of
+    their usual volume (1.6): those key-days have no daily bar either. The other keys are untouched."""
     if not (stocks.MANIFEST15.exists() and stocks.TOP_FILE.exists()):
         pytest.skip("the 15-minute files or the top-200 table are not stored")
     p = _real_panel_or_skip("2021-10-25", "2021-10-26")
-    record = p.meta["bars_stopped_early"]
-    assert record["universe_by_date"] == {"2021-10-25": 119}
+    assert p.meta["bars_stopped_early"]["universe_by_date"] == {"2021-10-25": 119}
+    assert p.meta["outage_days"]["universe_by_date"] == {"2021-10-25": 119}
     d = 0
-    hit = [k for k, j in record["universe_cases"] if j == "2021-10-25"] if "universe_cases" in record else None
-    traded = np.isfinite(p.o[d]).any(axis=0)
     inside = p.U[d] == 1
-    assert int((inside & p.has_daily()[d] & ~traded).sum()) == 119       # none of their bars is left
-    assert np.isfinite(p.O[d][inside]).all() and np.isfinite(p.C[d][inside]).all()   # the daily bars stay
-    assert traded[p.keys.index("AAPL")]                                  # AAPL's bars that day are complete
-    assert hit is None or len(hit) == 119
+    out = inside & ~p.has_daily()[d]
+    assert int(out.sum()) == 119
+    for name in ("O", "H", "L", "C", "V", "VW"):
+        assert np.isnan(getattr(p, name)[d][out]).all()
+    assert not np.isfinite(p.o[d][:, out]).any() and (p.v[d][:, out] == 0).all()
+    assert np.isnan(p.night[d + 1][out]).all()                           # the gap is bridged by the engine (E2)
+    kept = inside & p.has_daily()[d]
+    assert int(kept.sum()) == int(inside.sum()) - 119 and np.isfinite(p.o[d][:, kept]).any(axis=0).all()
+    assert p.has_daily()[d, p.keys.index("AAPL")]                         # AAPL's bars that day are complete
+
+
+def test_the_real_2022_01_26_bars_stop_early_but_the_daily_bars_are_normal():
+    """25 universe keys' bars stop early on 2022-01-26, but their daily volume is near usual (about 80%): only the
+    bars are cleared (1.5), the daily bars stay."""
+    if not (stocks.MANIFEST15.exists() and stocks.TOP_FILE.exists()):
+        pytest.skip("the 15-minute files or the top-200 table are not stored")
+    p = _real_panel_or_skip("2022-01-26", "2022-01-27")
+    assert p.meta["bars_stopped_early"]["universe_by_date"] == {"2022-01-26": 25}
+    assert p.meta["outage_days"]["universe_key_days"] == 0
+    inside = p.U[0] == 1
+    cleared = inside & ~np.isfinite(p.o[0]).any(axis=0)
+    assert int(cleared.sum()) == 25 and p.has_daily()[0][cleared].all() and np.isfinite(p.C[0][cleared]).all()
 
 
 def test_the_real_biib_halt_on_2020_11_06():
@@ -1734,3 +1753,67 @@ def test_the_real_biib_halt_on_2020_11_06():
     t = res.trades.iloc[0]
     assert t.exit_day == p.days[d + 1] and t.exit_at == 0                # sold at the open of 2020-11-09
     assert abs(t.gross - (p.O[d + 1, 0] / p.C[d - 1, 0] - 1)) < 1e-12 and t.gross < -0.25
+
+
+def test_usual_volume_is_the_median_of_the_keys_own_sessions_before():
+    dates = pd.bdate_range("2024-01-01", periods=30).to_numpy(dtype="datetime64[ns]")
+    volumes = np.arange(1, 31, dtype=float) * 1000.0
+    day = pd.Timestamp(dates[25])
+    assert panel_mod.usual_volume(dates, volumes, day) == float(np.median(volumes[5:25]))    # the 20 before
+    assert panel_mod.usual_volume(dates, volumes, pd.Timestamp(dates[3])) == 2000.0          # only 3: what there is
+    assert np.isnan(panel_mod.usual_volume(dates, volumes, pd.Timestamp(dates[0])))          # none: not applied
+    assert panel_mod.usual_volume(dates, volumes, day + pd.Timedelta(hours=1)) == float(np.median(volumes[6:26]))
+
+
+def _outage_rows():
+    """Fake 15-minute rows for AAPL, 2024-03-04 to 03-08: Tuesday's bars stop at 11:00, every other day is normal."""
+    rows = [r for r in AAPL_ROWS if r[0].startswith("2024-03-04")]
+    rows += [("2024-03-05 09:30", 170.0, 171.0, 169.5, 170.5, 900, 20, 170.2),
+             ("2024-03-05 10:45", 170.5, 170.9, 170.1, 170.6, 300, 9, 170.5)]
+    for day in ("2024-03-06", "2024-03-07", "2024-03-08"):
+        rows += [(f"{day} 09:30", 170.0, 171.0, 169.0, 170.4, 800, 20, 170.1),
+                 (f"{day} 15:30", 170.4, 170.8, 170.2, 170.6, 500, 12, 170.5)]
+    return rows
+
+
+def test_an_outage_day_has_no_daily_bar_and_a_held_position_takes_the_gap(fake_store, monkeypatch):
+    """1.6: bars that stop early and a daily volume below 40% of the 20 sessions before: no daily bar that day."""
+    _need_daily("AAPL")
+    if not actions.all_adjusted_path("AAPL").exists():
+        pytest.skip("the AAPL c_all file is not stored")
+    fake_store("AAPL", 2024, _outage_rows())
+    real = stocks.load_daily
+    before = real("AAPL").loc[:"2024-03-04", "v"].tail(20)
+
+    def thin(key):
+        frame = real(key).copy()
+        if key == "AAPL":
+            frame.loc[pd.Timestamp("2024-03-05"), "v"] = int(0.1 * before.median())  # built from cut-off data
+        return frame
+    monkeypatch.setattr(stocks, "load_daily", thin)
+    p = panel_mod.build_stock_panel("2024-03-04", "2024-03-08", keys=["AAPL"], allow_missing=True)
+    daily = real("AAPL").reindex(p.days)
+    for name in ("O", "H", "L", "C", "V", "VW"):
+        assert np.isnan(getattr(p, name)[1, 0])
+    assert not p.has_daily()[1, 0] and np.isnan(p.o[1, :, 0]).all() and (p.v[1, :, 0] == 0).all()
+    assert np.isnan(p.night[1, 0]) and np.isnan(p.night[2, 0])
+    assert p.meta["outage_days"]["by_date"] == {"2024-03-05": 1}
+    assert p.meta["outage_days"]["universe_cases"] == [["AAPL", "2024-03-05"]]
+    assert p.meta["bars_stopped_early"]["universe_cases"] == [["AAPL", "2024-03-05"]]   # it did stop early
+    assert p.meta["no_volume_days"]["key_days"] == 0
+    for d in (0, 2, 3, 4):
+        assert p.has_daily()[d, 0] and np.isfinite(p.o[d, :, 0]).any()
+    # bought at Monday's close, to be sold at Tuesday's close: the outage carries it to Wednesday's open
+    W, N = np.zeros(p.o.shape), np.zeros(p.O.shape)
+    N[0, 0] = 0.5
+    W[1, :, 0] = 0.5
+    res = run(W, N, p)
+    assert len(res.trades) == 1
+    t = res.trades.iloc[0]
+    assert t.entry_day == p.days[0] and t.exit_day == p.days[2] and t.exit_at == 0
+    assert abs(t.gross - (daily["o"].iloc[2] / daily["c"].iloc[0] - 1)) < 1e-12
+    # a new purchase on the outage day cannot be filled
+    W2, N2 = np.zeros(p.o.shape), np.zeros(p.O.shape)
+    N2[1, 0] = 0.5                                                       # bought at Tuesday's close: refused
+    res2 = run(W2, N2, p)
+    assert res2.zeroed_weights > 0 and len(res2.trades) == 0

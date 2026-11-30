@@ -36,7 +36,9 @@ Conventions 1.5 (two data defects the round-2 audits found), applied by build_st
   held weight to the next real session (`no_volume_days`);
 - a key-day with a daily bar whose bars stop early (none with a trade in the last bar that ends by the 15:45
   decision, or later) has all its bars treated as missing; its daily bar stays (`bars_stop_early`).
-Both counts are in the panel's meta.
+Conventions 1.6: a key-day whose bars stop early and whose daily volume is below 40% of its median daily volume over
+the 20 sessions before (`OUTAGE_SHARE`, `OUTAGE_SESSIONS`) is an outage day: no daily bar either, as for no volume.
+The counts are in the panel's meta (`no_volume_days`, `bars_stopped_early`, `outage_days`).
 """
 from __future__ import annotations
 
@@ -73,7 +75,9 @@ SECTOR_MIN_COMMON = 80           # sessions in common needed for a sector
 MAX_PANEL_BYTES = 3 * 2 ** 30    # the builder refuses a panel that would need more
 CACHE_VERSION = 2                # 2: conventions 1.5 (the cached bars are unchanged; the 1.5 rules are applied
                                  # to them when a panel is built, and every cache written before 1.5 is rebuilt)
-CONVENTIONS = "1.5"              # the version of research/CONVENTIONS-STOCKS.md the builder implements
+CONVENTIONS = "1.6"              # the version of research/CONVENTIONS-STOCKS.md the builder implements
+OUTAGE_SHARE = 0.40              # 1.6: bars that stop early and a daily volume below 40% of usual: an outage day
+OUTAGE_SESSIONS = 20             # "usual": the median daily volume of the key's own 20 sessions before the day
 DAILY_COLUMNS = ("o", "h", "l", "c", "v", "vw")                          # a daily file's bar
 
 
@@ -129,15 +133,35 @@ def no_volume(frame: pd.DataFrame) -> pd.Series:
     return priced & ~frame["v"].gt(0)                                   # zero, or no volume recorded at all
 
 
+def _close_bars(n_bars: np.ndarray, bar_minutes: int) -> np.ndarray:
+    """How many bars of each day end at or before the decision, 15 minutes before the close (StockPanel.close_bars)."""
+    n_bars = np.asarray(n_bars, dtype=np.int64)
+    return np.clip((n_bars * bar_minutes - DECISION_LEAD_MINUTES) // bar_minutes, 0, n_bars)
+
+
+def _stop_early(o: np.ndarray, c: np.ndarray, n_bars: np.ndarray, bar_minutes: int, has: np.ndarray) -> np.ndarray:
+    """D x K: a daily bar (`has`) and no bar with a trade in bar close_bars - 1 or later (conventions 1.5, item 1)."""
+    B = o.shape[1]
+    inside = np.arange(B)[None, :] < np.asarray(n_bars)[:, None]
+    traded = (np.isfinite(o) | np.isfinite(c)) & inside[:, :, None]
+    late = np.arange(B)[None, :] >= (_close_bars(n_bars, bar_minutes) - 1)[:, None]
+    return has & ~(traded & late[:, :, None]).any(axis=1)
+
+
 def bars_stop_early(panel: "StockPanel") -> np.ndarray:
     """D x K (conventions 1.5, item 1): the key has a daily bar but no bar with a trade in the last bar that ends by
     the decision (`close_bars() - 1`: bar n_bars - 2 on both grids, 15:00-15:30 on 30-minute bars and 15:30-15:45 on
     15-minute bars) or in a later bar. That includes a day with no bars at all, for which clearing changes nothing."""
-    inside = ~panel._outside()
-    traded = (np.isfinite(panel.o) | np.isfinite(panel.c)) & inside[:, :, None]
-    late = np.arange(panel.B)[None, :] >= (panel.close_bars() - 1)[:, None]
-    late_trade = (traded & late[:, :, None]).any(axis=1)
-    return panel.has_daily() & ~late_trade
+    return _stop_early(panel.o, panel.c, panel.n_bars, panel.bar_minutes, panel.has_daily())
+
+
+def usual_volume(dates: np.ndarray, volumes: np.ndarray, day, sessions: int = OUTAGE_SESSIONS) -> float:
+    """Conventions 1.6: the median daily volume of a key's own sessions before `day` (the last `sessions` of them;
+    fewer if fewer exist; NaN if none). dates are the daily file's sessions in order and volumes their shares; days
+    without a daily bar (no volume) are left out by the caller."""
+    end = int(np.searchsorted(dates, np.datetime64(pd.Timestamp(day), "ns"), side="left"))
+    window = volumes[max(0, end - sessions):end]
+    return float(np.median(window)) if len(window) else float("nan")
 
 
 def _clear_bars(panel: "StockPanel", mask: np.ndarray) -> int:
@@ -328,8 +352,7 @@ class StockPanel:
         """D integers: how many bars of each day end at or before the time N[d] is decided (15 minutes before the
         close): 12 of 13 thirty-minute bars on a full day, 6 of 7 on an early close; 25 of 26 fifteen-minute bars,
         13 of 14."""
-        decision = self.n_bars * self.bar_minutes - DECISION_LEAD_MINUTES
-        return np.clip(decision // self.bar_minutes, 0, self.n_bars)
+        return _close_bars(self.n_bars, self.bar_minutes)
 
     def has_daily(self) -> np.ndarray:
         """D x K, True where the key has a daily bar (an official open) that day. A daily bar with no volume is no
@@ -707,6 +730,7 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
     first_night = np.full(K, np.nan)
     spin_checked = True
     quiet_days: dict[int, np.ndarray] = {}        # key column -> panel sessions whose daily bar had no volume
+    volume_history: dict[int, tuple] = {}         # key column -> (sessions with a daily bar, their volumes)
     for j, k in enumerate(keys):
         path = stocks.DAILY_DIR / f"{k}.csv.gz"
         if not path.exists():
@@ -728,6 +752,9 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
             inside = frame.index[quiet.to_numpy()].intersection(days)
             if len(inside):
                 quiet_days[j] = days.get_indexer(inside)
+        traded_days = frame["v"].gt(0).to_numpy()   # the key's own sessions with a daily bar, for usual_volume
+        volume_history[j] = (frame.index[traded_days].to_numpy(dtype="datetime64[ns]"),
+                             frame["v"].to_numpy(dtype=float)[traded_days])
         f = frame.reindex(days)
         for target, name in ((O, "o"), (H, "h"), (L, "l"), (C, "c"), (V, "v"), (VW, "vw")):
             target[:, j] = f[name].to_numpy(dtype=float)
@@ -782,6 +809,21 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
         if verbose:
             print(f"  bars {year}: {len(src)} keys", flush=True)
 
+    # ---------------------------------------------------------------- conventions 1.6: outage days
+    stop = _stop_early(bar["o"], bar["c"], n_bars, bar_minutes, O > 0)      # 1.5's rule, on the bars as stored
+    counted = stop & with_file                    # not the years a key has no 15-minute file for (P2)
+    outage = np.zeros((D, K), dtype=bool)
+    for d, j in zip(*np.nonzero(counted)):
+        if j in volume_history:
+            usual = usual_volume(*volume_history[j], days[d])
+            outage[d, j] = bool(np.isfinite(usual) and V[d, j] < OUTAGE_SHARE * usual)
+    if outage.any():                              # no daily bar, exactly as for a daily bar with no volume
+        for arr in (O, H, L, C, V, VW):
+            arr[outage] = np.nan
+        rows, cols = np.nonzero(outage)
+        C_full[full_pos[rows], cols] = np.nan
+        first_night = np.where(outage[0], np.nan, first_night)
+
     # ---------------------------------------------------------------- funds, sectors, calendar, aux
     ref = {}
     fund_returns = {}
@@ -823,9 +865,7 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
     for j, rows in quiet_days.items():
         quiet[rows, j] = True
     quiet_with_bars = _clear_bars(panel, quiet)
-    stopped = bars_stop_early(panel)
-    cut = _clear_bars(panel, stopped)                   # key-days whose earlier bars were removed
-    counted = stopped & with_file                       # not the years a key has no 15-minute file for (P2)
+    cut = _clear_bars(panel, stop)                      # key-days whose earlier bars were removed (outages included)
     inside_u = panel.U == 1
     panel.meta = {"start": str(pd.Timestamp(start).date()), "history_from": str(first.date()),
                   "end": str(days[-1].date()), "bar_minutes": bar_minutes, "missing": missing,
@@ -833,6 +873,8 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
                   "corrections_sha": actions.corrections_sha(), "conventions": CONVENTIONS,
                   "no_volume_days": _day_counts(quiet, inside_u, days, keys, extra={"with_bars": quiet_with_bars}),
                   "bars_stopped_early": _day_counts(counted, inside_u, days, keys, extra={"with_earlier_bars": cut}),
+                  "outage_days": _day_counts(outage, inside_u, days, keys, extra={"by_date": {
+                      str(days[d].date()): int(outage[d].sum()) for d in np.flatnonzero(outage.any(axis=1))}}),
                   "source": "15-minute bars (qlab.data.stocks.load_bars15); daily files; c_all files; "
                             "data/reference/sp500/action_corrections.csv"}
     return panel
