@@ -183,3 +183,17 @@ above. As also written above, anything that held up is audited and then has the 
    on nearly five more unseen years (part of it, from July 2026, after the model's knowledge cutoff). Whether a rule
    that passes it goes into the bot is put to the owner with all of it, round 2's failed luck test included, after a
    red-team memo.
+
+## The t-hurdle: decided (2026-11-29, about 22:00 Pacific, before any 2022-2026 result)
+
+The three round-2 audits (`research/audits/league4_D0{6,8,9}_round2_cleanroom.md`) matched the engine exactly and all
+noted that each draft's own prediction asks for a net t-statistic at or above its `t_hurdle` (2.0 for D06 and D08,
+3.0 for D09), which the league's conditions never tested; in round 2 the three scored 1.21, 1.67 and 1.23. Put to the
+owner with three options (require it in the final; league rules only with t shown; stop because round 2 missed it),
+he chose:
+
+> Require it in the final (Recommended)
+
+So the final's conditions gain one: **the Newey-West t-statistic of the rule's daily net excess returns over the
+final's scored sessions must be at least the draft's own `t_hurdle`.** Everything else in the final's conditions is
+unchanged. Round 2's verdicts stand as reported, with the t-statistics now shown.

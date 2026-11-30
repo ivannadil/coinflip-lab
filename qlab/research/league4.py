@@ -386,6 +386,10 @@ def run_final(n_twins: int = 500, n_boot: int = 2000, verbose: bool = True) -> d
         f = failed_conditions(rows[i], 1)                       # look-ahead, money after costs and at double cost, twins
         if int(rows[i]["trades"]) < MIN_TRADES:
             f.append(f"at least {MIN_TRADES} trades")
+        hurdle = float(drafts[i]["meta"]["t_hurdle"])           # the owner's choice: each draft's own t-hurdle (APPROVED.md)
+        rows[i]["t_hurdle"] = hurdle
+        if not (rows[i].get("t_hac") is not None and float(rows[i]["t_hac"]) >= hurdle):
+            f.append(f"t of at least {hurdle:g}")
         rows[i]["failed"] = f
     report = {"league": 4, "round": "final", "stage": "league 4 final", "paper_trading": True, "run_at": ledger.now(),
               "code_sha": code_sha, "approval": str(approval.relative_to(config.ROOT)), "history_from": HISTORY_FROM,
@@ -416,19 +420,20 @@ def final_markdown(report: dict) -> str:
            "## Result", "",
            (f"**Passed the final: {', '.join(report['passed'])}.**" if report["passed"] else "**No rule passed the final.**"),
            "", "A rule passes if it passes the look-ahead test, makes money after costs and at double cost, beats its matched "
-           f"twins with p at most 0.05, and makes at least {MIN_TRADES} trades.", "",
+           f"twins with p at most 0.05, makes at least {MIN_TRADES} trades, and its net t-statistic reaches its own "
+           "t-hurdle (the owner's choice before the final).", "",
            "## The field-wide luck test (reported)", "",
            f"- Best Sharpe ratio: {f['best_sharpe']:.2f}; the best of {f['entrants']} no-edge rules would show about "
            f"{f['luck_sharpe']:.2f} over {f['years']} years by luck alone.",
            f"- Hansen's SPA test p = {_p(f['spa']['p_consistent'])}; White's Reality Check p = {_p(f['reality_check']['p_value'])}.",
            "", "## The rules", "",
-           "| Rule | Trades | Before costs | Costs | After costs | At double cost | Sharpe | Worst fall | Twin p | Unmatched twin p | Beta | Alpha (t) | Verdict |",
-           "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+           "| Rule | Trades | Before costs | Costs | After costs | At double cost | Sharpe | t (hurdle) | Worst fall | Twin p | Unmatched twin p | Beta | Alpha (t) | Verdict |",
+           "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for i, r in rows.items():
         verdict = "passes" if not r["failed"] else "fails: " + ", ".join(r["failed"])
         out.append(f"| {i} {r['title']} | {r['trades']} | {_pct(r['gross_mean_excess_annual'])} | {_pct(r['cost_annual'])} | "
                    f"{_pct(r['mean_excess_annual'])} | {_pct(r['mean_at_double_cost'])} | {r['sharpe']:.2f} | "
-                   f"{_pct(r.get('max_drawdown'))} | {_p(r['twin_p'])} | {_p(r.get('twin_p_unmatched'))} | "
+                   f"{r['t_hac']:.2f} ({r.get('t_hurdle', float('nan')):g}) | {_pct(r.get('max_drawdown'))} | {_p(r['twin_p'])} | {_p(r.get('twin_p_unmatched'))} | "
                    f"{(r.get('beta_spy') or float('nan')):.2f} | {_pct(r.get('alpha_annual'))} ({(r.get('alpha_t') or float('nan')):.2f}) | {verdict} |")
     years = sorted({y for r in rows.values() for y in (r.get("by_year") or {})})
     if years:
