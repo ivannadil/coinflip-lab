@@ -244,11 +244,32 @@ market's move its edge is small and spread across all four regimes, so a regime 
 proven. H004 earns most of its edge in volatile markets (+23% a year after the market, t 2.5), which fits its
 mechanism. H007's edge is steady outside volatile markets.
 
+## 2026-11-30 (evening): live on the new code; E001 held for an SEC-filing filter
+
+- **The switch-over.** The self-check's dry run on a copy of the live ledger first failed: XEL came back to the top
+  200 for December after 2023 and nobody had downloaded its 2024 to 2026 bars, so the replay (and the next morning's
+  decision) could not be built. Fixed (bank B032: the month-end REFRESH now backfills a returning stock's missing
+  years), XEL's years fetched, the dry run passed, and the live folder was fast-forwarded to the tested branch at
+  13:54 Pacific. The first live self-check ran at 13:55 in the bot's own process: the decision matched its replay,
+  the session is clean (1 of the 10 in a row needed before paper), no incidents.
+- **The bot's first day.** D09 bought SNDK at $89.83 at the close (its other pick was a renewal of a position its
+  history already held, which a flat book never buys); the control bought MCHP. SNDK's measured half-spread at
+  15:30 was 1.2 bps against the model's 5.3.
+- **The monitor's label.** The evening check-in noticed H004's +5.93% labelled "inside its expected range" above a
+  range topping at +1.56%: the monitor now flags results above the range too ("suspect a bug or luck"). It is SPY's
+  rally (about +5.6% from 11-20 to 11-27) while H004's rule held SPY.
+- **E001.** The look is held, on the owner's word, to test a news filter in the same batch. Alpaca's news feed starts
+  on 2026-04-29, so it cannot mark 2016 to 2026; the owner chose SEC filings instead (8-K items: 2.02 earnings, 4.02
+  restatements, 5.02 departures), fetched with a generic program name (the SEC accepted it without an email). The
+  data fence now admits Alpaca's news (data only). E001's price download runs tonight.
+- **The Saturday sprint** now runs the critic, works the improvement bank and, on the first Saturday of each month,
+  the portfolio review (owner's yes; `docs/IMPROVEMENT-LOOP.md`). This Saturday, 2026-12-05, is the first of the month.
+
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
-0a. **The research loop's two scheduling choices** (each needs your yes): run `qlab critic --write --send` every Friday after the stock bot's summary (a change to a scheduled job), and whether any bot should send its orders to your Alpaca paper account instead of the built-in simulator (item 5; today the Alpaca keys are used for market data only).
+0a. **One research-loop choice left:** whether any bot should send its orders to your Alpaca paper account instead of the built-in simulator (item 5; today the Alpaca keys are used for market data only). The weekly critic and the bank review are in the Saturday sprint since 2026-11-30, on your yes.
 0. **The stock bot (shadow, UNPROVEN), live since Monday 2026-11-30.**
    - It decides at 15:47 New York (12:47 Pacific). It posts to Discord at about 12:47 and 13:20 Pacific, plus a
      summary every Friday at about 13:50.

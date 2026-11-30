@@ -568,3 +568,21 @@ construction, so a fixed 25% a year replaced it before anything was split. Resul
   elsewhere. H007: +3% to +8% outside volatile markets, +1.9% (t 0.4) in them.
 Lessons are in `research/memory/lessons.yaml`.
 
+## 2026-11-30 (afternoon and evening): the switch-over, B032, the monitor's label, E001 held for SEC filings
+
+- The bot's first decision (12:47 Pacific): SNDK bought, MCHP for its control. A second pick renewed a position the
+  rule's history held; the flat live book never buys those, as the backtests' start-flat rule says.
+- The self-check's dry run on a copy of the live ledger failed for want of XEL's 2024 and 2025 bars: XEL returned to
+  the top 200 in December 2026 after 2023, and the panel needs every year between a stock's first and last ranked
+  month. B032: the month-end REFRESH downloads such years into the research cache. With XEL's 2024 to 2026 fetched,
+  the dry run matched; the live folder moved to the tested branch at 13:54, and the first live self-check matched.
+- The evening check-in noticed the monitor calling H004's +5.93% (five sessions) "inside" a range topping at +1.56%.
+  The monitor now flags a result above its range as well as below. The figure is SPY's rally while H004 held SPY.
+- E001: held to test a news filter in the same batch. Alpaca's news history starts on 2026-04-29 (probed: Apple and
+  Alaska Air, every March from 2017 to 2026, nothing), so the filter will use SEC 8-K filings (earnings, restatements,
+  departures), which the SEC served to a generic program name. The owner's ideas: R001 (news), R004 (up over the
+  month, down over the week; D02 and seven dip-buying rules failed before).
+- On the owner's question "how do we keep improving all of them without overfitting, and make sure we do it":
+  `docs/IMPROVEMENT-LOOP.md`. The three running edges' daily results correlate at 0.02 to 0.23 (2020 to 2026). The
+  Saturday sprint now runs the critic and the bank review, and the monthly portfolio review on first Saturdays.
+
