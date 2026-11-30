@@ -70,10 +70,9 @@ def read_drafts(folder=DRAFTS, pattern: str = PATTERN) -> list[dict]:
     return out
 
 
-def data_fingerprint(keys, first_day: str, last_day: str, spreads: Path | None = None,
-                     auction: Path | None = None) -> str:
+def data_fingerprint(keys, first_day: str, last_day: str, spreads: Path | None = None) -> str:
     """Short hash of every file a run read: 15-minute bars by key and year, daily and adjusted-all files, the top
-    200 table, the corrections table, the measured spreads and the measured opening-auction costs."""
+    200 table, the corrections table and the measured spreads."""
     m15 = json.loads(stockdata.MANIFEST15.read_text()) if stockdata.MANIFEST15.exists() else {}
     daily = stockdata._manifest()
     allm = json.loads(stockdata.ALL_MANIFEST.read_text()) if stockdata.ALL_MANIFEST.exists() else {}
@@ -81,8 +80,7 @@ def data_fingerprint(keys, first_day: str, last_day: str, spreads: Path | None =
     parts = [f"{k}/{y}:{m15.get(f'{k}/{y}', {}).get('sha256', '-')}" for k in sorted(keys) for y in years]
     parts += [f"d/{k}:{daily.get(f'daily/{k}', {}).get('sha256', '-')}:{allm.get(k, {}).get('sha256', '-')}" for k in sorted(keys)]
     parts.append("top:" + hashlib.sha256(stockdata.TOP_FILE.read_bytes()).hexdigest())
-    # corporate-action corrections; measured spreads; measured opening-auction costs (version 1.3)
-    for extra in (CORRECTIONS, spreads or stockdata.SPREAD_SUMMARY, auction or stockdata.AUCTION_SUMMARY):
+    for extra in (CORRECTIONS, spreads or stockdata.SPREAD_SUMMARY):   # corporate-action corrections; measured spreads
         parts.append(f"{extra.name}:" + (hashlib.sha256(extra.read_bytes()).hexdigest() if extra.exists() else "-"))
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:12]
 
@@ -184,27 +182,9 @@ def run_round(number: int, n_twins: int = 500, n_boot: int = 2000, verbose: bool
     snapshot = parts / "half_spread_bps_stocks.snapshot.json"
     if not snapshot.exists():
         snapshot.write_bytes(stockdata.SPREAD_SUMMARY.read_bytes())
-    # the opening-auction costs (version 1.3) the same way; without the file when the round began, a marker keeps the
-    # whole round on version 1.2's charge at the open
-    auction_snapshot = parts / "open_auction_bps_stocks.snapshot.json"
-    if number >= 2 and not auction_snapshot.exists():
-        # from round 2 on, conventions 1.3 apply: refuse to start without a measured table for the round's years
-        if not stockdata.AUCTION_SUMMARY.exists():
-            raise LeagueError("round 2 needs the measured opening-auction costs (conventions 1.3): "
-                              "qlab.data.stocks.summarise_open_auction has not written them yet")
-        body = json.loads(stockdata.AUCTION_SUMMARY.read_text()).get("keys", {})
-        years = {str(y) for y in range(pd.Timestamp(scored_from).year, pd.Timestamp(end).year + 1)}
-        covered = sum(1 for v in body.values() if years & {str(y) for y in (v.get("auction") or {})})
-        if covered < 150:
-            raise LeagueError(f"the opening-auction table covers only {covered} keys in {sorted(years)}; "
-                              "wait for the sample to finish")
-    if not auction_snapshot.exists():
-        if stockdata.AUCTION_SUMMARY.exists():
-            auction_snapshot.write_bytes(stockdata.AUCTION_SUMMARY.read_bytes())
-        else:
-            auction_snapshot.write_text(json.dumps({"absent": True, "note": "no opening-auction table when the round "
-                                                    "began: orders at the open pay version 1.2's quoted half-spread"}))
-    costs = StockCostModel.measured(snapshot, auction_snapshot)
+    # round 1 ran under conventions 1.2 (orders at the open paid the quoted 09:31 half-spread); from round 2 on,
+    # version 1.4: the open pays what the closing auction pays
+    costs = StockCostModel.measured(snapshot, open_rule="quoted_open" if number == 1 else "rest_like_close")
     con = ledger.connect()
     strategies = {r["id"]: stock_rules.make(r["strategy"], r["params"]) for r in runs}
     panels: dict[int, object] = {}
@@ -225,8 +205,7 @@ def run_round(number: int, n_twins: int = 500, n_boot: int = 2000, verbose: bool
             e = run_scored(strategy, run["null"], panel, scored_from, costs, n_twins=n_twins)
             saved = _clean({**_row(run, e), "params": strategy.params, "bar_minutes": bm,
                             "card_sha": run["card_sha"], "code_sha": code_sha,
-                            "data_fingerprint": data_fingerprint(panel.keys, HISTORY_FROM, end, snapshot,
-                                                                 auction_snapshot),
+                            "data_fingerprint": data_fingerprint(panel.keys, HISTORY_FROM, end, snapshot),
                             "open_cost_rule": costs.open_rule,
                             "history_sessions": e["history_sessions"], "scored_sessions": e["scored_sessions"],
                             "seconds": round(time.time() - t0, 1),
@@ -259,7 +238,7 @@ def run_round(number: int, n_twins: int = 500, n_boot: int = 2000, verbose: bool
     report = {"league": 4, "round": number, "stage": f"league 4 round {number}", "paper_trading": True,
               "run_at": ledger.now(), "code_sha": code_sha, "approval": str(approval.relative_to(config.ROOT)),
               "history_from": HISTORY_FROM, "scored_from": str(D.index[0].date()), "scored_to": str(D.index[-1].date()),
-              "scored_sessions": int(len(D)), "costs": "StockCostModel.measured() and the same doubled",
+              "scored_sessions": int(len(D)), "costs": f"StockCostModel.measured(open_rule={costs.open_rule!r}) and the same doubled",
               "n_twins": n_twins, "n_boot": n_boot, "runs": len(runs), "field": _clean(field_tests(D, n_boot=n_boot))}
     base_ids = [r["id"] for r in runs if r["kind"] == "baseline"]
     if number == 1:

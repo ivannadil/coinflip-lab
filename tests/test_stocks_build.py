@@ -1442,104 +1442,99 @@ def test_a_changed_corrections_table_is_read_again(tmp_path, monkeypatch):
 
 
 # =====================================================================================================================
-# 9. the cost of a trade at the official open (section 5, version 1.3)
+# 9. the cost of a trade at the official open (section 5, version 1.4; version 1.2 kept for round 1)
 # =====================================================================================================================
-SPREADS = {"AUC": {"open": {"2016": 9.0}, "rest": {"2016": 0.6}},
-           "OPN": {"open": {"2017": 3.0}, "rest": {"2017": 0.7}},
-           "RST": {"rest": {"2018": 0.8}},
-           "LOW": {"open": {"2016": 5.0}, "rest": {"2016": 0.5}}}
-AUCTION = {"AUC": {"auction": {"2016": 2.0, "2018": 4.0}, "samples": 6},
-           "LOW": {"auction": {"2017": 0.05}, "samples": 3}}
+SPREADS = {"BTH": {"open": {"2016": 9.0}, "rest": {"2016": 0.6, "2018": 1.0}},      # open and rest
+           "OPN": {"open": {"2017": 3.0}},                                         # only a quoted open
+           "RST": {"rest": {"2018": 0.8}},                                         # only rest
+           "LOW": {"open": {"2016": 5.0}, "rest": {"2016": 0.05}}}                  # rest below the floor
 
 
 def _cost_panel():
     days = pd.DatetimeIndex(["2016-06-01", "2017-06-01", "2018-06-01"])       # one session in each year
-    keys = ["AUC", "OPN", "NON", "RST", "LOW"]
+    keys = ["BTH", "OPN", "NON", "RST", "LOW"]
     o = np.full((3, B30, len(keys)), 50.0)
     O = np.array([[50.0, 40.0, 25.0, 80.0, 100.0]] * 3)
     return StockPanel(days, keys, o, o, o, o, np.ones_like(o), O, O.copy(), B30)
 
 
-def test_a_trade_at_the_open_pays_the_measured_auction_cost():
-    p = _cost_panel()
-    m = StockCostModel(half_spread_table=SPREADS, auction_table=AUCTION)
-    assert m.open_rule == "auction"
-    at_open, rest = m.rates(p)
-    bp = 1e-4
-    # a key with auction values: its year's value, the nearest sampled year otherwise, the earlier on a tie (2017)
-    np.testing.assert_allclose(at_open[:, 0], np.array([2.0, 2.0, 4.0]) * bp + 0.35 * bp)
-    np.testing.assert_allclose(rest[:, 0], (0.6 + 0.35) * bp)                  # later bars and the close unchanged
-    # no auction value, a quoted open half-spread: that
-    np.testing.assert_allclose(at_open[:, 1], (3.0 + 0.35) * bp)
-    np.testing.assert_allclose(rest[:, 1], (0.7 + 0.35) * bp)
-    # neither: half a cent over the open (25 dollars: 2 bp)
-    np.testing.assert_allclose(at_open[:, 2], (0.5 * 0.01 / 25.0) + 0.35 * bp)
-    np.testing.assert_allclose(rest[:, 2], (0.5 * 0.01 / 25.0) + 0.35 * bp)
-    # only a rest value: half a cent at the open under 1.3 (the quoted open is missing), the rest value later
-    np.testing.assert_allclose(at_open[:, 3], (0.5 * 0.01 / 80.0) + 0.35 * bp)
-    np.testing.assert_allclose(rest[:, 3], (0.8 + 0.35) * bp)
-    # an auction value below the floor pays the floor
-    np.testing.assert_allclose(at_open[:, 4], (0.15 + 0.35) * bp)
-    side = m.side_cost(p)
-    assert np.allclose(side[:, 0], at_open) and np.allclose(side[:, 1:], rest[:, None, :])
-
-
-def test_without_an_auction_table_the_open_is_charged_as_in_version_1_2():
+def test_a_trade_at_the_open_pays_what_the_close_pays():
     p = _cost_panel()
     m = StockCostModel(half_spread_table=SPREADS)
-    assert m.open_rule == "quoted_open"
+    assert m.open_rule == "rest_like_close" == StockCostModel().open_rule
+    at_open, rest = m.rates(p)
+    bp = 1e-4
+    np.testing.assert_allclose(at_open, rest, rtol=0, atol=0)                  # the open is charged like the close
+    # the key's rest for the year, the nearest sampled year otherwise, the earlier on a tie (2017: 2016's 0.6)
+    np.testing.assert_allclose(rest[:, 0], np.array([0.6, 0.6, 1.0]) * bp + 0.35 * bp)
+    # no measured rest (only a quoted open, or nothing): half a cent over the open, as at the close
+    np.testing.assert_allclose(rest[:, 1], 0.5 * 0.01 / 40.0 + 0.35 * bp)
+    np.testing.assert_allclose(rest[:, 2], 0.5 * 0.01 / 25.0 + 0.35 * bp)
+    np.testing.assert_allclose(rest[:, 3], (0.8 + 0.35) * bp)
+    np.testing.assert_allclose(rest[:, 4], (0.15 + 0.35) * bp)                 # below the floor: the floor
+    side = m.side_cost(p)
+    assert np.allclose(side, rest[:, None, :])
+
+
+def test_the_quoted_open_charge_of_version_1_2_is_still_available():
+    p = _cost_panel()
+    m = StockCostModel(half_spread_table=SPREADS, open_rule="quoted_open")
     at_open, rest = m.rates(p)
     bp = 1e-4
     np.testing.assert_allclose(at_open[:, 0], (9.0 + 0.35) * bp)              # the quoted 09:31 half-spread
+    np.testing.assert_allclose(at_open[:, 1], (3.0 + 0.35) * bp)
+    np.testing.assert_allclose(at_open[:, 2], 0.5 * 0.01 / 25.0 + 0.35 * bp)  # neither: half a cent
     np.testing.assert_allclose(at_open[:, 3], (0.8 + 0.35) * bp)              # as round 1 ran: else the rest value
-    np.testing.assert_allclose(rest, StockCostModel(half_spread_table=SPREADS, auction_table=AUCTION).rates(p)[1])
+    np.testing.assert_allclose(rest, StockCostModel(half_spread_table=SPREADS).rates(p)[1])   # later bars unchanged
+    side = m.side_cost(p)
+    assert np.allclose(side[:, 0], at_open) and np.allclose(side[:, 1:], rest[:, None, :])
+    with pytest.raises(ValueError, match="open_rule"):
+        StockCostModel(open_rule="auction")
 
 
-def test_scaled_keeps_the_auction_table_and_doubles_every_rate():
+def test_scaled_keeps_the_open_rule_and_doubles_every_rate():
     p = _cost_panel()
-    m = StockCostModel(half_spread_table=SPREADS, auction_table=AUCTION, sources={"spreads": {"sha": "x"}})
-    m2 = m.scaled(2.0)
-    assert m2.open_rule == "auction" and m2.auction_table == AUCTION and m2.sources == m.sources
-    for a, b in zip(m.rates(p), m2.rates(p)):
-        np.testing.assert_allclose(b, 2.0 * a, rtol=1e-15)
-    m2.auction_table["AUC"]["auction"]["2016"] = 99.0
-    assert AUCTION["AUC"]["auction"]["2016"] == 2.0                           # a deep copy
+    for rule in ("rest_like_close", "quoted_open"):
+        m = StockCostModel(half_spread_table=SPREADS, open_rule=rule, sources={"spreads": {"sha": "x"}})
+        m2 = m.scaled(2.0)
+        assert m2.open_rule == rule and m2.sources == m.sources and m2.half_spread_table == SPREADS
+        for a, b in zip(m.rates(p), m2.rates(p)):
+            np.testing.assert_allclose(b, 2.0 * a, rtol=1e-15)
+    m2.half_spread_table["BTH"]["rest"]["2016"] = 99.0
+    assert SPREADS["BTH"]["rest"]["2016"] == 0.6                              # a deep copy
 
 
-def test_measured_loads_both_files_and_records_which_rule_applied(tmp_path):
+def test_measured_loads_the_spread_table_and_records_the_rule(tmp_path, monkeypatch):
     spreads = tmp_path / "half_spread_bps_stocks.json"
     spreads.write_text(json.dumps({"note": "test", "keys": SPREADS}))
     auction = tmp_path / "open_auction_bps_stocks.json"
-    auction.write_text(json.dumps({"note": "test", "keys": AUCTION}))
+    auction.write_text("this file is evidence, not a cost: reading it would fail")
+    from qlab.data import stocks as stockdata
+    monkeypatch.setattr(stockdata, "AUCTION_SUMMARY", auction)
     p = _cost_panel()
-    m = StockCostModel.measured(spreads, auction)
-    assert m.open_rule == "auction" and m.sources["auction"]["absent"] is False and m.sources["auction"]["sha"]
-    np.testing.assert_allclose(m.rates(p)[0], StockCostModel(half_spread_table=SPREADS,
-                                                              auction_table=AUCTION).rates(p)[0])
-    missing = StockCostModel.measured(spreads, tmp_path / "not_there.json")
-    assert missing.open_rule == "quoted_open" and missing.sources["auction"]["absent"] is True
-    np.testing.assert_allclose(missing.rates(p)[0], StockCostModel(half_spread_table=SPREADS).rates(p)[0])
-    marker = tmp_path / "marker.json"
-    marker.write_text(json.dumps({"absent": True}))
-    assert StockCostModel.measured(spreads, marker).open_rule == "quoted_open"
+    m = StockCostModel.measured(spreads)
+    assert m.open_rule == "rest_like_close" and set(m.sources) == {"spreads"} and m.sources["spreads"]["sha"]
+    np.testing.assert_allclose(m.rates(p)[0], StockCostModel(half_spread_table=SPREADS).rates(p)[0])
+    old = StockCostModel.measured(spreads, open_rule="quoted_open")
+    np.testing.assert_allclose(old.rates(p)[0], StockCostModel(half_spread_table=SPREADS,
+                                                                open_rule="quoted_open").rates(p)[0])
     with pytest.raises(FileNotFoundError):
-        StockCostModel.measured(tmp_path / "no_spreads.json", auction)
+        StockCostModel.measured(tmp_path / "no_spreads.json")
 
 
-def test_the_engine_charges_the_auction_rate_at_the_open_and_the_rest_rate_at_the_close():
+def test_the_engine_charges_the_open_like_the_close():
     days = _days(3)
     o = np.full((3, B30, 1), 50.0)
     O = np.full((3, 1), 50.0)
-    p = StockPanel(days, ["AUC"], o, o, o, o, np.ones_like(o), O, O.copy(), B30)
-    table = {"AUC": {"open": {str(days[0].year): 9.0}, "rest": {str(days[0].year): 0.6}}}
-    auction = {"AUC": {"auction": {str(days[0].year): 2.0}}}
-    m = StockCostModel(half_spread_table=table, auction_table=auction)
+    p = StockPanel(days, ["BTH"], o, o, o, o, np.ones_like(o), O, O.copy(), B30)
+    table = {"BTH": {"open": {str(days[0].year): 9.0}, "rest": {str(days[0].year): 0.6}}}
     W = np.zeros(p.o.shape)
     N = np.zeros(p.O.shape)
     W[1, :, 0] = 0.5                                     # bought at the official open of day 1, sold at its close
-    res = run(W, N, p, m)
     bp = 1e-4
-    assert abs(res.daily_cost.iloc[1] - 0.5 * (2.0 + 0.35) * bp) < 1e-15       # the open, at the auction rate
-    assert abs(res.daily_cost.iloc[2] - 0.5 * (0.6 + 0.35) * bp) < 1e-15       # the close, charged the next night
-    t = res.trades.iloc[0]
-    assert abs(t.ret - (t.gross - (2.0 + 0.35) * bp - (0.6 + 0.35) * bp)) < 1e-15
+    for rule, open_bps in (("rest_like_close", 0.6), ("quoted_open", 9.0)):
+        res = run(W, N, p, StockCostModel(half_spread_table=table, open_rule=rule))
+        assert abs(res.daily_cost.iloc[1] - 0.5 * (open_bps + 0.35) * bp) < 1e-15     # the open
+        assert abs(res.daily_cost.iloc[2] - 0.5 * (0.6 + 0.35) * bp) < 1e-15          # the close, the next night
+        t = res.trades.iloc[0]
+        assert abs(t.ret - (t.gross - (open_bps + 0.35) * bp - (0.6 + 0.35) * bp)) < 1e-15

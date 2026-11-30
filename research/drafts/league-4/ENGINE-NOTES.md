@@ -244,18 +244,17 @@ stays where it is.
 (`floor(4 x (n/100)^(2/9))` lags). NaN with fewer than 10 days or without SPY on the panel. `alpha_annual` is the
 daily alpha x 252. SPY's `day` is open to close (P8).
 
-## C. Costs at the official open (`costs.py`, page section 5, version 1.3)
+## C. Costs at the official open (`costs.py`, page section 5, version 1.4)
 
-**C1. "Without a measured auction value for the key"** means the key has no auction value in any year; a key with
-values for other years uses the nearest sampled year (the earlier on a tie), as the spread table does.
+**C1. The open is charged like the close** (version 1.4, the owner's choice): max(floor, the key's `rest`
+half-spread for the year, nearest sampled year, the earlier on a tie) + 0.35 bp; without a measured `rest`, half a
+cent over the open, even when the key has a quoted `open` value. This is `StockCostModel.open_rule =
+"rest_like_close"`, the default.
 
-**C2. The fallbacks follow the page's order:** the auction value, else the 09:31 quoted `open` half-spread, else half
-a cent over the open, even when the key has a `rest` value. Without an auction table (the file missing, or the round's
-snapshot marked `{"absent": true}`), bar 0 is charged exactly as round 1 ran: the quoted `open`, else the key's `rest`,
-else half a cent. `StockCostModel.open_rule` says which applied (`auction` or `quoted_open`), and `sources` names the
-files and their hashes.
+**C2. Round 1's charge stays available** as `open_rule = "quoted_open"` (versions 1.0 to 1.2): the 09:31 quoted `open`
+half-spread, else the key's `rest`, else half a cent, exactly as round 1 ran. The league-4 runner uses it for round 1
+and 1.4 from round 2 on, and records the rule in each run (`open_cost_rule`).
 
-**C3. One table per round.** The league-4 runner copies the auction file next to its spread snapshot when a round
-begins (or writes the `absent` marker if the file is not there yet), loads both snapshots, and puts both in each run's
-data fingerprint. A round therefore never mixes two versions of either table; to take a newer auction table into a
-round, its snapshot must be removed before the round's first run.
+**C3. Version 1.3's measured auction gap is not in the cost path.** It was never used for a run; the cost model no
+longer reads `open_auction_bps_stocks.json` (the samples and summary stay in `data/reference/sp500/` as evidence), and
+the runner neither snapshots nor fingerprints it. `sources` names the one file the model was loaded from.
