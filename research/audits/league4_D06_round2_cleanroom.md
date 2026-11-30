@@ -1,7 +1,12 @@
 # Clean-room audit: league 4, D06 (night winners over 252 nights), round 2
 
-Paper trading only. Written 2026-11-29 by the independent auditor. It was first done under conventions 1.4 (about
-21:07) and redone the same evening under 1.5, after the lab re-ran round 2.
+Paper trading only. Written 2026-11-29 by the independent auditor. It was done three times that evening, each time
+after the lab re-ran round 2:
+- under conventions 1.4, at about 21:07;
+- under 1.5, at about 22:01;
+- under 1.6, at about 22:40.
+
+Each version's results are kept below.
 
 **Scope.** D06's daily net excess returns on league 4's round 2. The scored sessions are 2020-01-02 to 2021-12-31,
 with history from 2016-01-04, starting flat.
@@ -9,24 +14,152 @@ with history from 2016-01-04, starting flat.
 **Sources used for the rebuild.**
 - `research/drafts/league-4/D06-night-winners-one-year.md`, and D04's draft for the rules D06 inherits.
 - `RECONCILIATION.md`, for D04 items 1 to 4 and D06 item 1 only.
-- `research/CONVENTIONS-STOCKS.md` sections 1 to 6. For 1.5 I used the page's "Changes from version 1.4 to 1.5";
-  the body of sections 1 to 6 is unchanged.
+- `research/CONVENTIONS-STOCKS.md` sections 1 to 6, plus its change lists from 1.4 to 1.5 and from 1.5 to 1.6. The
+  body of sections 1 to 6 is unchanged since 1.4.
 - `research/CONVENTIONS.md`, for the T-bill and Newey-West rules.
 - The raw files in `data/` and `research/audits/league4-inputs/`.
 
 **How it was done.**
 - Plain pandas and numpy; `qlab` is never imported. Every table is cut at 2021-12-31 straight after it is read.
-- The 1.5 rules were written from the page alone; I opened nothing under `qlab/` for them. During the 1.4 audit,
-  after those numbers were saved, I had read parts of `qlab/research/league4.py` (the runner's start-flat and
-  pass/fail code). That file does not contain the panel or engine logic that 1.5 changes.
+- The 1.5 and 1.6 rules were written from the page alone; I opened nothing under `qlab/` for them. During the 1.4
+  audit, after those numbers were saved, I had read parts of `qlab/research/league4.py` (the runner's start-flat and
+  pass/fail code). That file does not contain the panel or engine logic that 1.5 and 1.6 change.
 
 **Files.**
-- `league4_D06_round2_cleanroom.py`: runs under 1.5 by default; `--conventions 1.4` reproduces the first audit bit
-  for bit; `--twins 200` runs the extra twin check.
-- `league4_D06_round2_cleanroom.json`: the 1.5 results at the top level, the first audit under `under_1_4`.
+- `league4_D06_round2_cleanroom.py`: runs under 1.6 by default.
+  - `--conventions 1.5` and `--conventions 1.4` reproduce the earlier audits' main numbers bit for bit.
+  - `--outage-strict` and `--outage-median-rows` are the 1.6 alternative readings.
+  - `--twins 200` runs the extra twin check.
+- `league4_D06_round2_cleanroom.json`: the 1.6 results at the top level, the earlier audits under `under_1_5` and
+  `under_1_4`.
 - This note.
 
-## Under conventions 1.5 (the re-run of round 2)
+## Under conventions 1.6 (the second re-run of round 2)
+
+**Saved before the comparison.**
+- **Primary numbers,** 2026-11-29 22:26:14 PST: JSON sha256
+  `1c9d6bf5a3546d28ffe37b516d8b2a48e071ed10ffd156d89328627135778bd3`, script sha256
+  `47b08f608cc88bfad0e29074792bea567848b8ce0d8c062e5a65a3fbc37ddc07`.
+- **One more alternative reading,** added at 22:28:33 PST, still before the lab's files existed: the outage gap
+  counted as one night in the signal. JSON `b0373d6b3f63783291ca2c2d7c925190e8d3bf985b83a943d3d5ab03a558615c`,
+  script `f13bc3311c816d77faae1e310d0c3b4bafad5a209a86a0edc33a87c1f9d0a9c4`. The primary numbers did not change.
+- **The lab's files:** `round2.json`, `round2_daily.csv` and `round2.md` were written at 22:33.
+
+### Verdict
+
+**Reproduced exactly.** Every number in the lab's D06 row equals mine to floating-point rounding. The daily series
+agrees to 2.2e-16 on all 505 sessions. There is no mismatch to explain.
+
+On every point where the new outage rule could be read two ways, my primary reading turned out to be the lab's. The
+points are listed under the reading choices below.
+
+### Comparison table
+
+The lab's numbers are from `research/reports/league-4/round2.json`, `rows.D06` (run 2026-11-30 06:33 UTC, code
+fb80719, data fingerprint 82919bef75bc).
+
+| Field | Clean room | Lab | Difference | Tolerance | Result |
+|---|---|---|---|---|---|
+| Sessions (first, last) | 505 (2020-01-02, 2021-12-31) | 505 | 0 | | same |
+| Trades | 10,079 | 10,079 | 0 | 2% | PASS |
+| Mean net excess a year | 21.636535% | 21.636535% | 1.2e-15 | 10% rel. or 0.10 pt | PASS |
+| Mean gross excess a year | 37.147488% | 37.147488% | 6.7e-16 | same | PASS |
+| Cost a year | 15.501200% | 15.501200% | 0 (bit-identical) | | PASS |
+| Newey-West t (5 lags) | 1.236440 | 1.236440 | 7.3e-15 | 0.15 | PASS |
+| Sharpe ratio | 0.813512 | 0.813512 | 4.3e-15 | | same |
+| Volatility a year | 26.596454% | 26.596454% | 5.6e-17 | | same |
+| Mean net at double cost | 6.130439% | 6.130439% | 8.3e-16 | | same |
+| Exposure (mean weight over segments) | 0.0727864 | 0.0727864 | 0 (bit-identical) | | same |
+
+**Secondary fields.**
+- **Equal to rounding:**
+  - win rate 0.534676; average win 1.35084%; average loss -1.36556%; expectancy per trade 8.6833 bp;
+  - top-5 share 0.732075; max drawdown 28.1044%; 109 distinct keys;
+  - average segments held 1.016668 and nights held 1.001191 (the 12 carried trades each span 15 segments and two
+    nights);
+  - `by_year` 22.917% and 16.888%.
+- **Beta and alpha against SPY:** beta 0.67096 against 0.67095; alpha 5.503% against 5.500% a year; alpha t 0.4685
+  against 0.4683 (Yahoo SPY, as before).
+- **Twins:**
+  - The lab's 500: p = 0.002, mean 12.64%, 95th percentile 17.25%.
+  - Mine, 200 twins: p = 0.005 (the rule beat all), mean 12.79%, 95th percentile 17.38%, best 20.29%.
+
+**Daily series.**
+- **Against `round2_runs/D06.json` (full precision):** correlation 0.9999999999999998. The largest differences are
+  2.2e-16 (2021-02-25, 2021-10-26, 2020-04-22, 2021-06-16, 2021-06-10).
+- **Against `round2_daily.csv`:** at most 4.98e-12 (2020-03-04), which is the CSV's 10-digit rounding.
+
+### What 1.6 changed for D06
+
+The mean rose from 21.311% to 21.637% a year (+0.325 pt); t went from 1.220 to 1.236. Fourteen days moved.
+
+**The carry: +0.477 pt.** This is item 1.
+- On 2021-10-25, 156 of the panel's keys (119 in the universe) have an outage.
+- 12 of the 20 picks bought at the 2021-10-22 close are among them: BA, CCL, COP, DVN, F, FCX, GE, GNRC, NCLH, NUE,
+  OXY, SPG.
+- They cannot be sold at the 2021-10-25 open. They are carried and sold at the 2021-10-26 open, earning the move from
+  the 2021-10-22 close: from -1.17% (F) to +7.25% (NUE), mean +2.09%.
+- The two days: 2021-10-25 loses 27.9 bp and 2021-10-26 gains 123.4 bp.
+
+**The signal: -0.151 pt.**
+- Those keys' nights of 2021-10-25 and 2021-10-26 leave their 252-night means.
+- That swaps one pick on each of 12 days in November and December 2021. Examples: TSLA for DE on 2021-11-29; DVN for
+  CCL, TSLA or TMO from 2021-12-23 to 2021-12-29.
+
+**The other two items.**
+- LB 2021-08-02 is no trade (item 3), as the lab's 1.5 run already booked it.
+- Item 2, the fill inside a session with no trade, cannot touch D06, which trades only at the open and the close.
+
+### Interpretation choices new in 1.6 (each turned out to be the lab's)
+
+1. **Which key-days are tested.** The outage test applies only where the key has a 15-minute file for that year:
+   "its bars stop early" needs bars.
+   - The strict alternative counts a year with no file as "bars stop early". It adds 112 outage key-days in
+     2019-2021, all ordinary thin sessions: 2019-12-24 (29 keys), Black Friday, 2019-12-26, 2020-12-24.
+   - Those fall in years when the keys were outside the universe. The mean under the strict reading would be
+     21.327%.
+2. **The median.** It is taken over the key's volumes in the 20 panel sessions before the day, with zero-volume rows
+   not counted. Using the previous 20 rows gives the same result.
+3. **Nights next to an outage.** Outage rows are dropped before corporate actions are derived, and the two nights
+   next to an outage are missing in the signal. Counting the gap as one night instead gives 21.882%.
+4. **The T-bill on a carried weight.** It is paid on every night of the gap, as cash would earn it. The two other
+   bookings differ by 2.5e-6 on one day.
+5. **The ex-date flag** on a day without a daily bar stays 0. With a NaN flag, the 12 outage keys and LB would not be
+   eligible on 2021-10-22 and 2021-08-02, giving 21.155%.
+6. **A purchase at the close of a key's last real session** is no trade (item 3).
+
+### Findings under 1.6 (none changes a number)
+
+1. **The outage rule holds positions through a session that really traded.**
+   - The market was open on 2021-10-25; only Alpaca's data broke.
+   - That day's official opens look sound. In the 1.4 audit the daily open equalled the first 15-minute bar's open,
+     with a median gap of 0 bp.
+   - Yet the rule treats the day like a halt. The 12 positions therefore earn the whole move from the 2021-10-22
+     close to the 2021-10-26 open, instead of being sold at the 2021-10-25 open.
+   - For D06 this one event adds +0.48 pt a year, and the sign is luck.
+   - Selling at the 2021-10-25 open, as 1.5 did, is closer to what a trader could have done. Which to use is the
+     lab's call.
+2. **On the night into 2021-10-26 the book holds 160% of capital.**
+   - The 12 carried positions (12/20) sit on top of a full new book (20/20). The lab's exposure field, bit-identical
+     to mine, counts the same.
+   - The draft says "never more than 1 in total". Section 3 caps the rule's own weights at 1, but section 4's carry
+     adds to them, and neither page says what a rule may buy while capital is stuck in an unsold position.
+   - This is an ambiguity in the written rules. The rule and its twins are treated alike, so the twin test is not
+     tilted. The money test is: the extra 60% earned +2.09% that night, about +1.25% of capital.
+3. **Still standing from the earlier audits:**
+   - "passes" is judged on mean > 0, while the draft's own Prediction asks for t ≥ 2.0. The net t is now 1.24; the
+     gross t is 2.12.
+   - `by_year` is a compounded return and is not labelled as one (2021: 16.89% compounded).
+   - `dropped_at_start` still reads 20.
+4. **Checked and fine:**
+   - The 1.6 spread snapshot (22:14) is byte-identical to my input.
+   - The page now records the corrected 1.5 item 3, and the RCL (2020-03-13) and VRTX (2019-10-21) cases.
+   - VRTX had normal volume that day, so it is not an outage, and 2019 holds no D06 decision.
+
+**Not checked:** the look-ahead test, the lab's own twin draws, the field-wide SPA and Reality Check.
+
+## Under conventions 1.5 (the first re-run of round 2; the lab files it compares against are now in
+`research/reports/league-4/round2-withdrawn-1.5/`)
 
 **Saved before the comparison.** 2026-11-29 21:46:35 PST:
 - JSON sha256 `9e8917e374b478c26a0ad86a21bf10b82aa7669c6f7b3361dabbc0fe5fec9e93`;

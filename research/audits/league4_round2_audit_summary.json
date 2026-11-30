@@ -1,0 +1,6 @@
+{
+ "note": "Independent clean-room audits of league 4's round 2 (conventions 1.6), each built from its draft, the conventions page and the raw files only, numbers saved before the lab's re-run existed. Required by qlab.research.league4.run_final.",
+ "D06": {"verdict": "MATCH", "file": "research/audits/league4_D06_round2_cleanroom.md", "mean_excess_annual": 0.21636535, "trades": 10079, "t": 1.23644, "detail": "every field to floating-point rounding; 505 sessions within 2.2e-16"},
+ "D08": {"verdict": "MATCH", "file": "research/audits/league4_D08_round2_cleanroom.md", "mean_excess_annual": 0.25694171, "trades": 903, "t": 1.686108, "detail": "every field to floating-point rounding; 505 sessions within the CSV's rounding"},
+ "D09": {"verdict": "MATCH", "file": "research/audits/league4_D09_round2_cleanroom.md", "mean_excess_annual": 0.338883, "trades": 953, "t": 1.217304, "detail": "every field to floating-point rounding; 505 sessions within 1e-9"}
+}
