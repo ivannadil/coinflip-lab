@@ -153,3 +153,13 @@ in the lab's paper simulator next to a coin-flip control, and posts every decisi
 profitable" is read as most profitable beyond what random stocks of the same riskiness would have made, because round 1
 showed raw profit there came mostly from riskiness. The usual stages still apply: shadow first (decisions posted, no
 fills) for at least ten sessions, then paper. Real money stays outside this project.
+
+> Yes, perfect. Continue what you are doing. You're doing great. I understand if no bot survives at the end, that is
+> fine. One thing I do want to make sure is that the one that comes at the end is not extremely overfitted to the past
+> data. It needs to be able to take data and not be biased at all, just make the right trades and profit at a similar
+> rate to what it is already.
+
+How the lab holds to it: a rule enters the bot only if it held up on years it was not designed from (round 2, then the
+one look at 2022 onward), after an independent audit; its expected profit is quoted from those years, not from round 1;
+every trial stays counted, so the bar rises with each idea tried; and no setting is changed after a result (a changed
+rule is a new trial that starts over on unseen years). "No bot" remains an acceptable answer.
