@@ -1,10 +1,181 @@
-# League 4, round 2: clean-room audit of D09 (2026-11-29)
+# League 4, round 2: clean-room audit of D09 (2026-11-29; repeated under conventions 1.5)
+
+Paper trading only. The rule: D09 (`research/drafts/league-4/D09-trading-hours-residual-ten-sessions.md`), which is
+D05's rule with a ten-session hold and two picks a session. Scored sessions: 2020-01-02 to 2021-12-31 (505), with
+history from 2016-01-04, starting flat. The audit was first run under conventions 1.4 (kept below as written) and then
+repeated under 1.5, on the coordinator's request.
+
+## Under conventions 1.5 (current)
+
+### Verdict
+
+**Reproduced exactly again. No mismatch, and no lab bug in this computation.** Under 1.5 every compared field
+matches the re-run (`round2.json`, run 2026-11-30T05:56:51Z, code f701432) to floating-point precision: at most
+8.7e-15 on the summary fields, and at most 4.6e-11 on a daily value (the CSV's ten digits). The two 1.5 rules, built
+from the page alone, change exactly the same 12 scored days in the same way as the lab's engine. `qlab/` was never
+opened.
+
+The judgement is unchanged:
+- **D09 still misses its own prediction:** t is 1.23, against its hurdle of 3.0.
+- **It is mostly market exposure:** alpha against SPY is +3.0% a year, with t 0.20 and a beta of 1.29 (my
+  recomputation equals the lab's).
+- **What the report concludes:** `round2.md` still marks it "passes" (twin p 0.032). The field-wide SPA p is 0.073,
+  and no champion is named.
+
+### What was done for 1.5
+
+- **Read:** the "Changes from version 1.4 to 1.5" list at the end of `research/CONVENTIONS-STOCKS.md`. The text of
+  sections 1 to 6 is unchanged. I built the two new rules from that page only; `qlab/` is still unopened.
+- **Saved first:** my 1.5 numbers were saved at 2026-11-29 21:48:30 PST, sha256
+  `133189d4475f04b513ac2a5f8662ff951ab22ecde92075b656ab76446cbbaaf9`. At that time the re-run's `round2.json` and
+  `round2_daily.csv` did not exist yet; the folder held only `round2-withdrawn/` and `round2_runs/`.
+- **The engine change is neutral:** the updated code, run under 1.4, gives exactly the saved 1.4 numbers and daily
+  series (`recheck_1.4_with_updated_code` in the JSON).
+- **The JSON keeps both:** `under_1.5`, `under_1.4` (the first file's content, verbatim) and `changes_1.4_to_1.5`.
+
+### Comparison with the re-run `research/reports/league-4/round2.json` (row D09) and `round2_daily.csv`
+
+| Field | Clean room (1.5) | Lab (1.5) | Difference | Tolerance | Within | Under 1.4 (both) |
+|---|---|---|---|---|---|---|
+| mean_excess_annual | 0.340824471496344 | 0.340824471496342 | 2.4e-15 | 10% rel. or 0.10 pt | yes | 0.340650174968 |
+| gross_mean_excess_annual | 0.356522097906719 | 0.356522097906720 | -1.1e-16 | 10% rel. or 0.10 pt | yes | 0.356342399163 |
+| cost_annual | 0.015707091957672 | 0.015707091957672 | 0 | 10% rel. or 0.10 pt | yes | 0.015701665225 |
+| trades | 951 | 951 | 0 | 2% | yes | 951 |
+| t_hac (5 lags) | 1.226377088126193 | 1.226377088126184 | 8.7e-15 | 0.15 | yes | 1.225021069372 |
+| sharpe | 0.861801290361864 | 0.861801290361858 | 6.0e-15 | (reported) | - | 0.861227371618 |
+| vol_annual | 0.395479184480259 | 0.395479184480259 | 0 | | - | 0.395540348803 |
+| exposure | 0.985148514851485 | 0.985148514851485 | 0 | | - | the same |
+| mean at double cost | 0.325126845085968 | 0.325126845085964 | 4e-15 | | - | 0.324957950773 |
+| by year (compounded) | 2020 +38.639%, 2021 +22.079% | the same | 0 | | - | +38.561%, +22.098% |
+| max drawdown | 44.8966% | 44.8966% | 0 | | - | 44.927% |
+| SPY beta, alpha a year, alpha t (mine recomputed) | 1.2909, +3.04%, 0.204 | 1.2909, +3.04%, 0.204 | 0 | | - | 1.2906, +3.03%, 0.203 |
+| history runs dropped at the start | 20 | 20 | 0 | | - | 20 |
+
+**Daily series** (505 sessions, the same dates):
+- correlation 1.000000000000000;
+- largest absolute differences: 4.6e-11 (2020-03-12), 4.6e-11 (2020-03-24), 2.6e-11 (2020-03-09), 1.4e-11
+  (2020-03-16) and 1.2e-11 (2020-03-18);
+- no day differs by more than 1e-9.
+
+**The lab's own 1.4-to-1.5 change** (its withdrawn `round2_daily.csv` against the new one) falls on the same 12 days
+as mine (2020-03-13, and 2021-10-26 to 2021-11-09), with the same values to 8.4e-12.
+
+**After-comparison diagnostics under 1.5:**
+- Reading the brief literally (all nine funds 2-for-1): 21.62% a year, t 0.78, 912 trades.
+- XLB's 2020-03-16 open replaced by its first trade: 34.60% a year, t 1.24.
+
+### What 1.5 changes for D09 (my run)
+
+**Change 2: a zero-volume daily bar counts as no daily bar.**
+- **How many:** 1,099 key-days among the 370 keys up to 2021: DD_20170831 438, DOW 396, CHK_20180318 156,
+  LB_20210802 106, and one each for BIIB, DXCM and SNDK_20160511. Only BIIB on 2020-11-06 is in the universe.
+- **DOW, in the history:**
+  - **Under 1.4:** DOW's placeholder rows before it listed (2017-09-01 to 2019-04-01, open = close = 66.65) filled
+    its first sector and beta windows. It got XLE for June 2019 (correlation 0.20, beta 0.29), from mostly zero
+    returns and a fake -17% night on 2019-04-02.
+  - **Under 1.5:** it has no sector until August 2019.
+  - **The effect:** 10 decisions differ between 2019-06-19 and 2019-09-20. The chain ends there, and the book on
+    2020-01-02 is the same (the same 20 history runs are dropped).
+- **BIIB on 2020-11-06** (halted for the FDA panel; the raw row has open = close = 328.90, v = 0, n = 0):
+  - **Under 1.5:** BIIB is ineligible from 11-06 to 11-12, because its five-session formation needs 11-06.
+  - **Under 1.4:** it was eligible from 11-09 but ranked near the bottom.
+  - **Either way:** it was not held and not picked.
+
+**Change 1: bars that stop early make the whole day missing.**
+- **How many:** 170 key-days lose their bars. In the universe they are VRTX on 2019-10-21, RCL on 2020-03-13 and 118
+  keys on 2021-10-25. AXP had no bars at all that day, so 119 universe keys have no 15:30 price, as the coordinator
+  said.
+- **2021-10-25:**
+  - **Eligible keys:** 81, against 199 under 1.4.
+  - **Under 1.4:** the lowest ed was NCLH's -6.77%, computed from its only bar that day (09:30), a stale morning
+    price.
+  - **Under 1.5:** the picks are AMZN (-5.40%) and MAR (-5.12%). The five lower keys (PYPL, PENN, EXPE, BKNG, AAL)
+    are held with later exits.
+  - **The effect:** MAR is held instead of NCLH from 2021-10-26 to 2021-11-08, which sums to -2.6 bp over 11 days.
+- **RCL on 2020-03-13** (held; no bar after 14:45): every fill falls back to the official open (37.01), and the move to
+  the close (28.94) lands in the last bar. The total for the day is the same, but the compounded day gains +6.1 bp
+  through the bar compounding.
+- **Net effect:**
+  - Mean: +0.0174 points a year (34.0650% to 34.0824%).
+  - t: 1.2250 to 1.2264.
+  - Trades: unchanged at 951.
+  - Daily values that differ: 12 scored days (2020-03-13, and 2021-10-26 to 2021-11-09).
+
+### Hand checks under 1.5 (raw files, separate path)
+
+- **The first three trades and the first two held days are unchanged** (BIIB, CMI and HUM, the same numbers as under
+  1.4).
+- **2021-10-25:**
+  - **NCLH:** one raw bar (09:30). **AMZN:** 26 bars, through 15:45.
+  - **The eight lowest eligible ed values, recomputed by hand** (sector, beta and formation from the raw files),
+    equal the pipeline's to 1e-15:
+    - held: PYPL -15.35%, PENN -9.25%, EXPE -7.12%, BKNG -6.48% and AAL -6.20%;
+    - not held: AMZN -5.40%, MAR -5.12% and VIAC -3.77%.
+  - **So** the picks are AMZN and MAR.
+- **RCL on 2020-03-13:** 22 raw bars, the last at 14:45. All 13 fills are 37.01.
+
+### Reading choices added for 1.5
+
+1. **Zero-volume rows are removed before corporate actions are derived,** so an event inside a gap would be found at
+   the next real session. No universe key has one.
+2. **"No traded bar at or after bar n_bars - 2"** means bars 11 and 12 (5 and 6 on early closes), that is, no
+   15-minute bar from 15:00 (from 12:00). A key-day with no traded bar at all is already all-missing.
+3. **A held key on a blanked day** has no trade in any bar, so its fills fall back to the official open, and the
+   official close ends the day. Its total for the day is unchanged; only the bar compounding moves.
+4. **Funds:** the rule is written for keys. The funds' minute bars are complete on all four affected dates
+   (2018-03-26, 2019-10-21, 2020-03-13 and 2021-10-25), so the question does not arise.
+5. **Engine:** on a day without a daily bar a held weight is carried (return 0, and no cash interest on that money), and
+   an exit due that day waits for the next open. This never happens for D09 (no held key meets a day without a bar).
+
+### Mismatches and their causes (1.5)
+
+None. No field is outside its tolerance, and no daily value differs by more than the CSV's rounding.
+
+### Things the lead should know (1.5)
+
+1. **The change list says the two fixes "can only make results worse or leave them unchanged". In the lab's own
+   re-run all four rules got better.**
+   - **The numbers** (after costs, `round2.md`, 1.4 to 1.5):
+     - D06: +21.15% to +21.31%.
+     - D07: +22.63% to +22.78%.
+     - D08: +25.42% to +25.69%.
+     - D09: +34.07% to +34.08%.
+   - **D09's mechanism** (traced day by day):
+     - Swapping NCLH for MAR costs -2.6 bp in total.
+     - RCL's day gains +6.1 bp, because its whole move now sits in one bar, and 13 constant-weight bar segments are
+       compounded (the artifact in item 3 under 1.4).
+   - **Why the sentence is false in general:** taking away a candidate changes the pick, which can go either way.
+     Moving a held key's prices between bars changes the compounded day.
+   - **The fix:** the sentence should be corrected before the final is opened, so that nobody reads a 1.5 gain as
+     impossible.
+   - **I have not audited** D06 to D08's changes.
+2. **The 1.4 points below still stand.** Each number moves by less than 0.02 points:
+   - the brief's fund-split claim (the literal reading gives 21.62% a year under 1.5);
+   - XLB's opening print on 2020-03-16;
+   - the bar-compounding effect;
+   - costs at four times the card's estimate;
+   - the t hurdle, and alpha against SPY;
+   - the coarse sector map.
+
+### Files (current)
+
+- `research/audits/league4_D09_round2_cleanroom.py`: the build. With no flag it runs 1.5 (and re-checks 1.4).
+  `--compare` compares the 1.5 block with the current `round2.json`; `--compare-1.4` compares the 1.4 block with
+  `round2-withdrawn/`.
+- `research/audits/league4_D09_round2_cleanroom.json`: `under_1.5` (saved before the re-run existed), `under_1.4` (the
+  first audit's file, verbatim), `recheck_1.4_with_updated_code` and `changes_1.4_to_1.5`.
+- `research/audits/league4_D09_round2_cleanroom.md`: this note.
+
+## Under conventions 1.4 (the first audit, kept as written)
+
+The note below is unchanged from the first audit. Its comparison was against the `round2.json` and `round2_daily.csv`
+of run 2026-11-30T04:43Z (code 4b89d11), which have since been moved to `round2-withdrawn/`.
 
 Paper trading only. The rule: D09 (`research/drafts/league-4/D09-trading-hours-residual-ten-sessions.md`), which is
 D05's rule with a ten-session hold and two picks a session. Scored sessions: 2020-01-02 to 2021-12-31 (505), with
 history from 2016-01-04, starting flat.
 
-## Verdict
+### Verdict
 
 **Reproduced exactly. No mismatch, and no lab bug in this computation.** Every compared field matches to
 floating-point precision: at most 1.1e-14 on the summary fields, and at most 4.6e-11 on a daily value, which is the
@@ -14,7 +185,7 @@ open `qlab/` at any point.
 The replication does not make the rule good. D09 misses the prediction its own card wrote (t ≥ 3.0; measured
 t = 1.23), and most of its +34% a year is market exposure (see "Things the lead should know", item 5).
 
-## How it was done (clean room)
+### How it was done (clean room)
 
 - **Read for the implementation:**
   - the D09 and D05 cards;
@@ -36,7 +207,7 @@ t = 1.23), and most of its +34% a year is market exposure (see "Things the lead 
 - **Reproducible:** a rebuild from the raw files with an empty cache gives an identical baseline, daily series,
   sensitivities and hand checks.
 
-## Comparison with `research/reports/league-4/round2.json` (row D09)
+### Comparison with `research/reports/league-4/round2.json` (row D09)
 
 | Field | Clean room | Lab | Difference | Tolerance | Within |
 |---|---|---|---|---|---|
@@ -67,7 +238,7 @@ Other numbers:
 
 These are the CSV's ten significant digits on the days with the largest returns.
 
-## The first three trades, by hand
+### The first three trades, by hand
 
 A separate code path recomputed these trades and the first two held days directly from the raw CSVs, without the
 panel arrays. It agrees with the pipeline to the last printed digit. The ranking shown is the five lowest ed values
@@ -89,7 +260,7 @@ among that session's eligible keys (200 on both days).
   2.02e-5. The 13 bars: +1.47e-5. Net: -5.97275e-4. The pipeline and the lab both give -0.0005972754989.
 - **2020-01-06, by hand:** BIIB, CMI and HUM. Net -6.2206e-5. The pipeline gives the same.
 
-## Interpretation choices (each one a reading of the written rules)
+### Interpretation choices (each one a reading of the written rules)
 
 1. **Fund prices on one scale.**
    - **The two sources:** Yahoo's open and close are split-adjusted to today; the minute bars are raw.
@@ -157,11 +328,11 @@ among that session's eligible keys (200 on both days).
     - Sharpe uses the n-1 standard deviation (with n instead: 0.8621).
     - Means are multiplied by 252.
 
-## Mismatches and their causes
+### Mismatches and their causes
 
 None. No field is outside its tolerance, and no daily value differs by more than the CSV's rounding.
 
-## Things the lead should know (not replication mismatches)
+### Things the lead should know (not replication mismatches)
 
 1. **The brief's split claim is wrong for four of the nine funds.**
    - **What the data say:** in 2016-2021, XLF, XLI, XLP and XLV are already on the raw scale (ratio 1.000), and only
@@ -202,7 +373,7 @@ None. No field is outside its tolerance, and no daily value differs by more than
 6. **The sector map is coarse.** In January 2020 BIIB maps to XLI by 0.317 against XLV's 0.300. The card already
    lists this risk under "why it may fail".
 
-## Files
+### Files
 
 - `research/audits/league4_D09_round2_cleanroom.py`: the clean-room build (`--compare` runs the comparison and the
   two diagnostics afterwards).

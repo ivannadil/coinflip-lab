@@ -1,4 +1,4 @@
-# Measurement conventions for stock tests (league 4, version 1.5, 2026-11-29)
+# Measurement conventions for stock tests (league 4, version 1.6, 2026-11-29)
 
 The daily conventions are in `CONVENTIONS.md` and the intraday ones in `CONVENTIONS-INTRADAY.md`. This page defines
 how a rule that picks among many stocks is simulated and measured. An auditor should be able to reproduce any number
@@ -327,5 +327,22 @@ unknown parameters. The rule gets the rules view only.
    a day without a daily bar (section 4): nothing can be bought or sold, a held weight is carried, and the move across
    the gap is counted at the next real session. Before this, a holding could be sold at the placeholder price during a
    halt.
-3. Both can only make results worse or leave them unchanged. Round 2 is re-run under 1.5 (a data fix, not a new trial)
-   and the audits are repeated before the final is opened.
+3. Round 2 is re-run under 1.5 (a data fix, not a new trial) and the audits are repeated before the final is opened.
+   (This item first said the two fixes "can only make results worse or leave them unchanged". That was wrong: removing a
+   stale candidate changes which stock is picked, which can go either way; in the re-run all four rules rose by 0.01 to
+   0.27 points a year. Corrected on the D09 audit's finding.) Also caught by the rule: RCL 2020-03-13 and VRTX
+   2019-10-21 (bars ending before the decision on a day with a normal daily bar).
+
+
+## Changes from version 1.5 to 1.6 (2026-11-29, before the held-back final; found by the D08 re-audit)
+
+1. **On an outage day the daily bar is not used either.** On 2021-10-25 and 2022-03-08 the keys whose bars stop early
+   also have daily bars with a median of about 10% of their usual volume and a third of their usual range: Alpaca's
+   daily bar was built from the same cut-off data, so its close is likely a morning price. So a key-day whose bars stop
+   early (1.5, item 1) **and** whose daily volume is below 40% of its median daily volume over the 20 sessions before
+   counts as a day without a daily bar (1.5, item 2's treatment). On 2022-01-26 the 25 keys' daily bars are normal
+   (median 80% of usual volume), so only their bars are cleared, as in 1.5. This is a test of the data, not something a
+   rule reads.
+2. **The fill when a day has a daily bar but no traded bar** (section 2, `fill()`): with no trade anywhere in the day,
+   the price is the official open, as the engine always did. (The D08 re-audit read "the official close" there; the
+   difference was 5e-8 a year.)

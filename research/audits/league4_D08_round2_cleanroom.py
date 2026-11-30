@@ -9,8 +9,16 @@ RECONCILIATION.md's reading choices for D03/D08, research/CONVENTIONS-STOCKS.md 
 research/CONVENTIONS.md, and the data files. Plain pandas + numpy; qlab is not imported. Every series is cut at
 2021-12-31 immediately after it is read.
 
-Usage: .venv/bin/python research/audits/league4_D08_round2_cleanroom.py
-Writes research/audits/league4_D08_round2_cleanroom.json (summary, trades, daily series).
+Conventions: version 1.4 (the first audit) and version 1.5 (2026-11-29, change list at the end of the page):
+  1.5 (1) a key-day with a daily bar but no traded bar at or after bar n_bars - 2 (30-minute bars: no 15-minute bar
+          from 15:00, or 12:00 on an early close) has all its bars treated as missing: P(d,k) undefined, fills as for a
+          day without bars; daily open and close unchanged;
+  1.5 (2) a daily bar with zero volume is no daily bar (section 4: nothing bought or sold, a held weight carried, the
+          move across the gap counted at the next real session).
+
+Usage: .venv/bin/python research/audits/league4_D08_round2_cleanroom.py   (runs 1.4 and 1.5, writes the JSON)
+       .venv/bin/python research/audits/league4_D08_round2_cleanroom.py --compare   (after the save: vs the lab)
+Writes research/audits/league4_D08_round2_cleanroom.json: {"under_1.4": ..., "under_1.5": ...}.
 """
 from __future__ import annotations
 
@@ -209,7 +217,7 @@ class Panel:
     pass
 
 
-def build_panel():
+def build_panel(conv="1.5"):
     pn = Panel()
     sessions, ec = load_sessions()
     keys, U, spell_of = load_universe(sessions)
@@ -223,17 +231,20 @@ def build_panel():
     spin = np.zeros((D, K))
     has = np.zeros((D, K), dtype=bool)
     applied = []
+    zero_volume = []
     for j, k in enumerate(keys):
         df = load_daily(k)
         ii = df["date"].map(sidx)
         assert ii.notna().all(), k            # every daily date is a session
         ii = ii.astype(int).values
-        O[ii, j] = df["o"].values
-        C[ii, j] = df["c"].values
-        has[ii, j] = True
+        real = (df["v"].values > 0) if conv >= "1.5" else np.ones(len(df), dtype=bool)   # 1.5 (2)
+        zero_volume += [(k, str(d.date())) for d in df.loc[~real, "date"]]
+        O[ii[real], j] = df["o"].values[real]
+        C[ii[real], j] = df["c"].values[real]
+        has[ii[real], j] = True
         ck = cor[cor["key"] == k]
         applied += [(k, str(r.date.date())) for r in ck.itertuples() if (df["date"] == r.date).any()]
-        ev = corporate_actions(df, ck)
+        ev = corporate_actions(df, ck)        # section 1a on the daily file's rows (unchanged by 1.5)
         ei = ev["date"].map(sidx).astype(int).values
         split[ei, j] = ev["split"].values
         div[ei, j] = ev["dividend"].values
@@ -252,7 +263,7 @@ def build_panel():
     pn.__dict__.update(dict(sessions=sessions, keys=keys, kidx={k: j for j, k in enumerate(keys)}, U=U, O=O, C=C,
                             split=split, div=div, spin=spin, has=has, flag=flag, night=night, day=day, rf=rf,
                             rf_night=rf_night, early=early, D=D, K=K, spell_of=spell_of,
-                            corrections_applied=applied))
+                            corrections_applied=applied, conv=conv, zero_volume=zero_volume))
     return pn
 
 
@@ -263,6 +274,7 @@ class Bars:
     def __init__(self, pn):
         self.pn = pn
         self.cache = {}
+        self.dropped = set()                       # key-days whose bars 1.5 (1) treated as missing (those looked at)
 
     def day(self, j, i):
         """(mins, o, c) arrays of key j's 15-minute bars on session i, regular session only, or None."""
@@ -288,6 +300,12 @@ class Bars:
         m = (mins >= 570) & (mins < end)          # after-hours bars on early-close days are not in the session
         if not m.any():
             return None
+        if pn.conv >= "1.5":
+            B = 7 if pn.early[i] else 13
+            cut = 570 + 30 * (B - 2)               # start of bar n_bars - 2: 15:00 (12:00 on an early close)
+            if not (mins[m] >= cut).any():
+                self.dropped.add((k, str(d.date())))
+                return None                        # 1.5 (1): all of the key's bars that day are missing
         return mins[m], o[m], c[m]
 
     def p1530(self, j, i):
@@ -418,6 +436,7 @@ def run_rule(pn, bars, restart_at=None, log=None):
             Pv = bars.p1530(j, i)
             if not np.isfinite(Pv):
                 stats["cand_noP"] += 1
+                stats.setdefault("noP_list", []).append((pn.keys[j], str(pn.sessions.iloc[i].date())))
                 continue
             f = pn.flag[i + 1, j]
             if not (f == 0.0):
@@ -496,6 +515,7 @@ def daily_results(pn, bars, costs, trades, i0, bar_level=True):
     wsum_day = np.zeros(D)
     rows = []
     no_bar_days = 0
+    no_bar_list = []
     for t in trades:
         j, e, x = t["j"], t["e"], t["x"]
         path, exit_, ended_by = held_path(pn, j, e, x)
@@ -520,6 +540,8 @@ def daily_results(pn, bars, costs, trades, i0, bar_level=True):
             if bar_level:
                 br, nob = bars.bar_returns(j, i)
                 no_bar_days += int(nob)
+                if nob:
+                    no_bar_list.append((pn.keys[j], str(pn.sessions.iloc[i].date())))
                 bseg[i, :len(br)] += W1 * br
             gross *= (1 + nr) * (1 + dr)
             prev_close = pn.C[i, j]
@@ -555,7 +577,7 @@ def daily_results(pn, bars, costs, trades, i0, bar_level=True):
     held_any = (wsum_night > 0) | (wsum_day > 0)
     return dict(net=net[s], gross=gross[s], cost=cost[s], held_any=held_any[s], wsum_night=wsum_night[s],
                 wsum_day=wsum_day[s], dates=pn.sessions.iloc[s].reset_index(drop=True), n=n,
-                trades=pd.DataFrame(rows), no_bar_days=no_bar_days,
+                trades=pd.DataFrame(rows), no_bar_days=no_bar_days, no_bar_list=no_bar_list,
                 first_night_weight=float(wsum_night[i0]), first_night_cost=float(cprev[i0]))
 
 
@@ -679,8 +701,8 @@ def hand_check_yield(key, d):
     return dict(last_div_date=str(last["date"].date()), last_div=amt, splits_since=spl, P=P, Y=4 * amt / (P * spl))
 
 
-def main():
-    pn = build_panel()
+def run_conv(conv):
+    pn = build_panel(conv)
     bars = Bars(pn)
     costs = Costs(pn)
     i0 = int(np.flatnonzero(pn.sessions == SCORED_START)[0])
@@ -727,39 +749,89 @@ def main():
             break
     daily = pd.DataFrame({"date": res["dates"].dt.strftime("%Y-%m-%d"), "net": res["net"], "gross": res["gross"],
                           "cost": res["cost"], "positions": np.round(res["wsum_day"] * 20).astype(int)})
+    noP = sc_stats.pop("noP_list", [])
     out = dict(rule="D08", round="league-4 round 2", scored=[str(SCORED_START.date()), str(LOCK.date())],
                history_from=str(pn.sessions.iloc[0].date()), panel_keys=pn.K,
                corrections_applied=pn.corrections_applied, summary=summ, rule_stats_all_sessions=sc_stats,
                variants=variants, hand_check_first_three=hc, first_binding_session=bind,
                trades=tr.to_dict(orient="records"), daily=daily.to_dict(orient="list"))
-    with open(OUT_JSON, "w") as f:
-        json.dump(out, f, indent=1, default=lambda o: o.item() if hasattr(o, "item") else str(o))
-    print(json.dumps(summ, indent=1, default=str))
+    if conv >= "1.5":
+        out["conventions"] = conv
+        out["v15"] = dict(candidates_without_1530_price=noP, held_key_days_without_bars=res["no_bar_list"],
+                          key_days_whose_bars_were_dropped_among_those_read=sorted(bars.dropped),
+                          zero_volume_rows_treated_as_no_daily_bar=len(pn.zero_volume),
+                          zero_volume_keys=sorted({k for k, _ in pn.zero_volume}))
+    print(conv, json.dumps(summ, indent=1, default=str))
     for k, v in variants.items():
         print(k, {a: round(b, 5) if isinstance(b, float) else b for a, b in v.items()})
     for h in hc:
         print(json.dumps(h, default=str))
     print("first binding session:", bind)
+    return out, dict(cands={str(pn.sessions.iloc[i].date()): v for i, v in cl.items()})
+
+
+def hand_check_bars_day(key, day):
+    """The raw 15-minute rows and the daily bar of one key-day (for the 1.5 rule), from the files directly."""
+    d = pd.Timestamp(day)
+    raw = pd.read_csv(os.path.join(ROOT, f"data/cache/stocks/daily/{key}.csv.gz"))
+    raw["date"] = pd.to_datetime(raw["t"].str[:10])
+    raw = raw[raw["date"] <= LOCK]
+    row = raw[raw["date"] == d].iloc[0]
+    b = pd.read_csv(os.path.join(ROOT, f"data/cache/stocks/bars15/{key}/{d.year}.csv.gz"))
+    tt = pd.to_datetime(b["t"], utc=True).dt.tz_convert(NY)
+    b = b[tt.dt.date == d.date()].assign(start=tt[tt.dt.date == d.date()].dt.strftime("%H:%M"))
+    b = b[(b["start"] >= "09:30") & (b["start"] < "16:00")]
+    return dict(key=key, date=day, daily_open=float(row["o"]), daily_close=float(row["c"]), daily_volume=int(row["v"]),
+                bars15=[(r.start, float(r.o), float(r.c), int(r.v)) for r in b.itertuples()],
+                traded_bar_from_15_00=bool((b["start"] >= "15:00").any()),
+                last_trade_by_15_30_under_1_4=float(b[b["start"] <= "15:15"]["c"].iloc[-1]) if len(b) else None)
+
+
+def main():
+    o14, e14 = run_conv("1.4")
+    o15, e15 = run_conv("1.5")
+    t14 = {(t["key"], t["entry"]): t for t in o14["trades"]}
+    t15 = {(t["key"], t["entry"]): t for t in o15["trades"]}
+    d14 = pd.Series(o14["daily"]["net"], index=o14["daily"]["date"])
+    d15 = pd.Series(o15["daily"]["net"], index=o15["daily"]["date"])
+    dd = (d15 - d14)
+    changed = {
+        "trades_only_under_1.4": sorted(set(t14) - set(t15)),
+        "trades_only_under_1.5": sorted(set(t15) - set(t14)),
+        "trades_with_a_different_exit": sorted(k for k in set(t14) & set(t15)
+                                               if (t14[k]["exit"], t14[k]["ended_by"]) != (t15[k]["exit"], t15[k]["ended_by"])),
+        "sessions_whose_daily_net_changed": {d: float(v) for d, v in dd[dd.abs() > 1e-15].items()},
+        "summary_change": {k: o15["summary"][k] - o14["summary"][k] for k in
+                           ["trades", "mean_excess_annual", "gross_mean_excess_annual", "cost_annual", "sharpe", "t_hac"]},
+    }
+    # hand checks of what 1.5 changed for D08: the lost candidate's bars, and the candidate lists on the changed days
+    days = sorted({e for _, e in changed["trades_only_under_1.4"]} | {e for _, e in changed["trades_only_under_1.5"]})
+    changed["candidates_on_changed_days"] = {
+        d: {"under_1.4": [dict(key=k, Y=Y, P=P, bought=bt) for (k, Y, P, bt) in e14["cands"].get(d, [])],
+            "under_1.5": [dict(key=k, Y=Y, P=P, bought=bt) for (k, Y, P, bt) in e15["cands"].get(d, [])]} for d in days}
+    changed["hand_check_lost_candidates"] = [hand_check_bars_day(k, d) for k, d in o15["v15"]["candidates_without_1530_price"]]
+    out = {"under_1.4": o14, "under_1.5": o15, "changes_1.4_to_1.5": changed}
+    with open(OUT_JSON, "w") as f:
+        json.dump(out, f, indent=1, default=lambda o: o.item() if hasattr(o, "item") else str(o))
+    print(json.dumps(changed, indent=1, default=str))
     return out
 
 
-def compare():
-    """Run only after the clean-room numbers are saved: compares the saved JSON with the lab's round-2 files.
-    Prints the table; does not change the saved JSON."""
-    mine = json.load(open(OUT_JSON))
-    lab = json.load(open(os.path.join(ROOT, "research/reports/league-4/round2.json")))["rows"]["D08"]
+def compare_one(mine, lab_json, lab_csv, label):
+    """One saved block of the clean-room JSON against one lab report (round2.json row D08 and its daily column)."""
+    lab = json.load(open(lab_json))["rows"]["D08"]
     s = mine["summary"]
-    print(f"{'field':28s} {'clean room':>20s} {'lab':>20s} {'difference':>12s}")
+    print(f"\n=== {label}: {os.path.relpath(lab_json, ROOT)}")
+    print(f"{'field':28s} {'clean room':>22s} {'lab':>22s} {'difference':>12s}")
     for k in ["sessions", "trades", "mean_excess_annual", "gross_mean_excess_annual", "cost_annual", "vol_annual",
               "sharpe", "t_hac"]:
-        print(f"{k:28s} {s[k]!r:>20} {lab[k]!r:>20} {s[k] - lab[k]:12.3g}")
-    rel = abs(s["mean_excess_annual"] - lab["mean_excess_annual"]) / abs(lab["mean_excess_annual"])
-    print("mean within 10% relative or 0.10 points:", rel <= 0.10 or abs(s["mean_excess_annual"] - lab["mean_excess_annual"]) <= 0.001)
+        print(f"{k:28s} {s[k]!r:>22} {lab[k]!r:>22} {s[k] - lab[k]:12.3g}")
+    dm = abs(s["mean_excess_annual"] - lab["mean_excess_annual"])
+    print("mean within 10% relative or 0.10 points:", dm / abs(lab["mean_excess_annual"]) <= 0.10 or dm <= 0.001)
     print("trades within 2%:", abs(s["trades"] - lab["trades"]) <= 0.02 * lab["trades"])
     print("t within 0.15:", abs(s["t_hac"] - lab["t_hac"]) <= 0.15)
-    d = pd.DataFrame(mine["daily"]).set_index("date")["net"]
-    d.index = pd.to_datetime(d.index)
-    ld = pd.read_csv(os.path.join(ROOT, "research/reports/league-4/round2_daily.csv"), index_col=0, parse_dates=True)
+    d = pd.Series(mine["daily"]["net"], index=pd.to_datetime(mine["daily"]["date"]))
+    ld = pd.read_csv(lab_csv, index_col=0, parse_dates=True)
     ld = ld[ld.index <= LOCK]["D08"]
     assert list(ld.index) == list(d.index)
     diff = d - ld
@@ -767,6 +839,41 @@ def compare():
           float(diff.abs().max()))
     print(pd.DataFrame({"clean_room": d, "lab": ld, "difference": diff}).reindex(
         diff.abs().sort_values(ascending=False).index[:5]).to_string())
+    # other reported fields, rebuilt from the saved trades and daily series
+    tr = pd.DataFrame(mine["trades"])
+    ret = tr["gross"] - (tr["cost_entry_bp"] + tr["cost_exit_bp"].fillna(tr["cost_entry_bp"])) / 1e4
+    V = (1 + d).cumprod()
+    other = {"by_year": {int(y): round(float((1 + x).prod() - 1), 5) for y, x in d.groupby(d.index.year)},
+             "max_drawdown": float((1 - V / V.cummax()).max()), "trades_per_day": len(tr) / len(d),
+             "win_rate": float((ret > 0).mean()), "avg_win": float(ret[ret > 0].mean()),
+             "avg_loss": float(ret[ret <= 0].mean()), "expectancy_per_trade": float(ret.mean()),
+             "avg_nights_held": float(tr["sessions_held"].mean()), "distinct_keys_traded": int(tr["key"].nunique()),
+             "mean_at_double_cost": mine["variants"]["costs_doubled"]["mean_excess_annual"],
+             "exposure": s["exposure_nights"], "dropped_at_start": s["carried_into_2020_01_02_and_dropped"]}
+    worst = 0.0
+    for k, v in other.items():
+        lv = lab.get(k)
+        if isinstance(v, dict):
+            same = all(abs(v[y] - lv.get(str(y), lv.get(y, np.nan))) < 1e-5 for y in v)
+            print(f"  {k:24s} clean room {v}  lab {lv}  {'same' if same else 'DIFFERENT'}")
+        else:
+            gap = abs(v - lv) if lv is not None else float("nan")
+            worst = max(worst, gap / max(abs(lv), 1e-12)) if lv is not None else worst
+            print(f"  {k:24s} clean room {v!r:>22}  lab {lv!r:>22}  gap {gap:.3g}")
+    print("  largest relative gap among the other fields:", worst)
+
+
+def compare():
+    """Run only after the clean-room numbers are saved. 1.4 against the withdrawn round-2 files, 1.5 against the new
+    ones. Prints the tables; does not change the saved JSON."""
+    mine = json.load(open(OUT_JSON))
+    rep = os.path.join(ROOT, "research/reports/league-4")
+    wd = os.path.join(rep, "round2-withdrawn")
+    if os.path.exists(os.path.join(wd, "round2.json")):
+        compare_one(mine["under_1.4"], os.path.join(wd, "round2.json"), os.path.join(wd, "round2_daily.csv"),
+                    "under 1.4 vs the withdrawn round 2")
+    compare_one(mine["under_1.5"], os.path.join(rep, "round2.json"), os.path.join(rep, "round2_daily.csv"),
+                "under 1.5 vs the new round 2")
 
 
 if __name__ == "__main__":

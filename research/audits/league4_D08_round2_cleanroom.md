@@ -1,11 +1,183 @@
 # Clean-room audit: league 4, D08 (predicted dividend run-up), round 2
 
-Written 2026-11-29 by the independent auditor. Paper trading only. Scored sessions 2020-01-02 to 2021-12-31 (505), every
-session from 2016-01-04 used as history, starting flat. Files: `league4_D08_round2_cleanroom.py` (the rebuild; `--compare`
-reads the lab's files), `league4_D08_round2_cleanroom.json` (my numbers, trade list and daily series, saved before any lab
-output was opened: sha256 `e03716083ea595eaafd1c45c228e06a9cabaa6e5f0b046f6a34de84704636cef`, unchanged since).
+Written 2026-11-29 by the independent auditor. Paper trading only. Scored sessions 2020-01-02 to 2021-12-31 (505),
+history from 2016-01-04, starting flat. There are two audits of the same run:
+- **under conventions 1.5**, the re-run (below);
+- **under 1.4**, the first run, now withdrawn. It is kept further down, unchanged except for its heading levels and the
+  path of the lab's files.
 
-## Verdict
+Files in `research/audits/`:
+- `league4_D08_round2_cleanroom.py`: the rebuild, for both versions. `--compare` reads the lab's files.
+- `league4_D08_round2_cleanroom.json`:
+  - holds `under_1.4`, `under_1.5` and `changes_1.4_to_1.5`;
+  - saved before the re-run's files existed (21:47 PST), sha256
+    `bfc827f728273eb5ff2d18703d2556e5e47c155be973bdc0bd5cc2efb79b1dfe`; a fresh run reproduces it byte for byte;
+  - its `under_1.4` block is the first audit's file with identical content. The canonical sha256 of that content,
+    `43d377c7bcc9be8705833aa4b4a200bdbae93f0c970b29b5d5ac030098afb8ad`, is the same before and after the restructure.
+    The first file's own sha256 was `e03716083ea595eaafd1c45c228e06a9cabaa6e5f0b046f6a34de84704636cef`.
+
+## Under conventions 1.5 (second audit)
+
+### Verdict under 1.5
+
+**No mismatch.** Every requested number is inside its tolerance by many orders of magnitude:
+- trades are equal (903);
+- the mean net excess is 25.694488% a year against the lab's 25.694486% (a gap of 2.5e-8);
+- t is 1.6861364 against 1.6861362 (a gap of 1.7e-7).
+
+The daily series agrees to the CSV's rounding (at most 4.9e-12) on 504 of 505 sessions. On 2021-10-25 mine is higher by
+5.10e-8.
+
+**That one-day gap comes from an ambiguity in the written rules, not a bug on either side.**
+- Rule 1 of 1.5 creates key-days that keep their daily bar but have no traded bar. Twelve of D08's holdings have one on
+  2021-10-25.
+- Section 2 of the page defines bar fills only by trades: the bar's first trade, else the last earlier trade, else the
+  first later trade. That leaves such a day undefined.
+- The engine (`_fill_and_close()` in `qlab/stocks/panel.py`, read after my save) falls back to the official open. A held
+  key's whole day, C/O - 1, then lands in the last bar.
+- I fell back to the official close, reading the draft's "the engine fills it at the official close (engine notes P2)".
+  The day then lands in bar 0.
+- Each key's return for the day is the same either way; only the compounding of the bar segments across the day's 14
+  holdings (12 of them without bars) differs.
+- I computed the effect of the engine's booking before any re-run file existed: only 2021-10-25 moves, by
+  5.097381916563393e-08. The re-run's per-rule file shows exactly that gap at full precision; the CSV shows 5.09738e-08.
+- Suggested fix: add the engine's last fallback ("on a day with a daily bar but no bars at all, the official open") to
+  section 2.
+
+**The verdict question from the first audit stands.**
+- D08's t of 1.686 is still below its own 2.0 hurdle, and `round2.md` still prints no t column and labels D08 "passes".
+- Per `round2-withdrawn/round2-notes.md`, the owner has chosen to require each draft's own t-hurdle in the final.
+
+### Comparison with the re-run (`research/reports/league-4/round2.json`, row D08, and `round2_daily.csv`, column D08)
+
+The re-run used code f701432 (run 2026-11-30 05:56 UTC). The files' sha256 are `3a260a49...` and `bea18b96...`.
+
+| Quantity | Clean room (1.5) | Lab re-run (1.5) | Difference | Tolerance | Result |
+|---|---|---|---|---|---|
+| Sessions | 505 | 505 | 0 | | same |
+| Trades | 903 | 903 | 0 | 2% | pass |
+| Mean net excess a year | 25.694488% | 25.694486% | 2.5e-8 | 10% rel. or 0.10 pt | pass |
+| Mean gross excess a year | 26.713269% | 26.713267% | 2.5e-8 | (same) | pass |
+| Cost a year | 1.018353% | 1.018353% | 2e-18 | | same |
+| Volatility a year | 21.924813% | 21.924813% | -1.9e-10 | | same |
+| Sharpe | 1.171937 | 1.171936 | 1.2e-7 | | same |
+| Newey-West t (5 lags) | 1.686136 | 1.686136 | 1.7e-7 | 0.15 | pass |
+| Daily net series | 505 days | 505 days | correlation 1 - 1.4e-14; 2021-10-25: 5.1e-8; every other day at most 4.9e-12 (CSV rounding) | | explained |
+
+The other reported fields agree:
+- **Equal:**
+  - returns: by-year +16.90% (2020) and +36.38% (2021); drawdown 31.89%;
+  - trades: win rate 58.25%; average win +5.022% and loss -4.285%; expectancy +1.1366%;
+  - holding: 8.659 nights and 120.866 segments held; 193 keys; exposure 77.42%;
+  - top-5 share of P&L 0.23535; 10 positions dropped at the start.
+- **Gap from the same one-day cause:** at double cost, 24.675707% against 24.675704% (2.5e-8).
+- **Close, from my different SPY file:** beta 0.77869 against 0.77868; alpha 6.970% against 6.967% a year (t 1.082
+  against 1.082).
+- **Not rebuilt:** the twin p, 0.024 (0.036 under 1.4).
+
+From 1.4 to 1.5 the lab's D08 moves from 25.42% to 25.69% and from t 1.668 to 1.686. My rebuild moves by the same
+amounts (+0.274 points, +0.018). My 1.4 block still matches the withdrawn first run exactly (table further down).
+
+### My 1.5 numbers (saved before the re-run's files existed)
+
+- Sessions 505. Trades 903:
+  - 764 sold because the next session was flagged, 125 by the cap, 14 still open on 2021-12-31;
+  - RTN_20200405 was again ended by the stopped-trading rule.
+- Mean net excess 25.6945% a year; gross 26.7133%; cost 1.0184%; volatility 21.925%; Sharpe 1.1719; Newey-West t
+  1.6861 (5 lags; gross t 1.7532).
+- Sessions with a position: 504 of 505. Average 15.5 positions; 77.4% of nights held.
+- Variants (not deciding): one day segment 25.46% (t 1.664); costs doubled 24.68% (t 1.619); rule restarted with free
+  places on 2020-01-02: identical.
+- Against 1.4: trades +0, mean +0.274 points, gross +0.275 points, cost +0.0002 points, Sharpe +0.013, t +0.018.
+
+### What 1.5 changes for D08, checked by hand from the raw files
+
+1. **One candidate loses its 15:30 price (rule 1).** COF on 2021-10-25:
+   - it is a signal day: 242 sessions after its fourth-latest dividend, and the cycle test passes;
+   - its only 15-minute bar that day is 09:30 (open 168.21, close 168.21, 22,621 shares), and there is no bar from
+     15:00;
+   - its daily bar shows open 168.21, close 168.68 and 211,886 shares;
+   - so under 1.5 it has no 15:30 price and is not a candidate. AAPL, the other candidate that day, is bought as
+     before.
+   - Under 1.4 COF was ranked on the stale 09:30 price (yield 2.85%) and bought. It lost 7.80% gross by its exit on
+     2021-11-08.
+2. **That freed place goes to LLY on 2021-10-29.**
+   - That day has 10 candidates. Under 1.4, 6 places were free and LLY, 7th by yield (1.337%), was left out.
+   - Under 1.5, 7 places are free and LLY is bought. It gains 3.09% gross by its exit on 2021-11-11.
+   - SCHW, SHW and V are still left out.
+3. **Twelve holdings lose their bars on 2021-10-25:** BK_20260520, INFO_20220301, MS, AON, C, MET, ETN, NSC, PFE, PH,
+   STZ and WFC.
+   - Their daily open and close are kept, so each day's C/O - 1 is unchanged. Following the draft's "the engine fills
+     it at the official close", it is booked in bar 0.
+   - That day's net moves by 5.1e-8.
+4. **Nothing else changes.**
+   - The daily net differs from 1.4 on 15 sessions, 2021-10-25 to 2021-11-12, all from items 1 to 3.
+   - The first three trades (EOG, PNC, GD) and the history's 10 carried positions are as under 1.4.
+5. **Rule 2 does not touch D08.**
+   - Zero-volume daily rows up to 2021 in panel keys: 1,099 in 7 keys. BIIB 2020-11-06 is the only one inside the
+     universe (no dividends). The others are CHK_20180318, DD_20170831, DOW, DXCM, LB_20210802 and SNDK_20160511,
+     outside it.
+   - No D08 candidate, flag check or holding falls on one.
+   - No derived corporate action lies on one; deriving with or without those rows gives identical events.
+
+### The 1.5 rule's counts up to 2021 (a check of my reading against the page)
+
+The rule as read here, for 30-minute bars, finds:
+- **2021-10-25:** 119 universe keys. 118 have only a 09:30 bar, and one has a daily bar but no 15-minute rows.
+- **Before 2020:** VRTX 2019-10-21 (universe, last bar 14:45), and K_20251210 2018-03-26 (outside the universe, only
+  a 09:30 bar).
+
+These match the page ("2021-10-25: 119 universe keys ... one key-day in 2016-2019"). The rule as written also catches
+RCL on 2020-03-13 (universe, last 15-minute bar at 14:45), which the page does not list. D08 neither reads nor holds VRTX
+or RCL on those days.
+
+### Interpretation choices added for 1.5
+
+1. **Rule 1 for 30-minute bars.** A key-day keeps its bars only if it has a traded 15-minute bar starting at or after
+   15:00 (12:00 on an early close), inside the session. A key-day with a daily bar and no 15-minute rows at all meets
+   the rule too; it had no bars already.
+2. **Fills on such a key-day.** Fills for bars 1 onward fall back to the official close, so a held key's whole day is
+   booked in bar 0. If the engine books it in the last bar instead, only 2021-10-25 moves, by 5.1e-8 (computed before
+   the re-run's files existed). This is the one point where my reading and the engine differ (see the verdict).
+3. **Rule 2.** Zero-volume rows are dropped from the panel's daily bars: no fills, and the flag is NaN as on any day
+   without a daily bar. Corporate actions are still derived from the daily file's rows, since section 1a is unchanged;
+   the events are identical either way.
+
+### Findings under 1.5
+
+- **G1. The daily bars on 2021-10-25 also look partial for the 119 keys (a question for the lab; it does not affect D08).**
+  - Against their own October 1-22 medians, their daily volume is 9.7% (the other 81 universe keys: 92%), and their
+    high-low range 30% (92%).
+  - Section 1.5 rule 1 keeps these daily opens and closes, so the closes may be morning prices.
+  - For D08 this cannot change any trade's total. No D08 trade buys or sells an affected key at that close; its 12
+    affected holdings were mid-hold, so at most return moves between 2021-10-25 and 2021-10-26.
+  - A rule that trades at that close, or reads the close as a signal, could be affected.
+  - The final's two 2022 days (2022-01-26, 2022-03-08) deserve the same check; I computed nothing after 2021.
+- **G2. RCL 2020-03-13 meets rule 1 but is missing from the page's list** (see above).
+  - Read after the save: the engine's `bars_stop_early()` (`qlab/stocks/panel.py`) uses the same test (no trade in
+    bar n_bars - 2 or later, days with no bars included), so it catches RCL too.
+  - This is a gap in the page's text only, and it does not matter for D08.
+- **The 1.4 findings carry over.** F1 (D08's t of 1.69 is below its own 2.0 hurdle), F2 (beta 0.78) and F3 (the three
+  doubtful dividends) still stand. Per `round2-withdrawn/round2-notes.md`, the owner has since chosen to require each
+  draft's own t-hurdle in the final.
+
+### Process record (1.5)
+
+- **The 1.5 code came from the page's change list only.** It did not use `qlab/`, and no `research/reports/` file was
+  opened before the save.
+- **After the save:**
+  - I compared my 1.4 block with `round2-withdrawn/`. It still matches exactly: every summary field to 1e-14, and
+    the daily series to 4.9e-12.
+  - I read `round2-withdrawn/README.md` and `round2-notes.md`.
+  - I read the re-run's per-rule file `round2_runs/D08.json` as soon as it appeared, before `round2.json` existed.
+  - To find the one-day difference, I read the docstrings of `fill()` and `bars_stop_early()` and the
+    zero-volume step in `qlab/stocks/panel.py`.
+  - The re-run's spread snapshot (`round2_runs/half_spread_bps_stocks.snapshot.json`) is the same file as my input copy
+    (identical sha256).
+
+## Under conventions 1.4 (first audit; the lab's files are now in `research/reports/league-4/round2-withdrawn/`)
+
+### Verdict
 
 **No mismatch.** All six requested numbers and the daily series reproduce the lab's D08 row to floating-point precision.
 The rebuild used only the drafts, the conventions page and the raw files. I found no bug in the lab's D08 computation.
@@ -14,7 +186,7 @@ The rebuild used only the drafts, the conventions page and the raw files. I foun
 own hurdle of 2.0. The lab still labels D08 "passes" in round 2. See finding F1. Settling this is the lead's or the
 owner's call, and it should be settled before the held-back final is opened for D08.
 
-## Comparison with `research/reports/league-4/round2.json` (row D08) and `round2_daily.csv` (column D08)
+### Comparison with the first run (now `research/reports/league-4/round2-withdrawn/round2.json`, row D08, and `round2_daily.csv`, column D08)
 
 | Quantity | Clean room | Lab | Difference | Tolerance | Result |
 |---|---|---|---|---|---|
@@ -37,7 +209,7 @@ and 120.88 segments held; 193 distinct keys; top-5 share of P&L 0.23792 (additiv
 (t 1.035) against 6.690% (t 1.034). The small gap comes from my SPY source, Yahoo's daily file; the lab uses its fund
 panel. The twin's p (0.036) was not rebuilt because it was not asked for.
 
-## My rebuilt baseline (saved before the comparison)
+### My rebuilt baseline under 1.4 (saved before the comparison)
 
 - Sessions 505 (253 in 2020, 252 in 2021). Trades 903 entered at closes from 2020-01-02 to 2021-12-30:
   - 763 sold because the next session was flagged, 126 by the ten-session cap, 14 still open on 2021-12-31;
@@ -56,7 +228,7 @@ panel. The twin's p (0.036) was not rebuilt because it was not asked for.
   - rule restarted with 20 free places on 2020-01-02: identical, because no early-January session had more candidates
     than places.
 
-## Hand check of the first three trades (from the raw files, by separate code)
+### Hand check of the first three trades (from the raw files, by separate code)
 
 | | EOG | PNC | GD |
 |---|---|---|---|
@@ -83,7 +255,7 @@ The first round-2 session where places bound, 2020-01-27, was also checked by ha
 XOM (yield 5.366%) and COF (1.556%) were bought; DHI (1.154%) and AAPL (1.000%) were left out. The yields recomputed from
 the raw files agree.
 
-## Interpretation choices (all made before any lab output was read)
+### Interpretation choices (all made before any lab output was read)
 
 1. **Universe.** A key is in the universe on d when it is in d's month list and its spell covers d.
    - A spell runs from its first change row up to the first row without the ticker. The last member day is that row's
@@ -137,7 +309,7 @@ the raw files agree.
     - Newey-West with floor(4 (505/100)^(2/9)) = 5 lags, Bartlett weights and autocovariances over n.
     - Trades counted are those entered in round 2.
 
-## Findings
+### Findings
 
 - **F1. The t hurdle: an ambiguity in the written rules, with a gap in the report.**
   - D08's own Prediction reads "In round 2 (2020-2021), net of costs, the rule's mean daily excess return is positive
@@ -170,7 +342,7 @@ the raw files agree.
   a year compared with a single day segment (25.42% against 25.18%; t 1.668 against 1.646). Section 4 declares the
   simplification ("the drift of a holding's true weight is ignored").
 
-## Process record
+### Process record
 
 - **Read before my numbers were saved:**
   - the D08 and D03 drafts;
