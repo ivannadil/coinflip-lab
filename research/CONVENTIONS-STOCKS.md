@@ -1,4 +1,4 @@
-# Measurement conventions for stock tests (league 4, version 1.0, 2026-11-29)
+# Measurement conventions for stock tests (league 4, version 1.1, 2026-11-29)
 
 The daily conventions are in `CONVENTIONS.md` and the intraday ones in `CONVENTIONS-INTRADAY.md`. This page defines
 how a rule that picks among many stocks is simulated and measured. An auditor should be able to reproduce any number
@@ -193,19 +193,40 @@ the daily series.
 `avg_minutes_held` replaced by `avg_segments_held` and `avg_nights_held`), plus `distinct_keys_traded` and
 `share_of_pnl_top5_keys` (how much of the net result the five most profitable keys provide).
 
-## 9. The coin-flip twin: same moments, random stocks
+## 9. The coin-flip twin: same moments, random stocks of the same riskiness
 
-`qlab.stocks.twins.stock_swap(W, N, panel, rng)`: each of the rule's trades, taken in order of entry, is moved to a
-key drawn uniformly at random from the keys that are in the universe at the trade's entry, have a price at the entry
-(a daily bar that day), and are not held by the twin at any segment the trade spans. The moved trade keeps its entry,
-its exit and its weights, segment by segment. If the drawn key stops trading during the span, section 4's rule ends
-the twin's trade. If no key is available, the trade is dropped from that twin and counted. The twin therefore has
-the rule's timing, exposure, number of positions and holding times, and differs only in which stocks it holds.
+`qlab.stocks.twins.stock_swap(W, N, panel, rng, match="vol_quintile")`: each of the rule's trades, taken in order of
+entry, is moved to a key drawn uniformly at random from the eligible keys, where eligible means: in the universe at
+the trade's entry, with a price at the entry (a daily bar that day), not held by the twin at any segment the trade
+spans, and, with `match="vol_quintile"`, in the same **volatility quintile** as the rule's key on the entry day.
+The moved trade keeps its entry, its exit and its weights, segment by segment. If the drawn key stops trading during
+the span, section 4's rule ends the twin's trade.
 
-`twin_test(W, N, panel, costs, n=500, seed=3)` returns the fields of `CONVENTIONS-INTRADAY.md` section 9 (`kind` is
-`stock_swap`; `p_value = (1 + twins whose mean net daily return is at least the rule's) / (1 + n)`), plus
-`dropped_trades`. A draft may also name the intraday engine's `day_shuffle` idea as a second twin (same stocks,
-other days, within the year), implemented as `day_shuffle_trades`, when its question is timing rather than choice.
+- **Volatility** of a key on day d: the standard deviation of its daily close-to-close total returns
+  (`(1 + night) x (1 + day) - 1`) over the 60 sessions before d, with at least 40 of them present; otherwise unknown.
+  The quintiles are those of the keys in day d's universe whose volatility is known (quintile 1 the calmest).
+  It uses earlier days only, like everything a rule could have known.
+- If the rule's key has an unknown volatility, the twin draws from the eligible keys with unknown volatility, or,
+  if there are none, from all eligible keys. If the rule's quintile has no eligible key left, the twin draws from
+  the nearest quintile that has one (the calmer one on a tie). If no key at all is eligible, the trade is dropped from
+  that twin and counted.
+- Why matched: the stocks a reversal or momentum rule picks are often the jumpy ones. In a rising market a jumpy
+  stock beats a random one through its sensitivity to the market alone. A twin of the same riskiness makes the
+  coin flip fair: the rule wins only by picking better stocks of the same kind.
+
+The twin therefore has the rule's timing, exposure, number of positions, holding times and riskiness, and differs
+only in which stocks it holds. `match="none"` (any eligible key) is also computed and reported, never deciding.
+
+`twin_test(W, N, panel, costs, n=500, seed=3, match="vol_quintile", null_weights=None)` returns the fields of
+`CONVENTIONS-INTRADAY.md` section 9 (`kind` is `stock_swap` or `custom`; `p_value = (1 + twins whose mean net daily
+return is at least the rule's) / (1 + n)`), plus `dropped_trades` and `match`. A custom twin
+(`null_weights(panel, rng) -> (W, N)`) is used only when a draft names one, for a question about timing rather than
+choice. A draft may also ask for `day_shuffle_trades` (same stocks, other days within the year) as a second,
+reported twin.
+
+**Market sensitivity is also reported:** the rule's beta and its alpha against SPY's daily excess return (ordinary
+least squares on the scored days, Newey-West t-statistic for the alpha, lags as in section 6), as
+`beta_spy`, `alpha_annual`, `alpha_t` in the summary. Reported, not deciding.
 
 ## 10. The strategy contract
 
@@ -222,3 +243,10 @@ unknown parameters. The rule gets the rules view only.
   no bars under the list's ticker, in `gaps.json`) are left out of the universe for those months.
 - Spreads are sampled on two sessions a year; costs for a stock in between are the sampled year's.
 - Ex-dividend and split days are found from rounded adjusted closes; a dividend below the noise threshold is missed.
+
+## Changes from version 1.0 to 1.1 (2026-11-29, before any league-4 rule existed)
+
+1. The stock-swap twin draws from the same volatility quintile as the rule's stock (section 9). The literature notes
+   of 2026-11-29 warn that the losers a reversal rule buys are high-volatility stocks, which beat random stocks in a
+   rising market through market sensitivity alone. The unmatched twin is still computed and reported.
+2. The summary reports beta and alpha against SPY (section 9).
