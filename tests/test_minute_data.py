@@ -51,9 +51,13 @@ def test_only_stock_bars_and_quotes_on_the_data_host_can_be_asked_for(sandbox):
                  "/v1/corporate-actions/announcements", "/v1beta1/corporate-actions"):
         with pytest.raises(minute.MinuteDataError, match="outside"):
             minute._get(path, {})
-    # since 2026-11-29 the one other path: the market-data corporate-actions endpoint, for the stock bot's declared
-    # ex-dates (docs/STOCK-BOT.md section 3); checked without a request
-    assert minute._PATH.fullmatch("/v1/corporate-actions")
+    # since 2026-11-29 two more paths, both for the stock bot (docs/STOCK-BOT.md): the multi-symbol bars and the
+    # market-data corporate-actions endpoint; checked without a request
+    assert minute._PATH.fullmatch("/v1/corporate-actions") and minute._PATH.fullmatch("/v2/stocks/bars")
+    for path in ("/v2/stocks/bars", "/v1/corporate-actions"):           # every listed symbol must look like a ticker
+        for bad in ({}, {"symbols": ""}, {"symbols": "AAPL,../x"}, {"symbols": "AAPL,,MSFT"}, {"symbols": "aapl"}):
+            with pytest.raises(minute.MinuteDataError):
+                minute._get(path, bad)
     assert minute.DATA_HOST == "https://data.alpaca.markets"
 
 

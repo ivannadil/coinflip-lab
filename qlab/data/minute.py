@@ -45,9 +45,12 @@ class MinuteDataError(RuntimeError):
 
 
 _SYMBOL = re.compile(r"[A-Z][A-Z0-9.\-]{0,9}")
-_PATH = re.compile(r"/v2/stocks/[A-Z][A-Z0-9.\-]{0,9}/(bars|quotes)|/v1/corporate-actions")
-# the second form: Alpaca's market-data corporate-actions endpoint (declared dividends, splits and spin-offs, past and
-# upcoming), which the stock bot reads for the ex-dates `known["exdate"]` may show ahead (docs/STOCK-BOT.md section 3)
+_PATH = re.compile(r"/v2/stocks/[A-Z][A-Z0-9.\-]{0,9}/(bars|quotes)|/v2/stocks/bars|/v1/corporate-actions")
+# the second form: Alpaca's multi-symbol bars (`symbols=A,B,C`), the stock bot's way to read many tickers' bars in a
+# few requests; the third: the market-data corporate-actions endpoint (declared dividends, splits and spin-offs, past
+# and upcoming), for the ex-dates `known["exdate"]` may show ahead (docs/STOCK-BOT.md section 3). Both name their
+# tickers in `symbols`, and every one of them must look like a ticker.
+_MULTI = ("/v2/stocks/bars", "/v1/corporate-actions")
 
 
 def _symbol(symbol: str) -> str:
@@ -102,6 +105,12 @@ def _get(path: str, params: dict, session=None) -> dict:
     import requests
     if not _PATH.fullmatch(path):
         raise MinuteDataError("refusing a request outside Alpaca's stock bars, quotes and corporate-actions API")
+    if path in _MULTI:
+        names = str((params or {}).get("symbols") or "").split(",")
+        if names == [""]:
+            raise MinuteDataError(f"{path} needs its symbols")
+        for name in names:
+            _symbol(name)
     url = DATA_HOST + path
     key, secret = _credentials()
     headers = {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret, "accept": "application/json"}

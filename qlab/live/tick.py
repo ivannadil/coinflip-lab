@@ -925,7 +925,7 @@ def _stock_bot(rt: Runtime, now: pd.Timestamp, out: dict) -> None:
             res = STOCK_BOT(now, rt.notifier)
         else:
             from ..stockbot.bot import tick_hook
-            res = tick_hook(now, rt.notifier)
+            res = tick_hook(now, rt.notifier, live_clock=rt.live_clock)   # a live tick: the time is read again
         out["stockbot"] = res
     except Exception as exc:  # noqa: BLE001 - the stock bot must never take the fund tick down
         rt.log.exception("stock bot failed")

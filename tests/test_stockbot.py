@@ -518,6 +518,7 @@ class FakeAlpaca:
         self.stocks = stocks
         self.now = None
         self.paths = []
+        self.no_open = set()              # tickers whose daily bar in progress has no open yet
         t = stocks.spells()
         self.keys = set(t["key"])
         self._daily, self._bars, self._events = {}, {}, {}
@@ -545,10 +546,17 @@ class FakeAlpaca:
         self.paths.append(path)
         if path == "/v1/corporate-actions":
             return self.actions(params)
-        sym = path.split("/")[3]
+        if path == "/v2/stocks/bars":                     # the multi-symbol form: {"bars": {symbol: [bars]}}
+            for sym in params["symbols"].split(","):
+                minute._symbol(sym)
+            return {"bars": {sym: self.rows(sym, params) for sym in params["symbols"].split(",")},
+                    "next_page_token": None}
+        return {"bars": self.rows(path.split("/")[3], params), "next_page_token": None}
+
+    def rows(self, sym, params):
         key = self.key(sym, params.get("asof"))
         start, end = pd.Timestamp(params["start"]), pd.Timestamp(params["end"])
-        assert end <= self.now.tz_convert("UTC") - pd.Timedelta(minutes=15), (path, params["end"], self.now)
+        assert end <= self.now.tz_convert("UTC") - pd.Timedelta(minutes=15), (sym, params["end"], self.now)
         year = start.tz_convert("America/New_York").year
         if params["timeframe"] == "15Min":
             if key not in self._bars:
@@ -570,9 +578,11 @@ class FakeAlpaca:
             df = self.daily(key)
             col = {"raw": "c", "split": "c_split", "dividend": "c_div", "all": "c_all"}[params["adjustment"]]
             df = df.assign(c=df[col])
+            if sym in self.no_open:
+                df = df.assign(o=np.nan)
         t = df["ts"]
         rows = df[(t >= start) & (t <= end)]
-        return {"bars": rows[["t", "o", "h", "l", "c", "v", "n", "vw"]].to_dict("records"), "next_page_token": None}
+        return rows[["t", "o", "h", "l", "c", "v", "n", "vw"]].to_dict("records")
 
     def fund_bars(self, fund, year):
         """A fund's one-minute bars added up into 15-minute bars, as Alpaca's own 15-minute bars are."""
@@ -631,9 +641,19 @@ def test_the_live_path_from_alpacas_answers_and_the_bots_cache_gives_the_researc
             assert res["error_count"] == 0, res
         assert bot.cache.missing_history("2026-11-25") == []
         T = pd.Timestamp("2026-11-25")
+        fake.now = clock.times(T)["OPEN_BOOK"] + pd.Timedelta(minutes=1)
+        before = len(fake.paths)
+        bot.provider.opens(bot, T, sorted(bot.universe_keys(T)), list(panel_mod.FUNDS), fake.now)
+        assert len(fake.paths) - before <= 6                        # OPEN_BOOK's opens: a few requests, not 220
         fake.now = clock.times(T)["DECIDE"] + pd.Timedelta(minutes=2)
+        before = len(fake.paths)
         live, report = bot.provider.decision_panel(bot, T, fake.now)
+        asked = fake.paths[before:]
         assert report["errors"] == [] and live.meta["panel_source"] == "LiveSource"
+        # DECIDE: today's bars for about 200 stocks and the 9 sector funds, and the declared actions, in a handful
+        # of requests (at most 170 a minute are allowed)
+        assert asked.count("/v2/stocks/bars") <= 4 and asked.count("/v1/corporate-actions") <= 5
+        assert len(asked) <= 9 and not any(p.endswith("/bars") and p != "/v2/stocks/bars" for p in asked)
         d, dr = live.days.get_loc(T), research.days.get_loc(T)
         for r in cfg.rules:
             _, N = rules.make(r.strategy, r.params).weights(live.for_rules())
@@ -653,8 +673,24 @@ def test_the_live_path_from_alpacas_answers_and_the_bots_cache_gives_the_researc
             np.testing.assert_array_equal(live.o[i][:, li], research.o[ir][:, ri])
             for f in panel_mod.SECTOR_FUNDS:
                 np.testing.assert_allclose(live.ref[f].c[i], research.ref[f].c[ir], rtol=0, atol=0)
-        assert set(fake.paths) <= {"/v1/corporate-actions"} | {p for p in fake.paths if p.startswith("/v2/stocks/")}
-        assert all(p.endswith("/bars") or p == "/v1/corporate-actions" for p in fake.paths)
+        # today's open missing from Alpaca's daily bar in progress: the 09:30 bar's open stands in, and the
+        # decision records which source it used; this alone does not close the decision
+        some = sorted(bot.universe_keys(T))[:3]
+        stored = bot.cache.opens(T)
+        for k in some:
+            stored.pop(k, None)
+        (bot.cache.opens_path(T)).write_text(__import__("json").dumps(stored))
+        fake.no_open = set(some)
+        live2, report2 = bot.provider.decision_panel(bot, T, fake.now)
+        assert sorted(report2["open_from_first_bar"]) == some
+        for k in some:
+            j = live2.keys.index(k)
+            assert live2.O[d, j] == live2.o[d, 0, j] and live2.O[d, j] > 0
+        assert bot._data_problems(live2, d, report2) == []
+        fake.no_open = set()
+        assert all(p in ("/v2/stocks/bars", "/v1/corporate-actions") or (p.startswith("/v2/stocks/") and
+                                                                          p.endswith("/bars")) for p in fake.paths)
+        assert len(fake.paths) < 70                                   # two refreshes and two decisions in all
     finally:
         bot.close()
 
@@ -812,3 +848,121 @@ def test_the_rules_behaviour_fingerprint_is_sealed_and_a_change_is_refused(resea
         assert any("fingerprint no longer matches" in a["body"] for a in bot.ledger.alerts())
     finally:
         bot.close()
+
+
+def test_a_failing_multi_symbol_request_falls_back_to_one_ticker_at_a_time():
+    from qlab.stockbot import feed
+    calls = []
+
+    def get(path, params, session=None):
+        calls.append(path)
+        if path == "/v2/stocks/bars":
+            raise minute.MinuteDataError("Alpaca data API answered HTTP 400: invalid symbol")
+        sym = path.split("/")[3]
+        if sym == "BAD":
+            raise minute.MinuteDataError("Alpaca data API answered HTTP 404: not found")
+        return {"bars": [{"t": "2026-11-25T14:30:00Z", "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 10, "n": 1,
+                          "vw": 1.0}], "next_page_token": None}
+    got, failed = feed.multi_bars(["AAPL", "BAD", "MSFT"], None, "15Min", pd.Timestamp("2026-11-25 09:30", tz=clock.NY),
+                                  pd.Timestamp("2026-11-25 10:00", tz=clock.NY), get=get)
+    assert failed == ["BAD"] and set(got) == {"AAPL", "MSFT"} and len(got["AAPL"]) == 1
+    assert calls == ["/v2/stocks/bars", "/v2/stocks/AAPL/bars", "/v2/stocks/BAD/bars", "/v2/stocks/MSFT/bars"]
+
+
+# =====================================================================================================================
+# the independent review's fixes
+# =====================================================================================================================
+@pytest.mark.parametrize("times, why", [(["15:59:10"], "about to start"),
+                                        (["15:57:30", "15:58:30"], "ready to book")])
+def test_a_live_decision_past_the_windows_end_is_skipped_and_nothing_is_booked(research, costs, tmp_path, ten_days,
+                                                                               times, why):
+    shutil.copy(Path(ten_days) / "state.db", tmp_path / "state.db")
+    note = FakeNotifier()
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), note, sb.ReplayProvider(research),
+                      costs=costs)
+    try:
+        S = pd.Timestamp("2026-11-19")
+        bot.run_phase(S, "OPEN_BOOK", clock.times(S)["OPEN_BOOK"])
+        held = {k for k, v in bot.ledger.targets("2026-11-18", "D09", "rule").items() if v[1] > 0}
+        seq = [pd.Timestamp(f"2026-11-19 {t}", tz=clock.NY) for t in times]
+        bot.live_clock = lambda: seq.pop(0) if len(seq) > 1 else seq[0]
+        res = bot.run_phase(S, "DECIDE", clock.times(S)["DECIDE"])
+        assert "skipped" in res
+        assert bot.ledger.phase_status(S, "DECIDE") == "SKIPPED"
+        assert set(bot.ledger.targets(S, "D09", "rule")) == held                 # carried, no decision booked
+        assert bot.ledger.decisions(S, "D09") == []
+        assert any(why in a["body"] for a in bot.ledger.alerts())
+        assert not any("decisions for the close" in m[1] for m in note.sent)
+    finally:
+        bot.close()
+
+
+def test_the_15_minute_bars_are_asked_for_up_to_15_29_59():
+    from qlab.stockbot import feed
+    seen = []
+
+    def get(path, params, session=None):
+        seen.append(params)
+        return {"bars": {} if path == "/v2/stocks/bars" else [], "next_page_token": None}
+    for day, until, end in (("2026-11-25", "15:30", "2026-11-25T20:29:59Z"),      # New York is UTC-5 in November
+                            ("2026-11-27", "12:30", "2026-11-27T17:29:59Z"),      # an early close
+                            ("2026-07-01", "15:30", "2026-07-01T19:29:59Z")):     # summer time, UTC-4
+        seen.clear()
+        u = pd.Timestamp(f"{day} {until}", tz=clock.NY)
+        assert u == cal.session_close(day) - pd.Timedelta(minutes=30)
+        feed.bars_until("AAPL", None, day, u, get=get)
+        feed.bars_until_many(["AAPL", "MSFT"], None, day, u, get=get)
+        assert [p["end"] for p in seen] == [end, end]
+        assert all(p["timeframe"] == "15Min" for p in seen)
+
+
+def test_close_book_waits_for_the_previous_close_to_be_booked(research, costs, tmp_path, ten_days):
+    shutil.copy(Path(ten_days) / "state.db", tmp_path / "state.db")
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), FakeNotifier(), sb.ReplayProvider(research),
+                      costs=costs)
+    try:
+        S, S1 = pd.Timestamp("2026-11-19"), pd.Timestamp("2026-11-20")
+        for T in (S, S1):
+            for phase in ("OPEN_BOOK", "DECIDE"):
+                bot.run_phase(T, phase, clock.times(T)[phase] + pd.Timedelta(minutes=1))
+        assert bot.ledger.phase_status(S, "OPEN_BOOK") == "DONE"
+        res = bot.run_phase(S1, "CLOSE_BOOK", clock.times(S1)["CLOSE_BOOK"])
+        assert res["status"] == "RETRY" and "2026-11-19 is not booked yet" in res["why"]
+        assert bot.run_phase(S, "CLOSE_BOOK", clock.times(S)["CLOSE_BOOK"])["status"] == "DONE"
+        assert bot.run_phase(S1, "CLOSE_BOOK", clock.times(S1)["CLOSE_BOOK"])["status"] == "DONE"
+    finally:
+        bot.close()
+
+
+def test_a_buy_that_would_put_the_book_above_100_percent_is_skipped(research, costs, tmp_path, ten_days):
+    shutil.copy(Path(ten_days) / "state.db", tmp_path / "state.db")
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), FakeNotifier(), sb.ReplayProvider(research),
+                      costs=costs)
+    try:
+        S = pd.Timestamp("2026-11-19")
+        _, N = rules.make("trading_hours_residual_reversal", bot.cfg.rules[0].params).weights(research.for_rules())
+        d = research.days.get_loc(S)
+        # twenty holdings the rule's book never had (as live data could make): kept until their sessions are up
+        outside = [k for j, k in enumerate(research.keys) if research.U[d, j] == 1 and not (N[d - 10:d + 1, j] > 0).any()]
+        with bot.ledger.tx() as con:
+            bot.ledger.put_targets(con, "2026-11-18", "D09", "rule", {k: (0.05, 0.05, None, "2026-11-18")
+                                                                       for k in outside[:20]})
+        bot.run_phase(S, "DECIDE", clock.times(S)["DECIDE"] + pd.Timedelta(minutes=1))
+        t = bot.ledger.targets(S, "D09", "rule")
+        assert abs(sum(v[0] for v in t.values()) - 1.0) < 1e-12 and set(t) == set(outside[:20])
+        acts = [x for x in bot.ledger.decisions(S, "D09") if x["book"] == "rule"]
+        full = [x for x in acts if x["action"] == "dropped" and "the book is full" in x["reason"]]
+        entries = {research.keys[j] for j in np.flatnonzero((N[d] > 0) & (N[d - 1] <= 0))}
+        assert entries and {x["key"] for x in full} == entries
+        assert not any(x["action"] == "buy" for x in acts)
+    finally:
+        bot.close()
+
+
+def test_the_bots_own_files_are_written_whole(tmp_path):
+    from qlab.stockbot import feed
+    cache = feed.BotCache(tmp_path)
+    cache.store_opens("2026-11-30", {"AAPL": 190.5, "XLK": float("nan")})
+    cache.store_opens("2026-11-30", {"MSFT": 410.0})
+    assert cache.opens("2026-11-30") == {"AAPL": 190.5, "MSFT": 410.0}
+    assert not list((tmp_path / "today").glob("*.tmp"))

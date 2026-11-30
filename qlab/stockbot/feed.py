@@ -91,6 +91,113 @@ def window_bars(ticker: str, asof, timeframe: str, start, end, adjustment: str =
     return out[BARS_COLUMNS].drop_duplicates("t").sort_values("t").reset_index(drop=True)
 
 
+MULTI_CHUNK = 100                          # tickers per multi-symbol request (short URLs; one page for a day's bars)
+
+
+def _asof_or_none(asof):
+    return asof if isinstance(asof, str) and asof else None
+
+
+def multi_bars(tickers: list[str], asof, timeframe: str, start, end, adjustment: str = "raw", get=None,
+               not_after=None) -> tuple[dict[str, pd.DataFrame], list[str]]:
+    """Bars of many tickers whose start is in [start, end), through Alpaca's multi-symbol endpoint
+    (/v2/stocks/bars, `symbols=A,B,C`), MULTI_CHUNK tickers a request, paged. All tickers share one `asof` (None:
+    Alpaca's mapping of today). Returns (ticker -> bars, the tickers of chunks that failed after the retries)."""
+    get = get or minute._get
+    stop = pd.Timestamp(end) - pd.Timedelta(seconds=1)
+    stop = stop.tz_localize(NY) if stop.tzinfo is None else stop
+    if not_after is not None:
+        cap = pd.Timestamp(not_after)
+        stop = min(stop, cap.tz_localize(NY) if cap.tzinfo is None else cap)
+    frames: dict[str, list] = {t: [] for t in tickers}
+    failed: list[str] = []
+    for i in range(0, len(tickers), MULTI_CHUNK):
+        chunk = list(tickers[i:i + MULTI_CHUNK])
+        params = {"symbols": ",".join(minute._symbol(t) for t in chunk), "timeframe": timeframe, "start": _utc(start),
+                  "end": _utc(stop), "limit": 10000, "adjustment": adjustment, "feed": "sip", "sort": "asc"}
+        if _asof_or_none(asof):
+            params["asof"] = asof
+        got: dict[str, list] = {t: [] for t in chunk}
+        try:
+            while True:
+                page = get("/v2/stocks/bars", dict(params))
+                for sym, rows in (page.get("bars") or {}).items():
+                    if sym in got and rows:
+                        got[sym].append(pd.DataFrame(rows))
+                token = page.get("next_page_token")
+                if not token:
+                    break
+                params["page_token"] = token
+        except minute.MinuteDataError:
+            # one bad ticker must not cost the others: ask for this chunk's tickers one at a time
+            for t in chunk:
+                try:
+                    frames[t].append(window_bars(t, asof, timeframe, start, end, adjustment, get=get, not_after=stop))
+                except FeedError:
+                    failed.append(t)
+            continue
+        for t in chunk:
+            frames[t] += got[t]
+    out = {}
+    for t, parts in frames.items():
+        if t in failed:
+            continue
+        if not parts:
+            out[t] = pd.DataFrame(columns=BARS_COLUMNS)
+            continue
+        df = pd.concat(parts, ignore_index=True)
+        for col in BARS_COLUMNS:
+            if col not in df.columns:
+                df[col] = np.nan
+        out[t] = df[BARS_COLUMNS].drop_duplicates("t").sort_values("t").reset_index(drop=True)
+    return out, failed
+
+
+def bars_until_many(tickers: list[str], asof, session, until, get=None) -> tuple[dict[str, pd.DataFrame], list[str]]:
+    """bars_until for many tickers sharing one asof, in a few requests."""
+    day = pd.Timestamp(session).normalize()
+    last_start = pd.Timestamp(until) - pd.Timedelta(minutes=15)
+    # up to until - 1 second (15:29:59; 12:29:59 on an early close): the 15:15 bar is complete either way Alpaca
+    # applies `end`, and at 15:47 that is still more than 16 minutes old
+    got, failed = multi_bars(tickers, asof, "15Min", cal.session_open(day), pd.Timestamp(until), get=get)
+    out = {}
+    for t, df in got.items():
+        df = regular_session(df)
+        if len(df):
+            ts = pd.to_datetime(df["t"], utc=True, format="ISO8601").dt.tz_convert(NY)
+            df = df[ts <= last_start].reset_index(drop=True)
+        out[t] = df
+    return out, failed
+
+
+def opens_many(tickers: list[str], asof, session, now, get=None) -> tuple[dict[str, float], list[str]]:
+    """Today's official opens (the daily bars' `o`) of many tickers, once the feed's delay has passed."""
+    day = pd.Timestamp(session).normalize()
+    end = min(pd.Timestamp(now), cal.session_close(day) + pd.Timedelta(minutes=30)) - FEED_DELAY
+    if end <= cal.session_open(day):
+        return {}, []
+    got, failed = multi_bars(tickers, asof, "1Day", day.tz_localize(NY), end, get=get)
+    out = {}
+    for t, df in got.items():
+        if df.empty:
+            continue
+        days = pd.to_datetime(df["t"], utc=True, format="ISO8601").dt.tz_convert(NY).dt.normalize().dt.tz_localize(None)
+        row = df[(days == day).to_numpy()]
+        if len(row):
+            o = float(row["o"].iloc[-1])
+            if np.isfinite(o) and o > 0:
+                out[t] = o
+    return out, failed
+
+
+def daily_rows_many(tickers: list[str], asof, start, end, adjustment: str = "raw", get=None,
+                    now=None) -> tuple[dict[str, pd.DataFrame], list[str]]:
+    s = pd.Timestamp(start).normalize()
+    e = pd.Timestamp(end).normalize() + pd.Timedelta(days=1)
+    cap = None if now is None else pd.Timestamp(now) - FEED_DELAY
+    return multi_bars(tickers, asof, "1Day", s.tz_localize(NY), e.tz_localize(NY), adjustment, get=get, not_after=cap)
+
+
 def regular_session(df: pd.DataFrame) -> pd.DataFrame:
     """15-minute bars that start from 09:30 up to, not including, 16:00 New York time."""
     if df.empty:
@@ -106,7 +213,8 @@ def bars_until(ticker: str, asof, session, until, get=None) -> pd.DataFrame:
     day = pd.Timestamp(session).normalize()
     start = cal.session_open(day)
     last_start = pd.Timestamp(until) - pd.Timedelta(minutes=15)
-    df = window_bars(ticker, asof, "15Min", start, last_start + pd.Timedelta(minutes=1), get=get)
+    # asked for up to until - 1 second (15:29:59), so the 15:15 bar is complete whichever way Alpaca applies `end`
+    df = window_bars(ticker, asof, "15Min", start, pd.Timestamp(until), get=get)
     df = regular_session(df)
     if df.empty:
         return df
@@ -292,7 +400,9 @@ class BotCache:
         path.parent.mkdir(parents=True, exist_ok=True)
         old = json.loads(path.read_text()) if path.exists() else {}
         old.update({k: float(v) for k, v in opens.items() if v is not None and np.isfinite(v)})
-        path.write_text(json.dumps(old, indent=1, sort_keys=True))
+        scratch = path.with_name(path.name + ".tmp")                 # written whole, then put in place
+        scratch.write_text(json.dumps(old, indent=1, sort_keys=True))
+        os.replace(scratch, path)
 
     def opens(self, session) -> dict:
         path = self.opens_path(session)

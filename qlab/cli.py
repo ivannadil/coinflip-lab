@@ -287,6 +287,21 @@ def cmd_league(args) -> int:
     return 0
 
 
+def _stockbot_unavailable(exc: BaseException) -> None:
+    """The stock bot's commands could not be registered: say so on stderr and in the log; everything else runs."""
+    import logging
+    msg = f"qlab stockbot is unavailable ({type(exc).__name__}: {str(exc)[:200]}); the other commands are not affected"
+    print(msg, file=sys.stderr)
+    try:
+        from .live.paths import Paths
+        paths = Paths.live()
+        paths.logs.mkdir(parents=True, exist_ok=True)
+        with open(paths.logs / "stockbot-import.log", "a", encoding="utf-8") as fh:
+            fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+    except Exception:  # noqa: BLE001 - reporting must not fail either
+        logging.getLogger("qlab").warning(msg)
+
+
 def main(argv: list[str] | None = None) -> int:
     _guard()
     ap = argparse.ArgumentParser(prog="qlab", description="Coin-Flip Lab (paper trading only)")
@@ -356,8 +371,11 @@ def main(argv: list[str] | None = None) -> int:
     except ImportError:
         pass
 
-    from .stockbot import cli as stockbot_cli       # league 4's daily stock bot (shadow, no orders)
-    stockbot_cli.register(sub)
+    try:  # league 4's daily stock bot (shadow, no orders): a broken stockbot package must never stop other commands
+        from .stockbot import cli as stockbot_cli
+        stockbot_cli.register(sub)
+    except Exception as exc:  # noqa: BLE001
+        _stockbot_unavailable(exc)
 
     args = ap.parse_args(argv)
     args.process_started = _STARTED

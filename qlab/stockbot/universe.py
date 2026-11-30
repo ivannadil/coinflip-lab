@@ -3,6 +3,7 @@ members by median dollar volume over the 60 sessions before the month, exactly a
 the research daily files and the bot's cache. Stored in var/stockbot/top200_live.csv."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -69,5 +70,7 @@ def ensure_month(month: str, cache: BotCache, path: Path, table: pd.DataFrame | 
     new = rank_month(month, cache, table)
     out = pd.concat([old, new], ignore_index=True)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    out.to_csv(path, index=False)
+    scratch = Path(path).with_name(Path(path).name + ".tmp")          # written whole, then put in place
+    out.to_csv(scratch, index=False)
+    os.replace(scratch, path)
     return out

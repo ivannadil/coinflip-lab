@@ -167,6 +167,14 @@ class AlpacaProvider:
         t = stocks.spells()
         return dict(zip(t["key"], t["ticker"]))
 
+    def _groups(self, keys) -> dict:
+        """asof -> [(key, ticker)]: keys that can share one multi-symbol request (an ended spell has its own asof)."""
+        asof, ticker = self._asof(), self._ticker()
+        out: dict = {}
+        for k in keys:
+            out.setdefault(feed._asof_or_none(asof.get(k)), []).append((k, ticker.get(k, k)))
+        return out
+
     def _source(self, bot, **kw) -> feed.LiveSource:
         return feed.LiveSource(bot.cache, live_top=feed.load_live_top(bot.paths.top200_live), **kw)
 
@@ -184,28 +192,15 @@ class AlpacaProvider:
 
     def opens(self, bot, session, keys, funds, now) -> tuple[dict, dict]:
         stored = bot.cache.opens(session)
-        asof, ticker = self._asof(), self._ticker()
-        out, fout = {}, {}
-        for k in keys:
-            if k in stored:
-                out[k] = stored[k]
-                continue
-            try:
-                o = feed.todays_open(ticker.get(k, k), asof.get(k), session, now, get=self.get)
-            except feed.FeedError:
-                continue
-            if o is not None:
-                out[k] = o
-        for f in funds:
-            if f in stored:
-                fout[f] = stored[f]
-                continue
-            try:
-                o = feed.todays_open(f, None, session, now, get=self.get)
-            except feed.FeedError:
-                continue
-            if o is not None:
-                fout[f] = o
+        out = {k: stored[k] for k in keys if k in stored}
+        fout = {f: stored[f] for f in funds if f in stored}
+        for asof, pairs in self._groups([k for k in keys if k not in stored]).items():
+            got, _ = feed.opens_many([t for _, t in pairs], asof, session, now, get=self.get)
+            out.update({k: got[t] for k, t in pairs if t in got})
+        need = [f for f in funds if f not in stored]
+        if need:
+            got, _ = feed.opens_many(need, None, session, now, get=self.get)
+            fout.update(got)
         bot.cache.store_opens(session, {**out, **fout})
         return out, fout
 
@@ -214,20 +209,39 @@ class AlpacaProvider:
         keys = sorted(bot.universe_keys(T) | bot.held_keys())
         opens, fopens = self.opens(bot, T, keys, list(panel_mod.FUNDS), now)
         until = cal.session_close(T) - pd.Timedelta(minutes=30)
-        asof, ticker = self._asof(), self._ticker()
+        ticker = self._ticker()
         bars, fbars, errors, key_errors, fund_errors, action_errors = {}, {}, [], 0, 0, 0
-        for k in keys:
-            try:
-                bars[k] = feed.bars_until(ticker.get(k, k), asof.get(k), T, until, get=self.get)
-            except feed.FeedError as exc:
-                errors.append(str(exc)[:120])
-                key_errors += 1
-        for f in panel_mod.SECTOR_FUNDS:
-            try:
-                fbars[f] = feed.bars_until(f, None, T, until, get=self.get)
-            except feed.FeedError as exc:
-                errors.append(str(exc)[:120])
-                fund_errors += 1
+        groups = self._groups(keys)
+        funds = list(panel_mod.SECTOR_FUNDS)
+        for asof, pairs in groups.items():
+            names = [t for _, t in pairs] + (funds if asof is None else [])
+            got, failed = feed.bars_until_many(names, asof, T, until, get=self.get)
+            for k, t in pairs:
+                if t in got:
+                    bars[k] = got[t]
+                else:
+                    key_errors += 1
+            if asof is None:
+                fbars = {f: got[f] for f in funds if f in got}
+                fund_errors += sum(f not in got for f in funds)
+            if failed:
+                errors.append(f"{len(failed)} ticker(s) of a multi-symbol bars request failed after retries")
+        if None not in groups:
+            got, failed = feed.bars_until_many(funds, None, T, until, get=self.get)
+            fbars = {f: got[f] for f in funds if f in got}
+            fund_errors += sum(f not in got for f in funds)
+        # today's official open is the daily bar's `o`; if Alpaca's bar in progress has none, the 09:30 bar's open
+        opening = cal.session_open(T)
+        first_bar = []
+        for name, frames, opens_ in (("keys", bars, opens), ("funds", fbars, fopens)):
+            for k, df in frames.items():
+                if k in opens_ or df is None or df.empty:
+                    continue
+                ts = pd.to_datetime(df["t"], utc=True, format="ISO8601").dt.tz_convert(feed.NY)
+                row = df[(ts == opening).to_numpy()]
+                if len(row) and np.isfinite(float(row["o"].iloc[0])) and float(row["o"].iloc[0]) > 0:
+                    opens_[k] = float(row["o"].iloc[0])
+                    first_bar.append(k)
         unknown = set()
         try:
             declared = feed.declared_actions(sorted({ticker.get(k, k) for k in keys}), T, _future_end(T), get=self.get)
@@ -243,40 +257,47 @@ class AlpacaProvider:
                               declared=declared, unknown=unknown)
         p = panel_mod.build_stock_panel(T, _future_end(T), history_from=HISTORY_FROM, source=source, decision_day=T)
         return p, {"errors": errors, "key_errors": key_errors, "fund_errors": fund_errors,
-                   "action_errors": action_errors, "keys_asked": len(keys), "unknown_actions": len(unknown)}
+                   "action_errors": action_errors, "keys_asked": len(keys), "unknown_actions": len(unknown),
+                   "open_from_first_bar": sorted(first_bar)}
 
     def store_session(self, bot, session, keys, funds, with_adjusted: bool = True, now=None) -> list[str]:
         """Download and store one complete session (and the daily rows since OVERLAP_FROM) for keys and funds,
-        asking for nothing newer than the delayed feed serves at `now`."""
+        asking for nothing newer than the delayed feed serves at `now`; many tickers a request."""
         T = pd.Timestamp(session).normalize()
         cap = None if now is None else pd.Timestamp(now) - feed.FEED_DELAY
-        asof, ticker = self._asof(), self._ticker()
         errors = []
-        for k in keys:
-            t = ticker.get(k, k)
-            start = feed.OVERLAP_FROM if (stocks.DAILY_DIR / f"{k}.csv.gz").exists() else pd.Timestamp(stocks.DAILY_FROM)
-            try:
-                raw = feed.daily_rows(t, asof.get(k), start, T, "raw", get=self.get, now=now)
-                if with_adjusted:
-                    spl = feed.daily_rows(t, asof.get(k), start, T, "split", get=self.get, now=now)
-                    div = feed.daily_rows(t, asof.get(k), start, T, "dividend", get=self.get, now=now)
-                    alla = feed.daily_rows(t, asof.get(k), start, T, "all", get=self.get, now=now)
+        batches: dict = {}
+        for asof, pairs in self._groups(keys).items():
+            for k, t in pairs:
+                start = feed.OVERLAP_FROM if (stocks.DAILY_DIR / f"{k}.csv.gz").exists() else pd.Timestamp(stocks.DAILY_FROM)
+                batches.setdefault((asof, start), []).append((k, t))
+        for (asof, start), pairs in batches.items():
+            names = [t for _, t in pairs]
+            adjustments = ("raw", "split", "dividend", "all") if with_adjusted else ("raw",)
+            got = {}
+            bad = set()
+            for adj in adjustments:
+                got[adj], failed = feed.daily_rows_many(names, asof, start, T, adj, get=self.get, now=now)
+                bad |= set(failed)
+            b, failed = feed.multi_bars(names, asof, "15Min", cal.session_open(T), cal.session_close(T), get=self.get,
+                                        not_after=cap)
+            bad |= set(failed)
+            for k, t in pairs:
+                if t in bad:
+                    errors.append(f"{k}: a multi-symbol request failed after retries")
+                    continue
+                raw = got["raw"][t]
+                bot.cache.store_daily(k, raw, got.get("split", got["raw"])[t], got.get("dividend", got["raw"])[t],
+                                      got.get("all", got["raw"])[t])
+                bot.cache.store_bars(k, feed.regular_session(b[t]))
+        if funds:
+            b, failed = feed.multi_bars(list(funds), None, "15Min", cal.session_open(T), cal.session_close(T),
+                                        get=self.get, not_after=cap)
+            for f in funds:
+                if f in failed:
+                    errors.append(f"{f}: a multi-symbol request failed after retries")
                 else:
-                    spl = div = alla = raw
-                bot.cache.store_daily(k, raw, spl, div, alla)
-                day = cal.session_open(T)
-                b = feed.regular_session(feed.window_bars(t, asof.get(k), "15Min", day, cal.session_close(T),
-                                                          get=self.get, not_after=cap))
-                bot.cache.store_bars(k, b)
-            except feed.FeedError as exc:
-                errors.append(str(exc)[:120])
-        for f in funds:
-            try:
-                b = feed.regular_session(feed.window_bars(f, None, "15Min", cal.session_open(T), cal.session_close(T),
-                                                          get=self.get, not_after=cap))
-                bot.cache.store_bars(f, b)
-            except feed.FeedError as exc:
-                errors.append(str(exc)[:120])
+                    bot.cache.store_bars(f, feed.regular_session(b[f]))
         return errors
 
     def close_panel(self, bot, session, keys, now=None) -> panel_mod.StockPanel:
@@ -321,6 +342,11 @@ class StockBot:
         self._costs = costs
         self._top = None
         self._ticker = None
+        self.live_clock = None          # a callable on a live run: the time is read again before each step
+
+    def time_now(self, fallback) -> pd.Timestamp:
+        """The real time on a live run; `fallback` (the phase's moment) on a replay or in a test."""
+        return clock.as_ny(self.live_clock()) if self.live_clock is not None else clock.as_ny(fallback)
 
     def close(self) -> None:
         self.ledger.close()
@@ -389,12 +415,14 @@ class StockBot:
             self.notifier.send(sev, title, text)
 
     # ---------------------------------------------------------------- the day
-    def run_due(self, now) -> dict:
-        """Run whatever is due now (the tick calls this every few minutes). Never raises for a phase's failure."""
+    def run_due(self, now, live_clock=None) -> dict:
+        """Run whatever is due now (the tick calls this every few minutes). Never raises for a phase's failure.
+        With `live_clock` (a live run) the time is read again before each phase."""
         out = {"ran": [], "skipped": [], "failed": [], "idle": not self.cfg.rules}
         if not self.cfg.rules:
             return out
-        now = clock.as_ny(now)
+        self.live_clock = live_clock
+        now = clock.as_ny(live_clock() if live_clock is not None else now)
         first = self.ledger.get_flag("first_session")
         if first is None:                       # the bot's first run: nothing before today is caught up or skipped
             first = f"{now.tz_localize(None):%Y-%m-%d}"
@@ -417,7 +445,7 @@ class StockBot:
                 if now.tz_convert("UTC") - last < RETRY_AFTER:
                     continue                    # tried a little while ago: not again on every tick
             try:
-                res = self.run_phase(s, phase, now)
+                res = self.run_phase(s, phase, self.time_now(now))
             except Exception as exc:  # noqa: BLE001 - one failed phase must not stop the others
                 log.exception("%s failed", name)
                 self.ledger.set_phase(s, phase, "RETRY", {"error": f"{type(exc).__name__}: {exc}"[:500]})
@@ -517,17 +545,18 @@ class StockBot:
                 self.ledger.put_targets(con, T, r.id, book, carry)
             self.ledger.set_phase(T, phase, status, detail, con=con)
 
-    def skip_decide(self, T) -> None:
+    def skip_decide(self, T, why: str | None = None) -> None:
         """A DECIDE that did not run inside its window: holdings are carried (no trades at that close), its picks are
         never bought later, and the session is not clean."""
         if self.ledger.phase_status(T, "DECIDE") in ("DONE", "SKIPPED"):
             return
-        self._carry(T, "DECIDE", "SKIPPED", {"why": "no run inside the window (15:47 to 15:58)"})
-        self.ledger.set_session(T, False, ["the decision was skipped"])
+        why = why or "no run happened between 15:47 and 15:58 New York time (12:47 and 12:58 on an early close)"
+        self._carry(T, "DECIDE", "SKIPPED", {"why": why})
+        self.ledger.set_session(T, False, ["the decision was skipped: " + why])
         self.alert(T, "skip:DECIDE", "WARNING", f"DECIDE missed on {_day(T)}",
-                   "No run happened between 15:47 and 15:58 New York time (12:47 and 12:58 on an early close), so "
-                   "nothing was decided for that close and holdings were carried. A missed decision is never made "
-                   "late: its picks are not bought on a later day, and positions due out are sold at the next decision.")
+                   f"The decision was skipped: {why}. Nothing was decided for that close and holdings were carried. "
+                   "A missed decision is never made late: its picks are not bought on a later day, and positions due "
+                   "out are sold at the next decision.")
 
     def fingerprint_state(self, r) -> str:
         """unchanged, CHANGED or not sealed: the rule's behaviour against the fingerprint in config/stockbot.yaml."""
@@ -541,10 +570,22 @@ class StockBot:
         p = r.params
         return int(p.get("hold_sessions") or p.get("max_hold_sessions") or 1)
 
+    def _too_late(self, T, now, when: str) -> bool:
+        """True (and the decision is skipped and logged) once it is past the window's end, 15:58 (12:58)."""
+        t = self.time_now(now)
+        last = clock.times(T)["DECIDE_LAST"]
+        if t <= last:
+            return False
+        log.warning("%s DECIDE %s at %s, after %s: skipped, nothing booked", _day(T), when, t, last)
+        self.skip_decide(T, why=f"it was {t:%H:%M:%S} New York time {when}, after the window's end at {last:%H:%M}")
+        return True
+
     def decide(self, T, now) -> dict:
         if not self.cfg.rules:
             self.ledger.set_phase(T, "DECIDE", "DONE", {"rules": 0})
             return {"status": "DONE"}
+        if self.live_clock is not None and self._too_late(T, now, "when the decision was about to start"):
+            return {"status": "DONE", "skipped": "too late to start"}
         reasons = list(self.provider.problems(self, T))
         for r in self.cfg.rules:
             if self.fingerprint_state(r) == "CHANGED":
@@ -571,10 +612,16 @@ class StockBot:
         ex = panel.known.get("exdate")
         quint = None
         out, pending, chased = {}, [], []
+        fallback = set(report.get("open_from_first_bar") or [])
+        decided = {}
+        for r in self.cfg.rules:                                  # the rules run before anything is booked
+            W, N = rule_classes.make(r.strategy, r.params).weights(panel.for_rules())
+            decided[r.id] = (W, N)
+        if self.live_clock is not None and self._too_late(T, now, "when its results were ready to book"):
+            return {"status": "DONE", "skipped": "too late to book"}
         with self.ledger.tx() as con:
             for r in self.cfg.rules:
-                rule = rule_classes.make(r.strategy, r.params)
-                W, N = rule.weights(panel.for_rules())
+                W, N = decided[r.id]
                 keys = list(panel.keys)
                 col = {k: j for j, k in enumerate(keys)}
                 before, after = W[d, last], N[d]                  # the rule's weight in today's last bar, and tonight
@@ -620,7 +667,16 @@ class StockBot:
                     if panel.U[d, j] != 1:
                         decisions.append((k, "dropped", 0.0, "not in today's universe"))
                         continue
+                    total = sum(v[0] for v in targets.values())
+                    if total + float(after[j]) > 1.0 + 1e-9:
+                        log.warning("%s %s: buying %s would put the book above 100%% (%.4f): skipped", _day(T), r.id, k,
+                                    total + float(after[j]))
+                        decisions.append((k, "dropped", 0.0, f"the book is full: it would hold "
+                                                             f"{total + float(after[j]):.0%} of its capital"))
+                        continue
                     why = messages.buy_reason(r.strategy)
+                    if k in fallback:
+                        why += " (today's open from the first 15-minute bar)"
                     targets[k] = (float(after[j]), float(w_next[j]), None, _day(T))
                     decisions.append((k, "buy", float(after[j]), why))
                     buys.append((self.ticker(k), why))
@@ -658,13 +714,14 @@ class StockBot:
                 out[r.id] = {"held": len(targets), "buys": len(buys), "sells": len(sells)}
                 pending.append((r, buys, sells, len(targets)))
             self.ledger.set_phase(T, "DECIDE", "DONE", {"fail_closed": fail_closed, "suspended": bool(suspended),
+                                                         "open_from_first_bar": sorted(fallback),
                                                          **{k: v for k, v in out.items()}}, con=con)
         for r, buys, sells, held_after in pending:
             self.post(T, "DECIDE", r.id, messages.decide(_day(T), r, sorted(buys), sorted(sells), held_after,
                                                          no_entries, self.cfg.rules))
         if fail_closed:
             self.alert(T, "fail_closed:data", "WARNING", f"no new entries on {_day(T)}", fail_closed + ".")
-        finished = clock.as_ny(now) if self.provider.replay else clock.as_ny(None)
+        finished = self.time_now(now) if (self.provider.replay or self.live_clock is not None) else clock.as_ny(None)
         why = []
         if fail_closed:
             why.append("failed closed: " + fail_closed)
@@ -739,6 +796,9 @@ class StockBot:
             return {"status": "DONE"}
         if self.ledger.phase_status(T, "DECIDE") not in ("DONE", "SKIPPED"):
             return {"status": "RETRY", "why": "DECIDE has not run"}
+        prev = cal.previous_session(T)
+        if self.ledger.phase(prev, "DECIDE") and self.ledger.phase_status(prev, "CLOSE_BOOK") not in ("DONE", "SKIPPED"):
+            return {"status": "RETRY", "why": f"the close of {_day(prev)} is not booked yet"}
         keys = set()
         for r, book in self.books():
             for day in cal.sessions(_window_start(T), T):
@@ -923,16 +983,16 @@ def live_bot(notifier, cfg: BotConfig | None = None) -> StockBot:
     return StockBot(cfg or load(), BotPaths.live(), notifier, AlpacaProvider())
 
 
-def tick_hook(now, notifier) -> dict:
+def tick_hook(now, notifier, live_clock=None) -> dict:
     """Called by the fund tick (qlab/live/tick.py) every run, inside its lock; the tick wraps the call so a failure
-    here never stops the fund bots."""
+    here never stops the fund bots. On a live tick `live_clock` reads the real time before each phase."""
     from .config import load
     cfg = load()
     if not cfg.rules:
         return {"idle": True}
     bot = StockBot(cfg, BotPaths.live(), notifier, AlpacaProvider())
     try:
-        return bot.run_due(now)
+        return bot.run_due(now, live_clock=live_clock)
     finally:
         bot.close()
 
