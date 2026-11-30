@@ -1,0 +1,29 @@
+# League 4's daily stock bot (docs/STOCK-BOT.md). PAPER ONLY: shadow = decisions and would-be fills posted to
+# Discord, no orders anywhere. No rule passed the held-back final (research/reports/league-4/final.md), so by the
+# owner's pre-registered fallback (research/drafts/league-4/APPROVED.md, last section) the bot runs the closest
+# rule, D09, marked UNPROVEN with the final's conditions it failed. Its params must equal its card's (checked).
+stage: shadow
+capital: 10000.0
+rules:
+  - id: D09
+    strategy: trading_hours_residual_reversal
+    params:
+      bar_minutes: 30
+      component: trading_hours
+      signal: residual
+      formation_sessions: 5
+      hold_sessions: 10
+      picks_per_session: 2
+      max_positions: 20
+      beta_window: 120
+      beta_min_sessions: 80
+    capital_fraction: 1.0
+    card: research/drafts/league-4/D09-trading-hours-residual-ten-sessions.md
+    proven: false
+    failed_conditions:
+      - "beat its coin-flip twins (p 0.078)"
+      - "t of at least 3 (t 1.44)"
+    # what the rule decides on a fixed made-up history (qlab.stockbot.fingerprint.behaviour_sha); if the code of
+    # trading_hours_residual_reversal changes, this no longer matches: the bot makes no new entries and says so
+    fingerprint: 60019a4486f13fcd
+control: {seed: 11}

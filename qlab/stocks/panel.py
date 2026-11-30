@@ -180,6 +180,115 @@ def _clear_bars(panel: "StockPanel", mask: np.ndarray) -> int:
     return had
 
 
+# ====================================================================================================== sources
+class PanelSource:
+    """Where build_stock_panel reads its inputs. This default reads the research caches exactly as before; the
+    stock bot (qlab.stockbot) passes a subclass that adds its own cache and today's data. Each method returns what
+    the research function it stands for returns."""
+
+    def spells(self) -> pd.DataFrame:
+        return stocks.spells()
+
+    def top200(self) -> pd.DataFrame:
+        return stocks.top200()
+
+    def minute_plan(self, top: pd.DataFrame) -> pd.DataFrame:
+        return stocks.minute_plan(top)
+
+    def daily_path(self, key: str) -> Path:
+        return stocks.DAILY_DIR / f"{key}.csv.gz"
+
+    def daily(self, key: str) -> pd.DataFrame | None:
+        """The key's daily file (qlab.data.stocks.load_daily), or None when it is not stored."""
+        return stocks.load_daily(key) if self.daily_path(key).exists() else None
+
+    def actions(self, key: str, frame: pd.DataFrame, require_spin_offs: bool = True) -> pd.DataFrame:
+        return actions.corporate_actions(key, require_spin_offs=require_spin_offs, daily=frame)
+
+    def year_bars(self, year: int, bar_minutes: int) -> dict:
+        return load_year_bars(int(year), bar_minutes)
+
+    def fund_daily(self, fund: str) -> pd.DataFrame:
+        return store.load(fund)
+
+    def aux(self, days: pd.DatetimeIndex) -> dict:
+        return _aux(days)
+
+    def unknown_actions(self) -> set:
+        """Keys whose upcoming corporate actions could not be read (a live source only): their flags are NaN."""
+        return set()
+
+
+DECISION_CUT_MINUTES = 30        # the live decision may read only bars that end 30 minutes before the close (15:30)
+
+
+def decision_bars(n_bars: np.ndarray, bar_minutes: int) -> np.ndarray:
+    """How many bars of each day end by the live decision's cut, 15:30 (12:30 on an early close): the free feed
+    shows a bar 15 minutes after it ends, so at 15:47 the bars up to 15:30 are all there is. 12 of 13 thirty-minute
+    bars, 24 of 26 fifteen-minute bars."""
+    n_bars = np.asarray(n_bars, dtype=np.int64)
+    return np.clip((n_bars * bar_minutes - DECISION_CUT_MINUTES) // bar_minutes, 0, n_bars)
+
+
+def mask_for_decision(panel: "StockPanel", d: int, unknown: set | None = None) -> None:
+    """Make session d of the panel look as it does at the live decision (15:47) and every later session look
+    unknown, in place. Session d keeps its official open, night, corporate actions, universe and sector, and the bars
+    that end by 15:30; its high, low, close, volume, VWAP, day and later bars are NaN (the funds' too). Later sessions
+    keep only what is published in advance (universe, rank, corporate actions and the `known` flags) and a sector
+    only inside session d's month. VIX from d on is NaN and rf stays at the last known rate. Keys in `unknown`
+    (their upcoming actions could not be read) get NaN exdate flags from d on and a NaN night on d."""
+    D = len(panel.days)
+    if not 0 <= d < D:
+        raise ValueError(f"decision session {d} is not on the panel")
+
+    def writable(obj, name: str) -> np.ndarray:
+        arr = getattr(obj, name)
+        if not arr.flags.writeable:
+            arr = arr.copy()
+            setattr(obj, name, arr)
+        return arr
+
+    def writable_item(store_: dict, name: str) -> np.ndarray:
+        if not store_[name].flags.writeable:
+            store_[name] = store_[name].copy()
+        return store_[name]
+
+    cut = int(decision_bars(panel.n_bars[d:d + 1], panel.bar_minutes)[0])
+    for name in BAR_FIELDS:
+        arr = writable(panel, name)
+        blank = 0.0 if name in BAR_COUNT_FIELDS else np.nan
+        arr[d, cut:] = blank
+        arr[d + 1:] = blank
+    for name in ("H", "L", "C", "V", "VW", "day"):
+        writable(panel, name)[d:] = np.nan
+    for name in ("O", "night"):
+        writable(panel, name)[d + 1:] = np.nan
+    month = panel.days[d].to_period("M")
+    later_months = np.flatnonzero(panel.days[d + 1:].to_period("M") != month) + d + 1
+    writable(panel, "sector")[later_months] = -1
+    for fund in panel.ref.values():
+        for name in FundRef.BAR:
+            arr = writable(fund, name)
+            blank = 0.0 if name == "v" else np.nan
+            arr[d, cut:] = blank
+            arr[d + 1:] = blank
+        writable(fund, "C")[d:] = np.nan
+        writable(fund, "day")[d:] = np.nan
+        writable(fund, "O")[d + 1:] = np.nan
+        writable(fund, "night")[d + 1:] = np.nan
+    if "VIX" in panel.aux:
+        writable_item(panel.aux, "VIX")[d:] = np.nan
+    if "rf" in panel.aux and d > 0:
+        rf = writable_item(panel.aux, "rf")
+        rf[d:] = rf[d - 1]
+    if unknown:
+        cols = [j for j, k in enumerate(panel.keys) if k in unknown]
+        if cols:
+            if "exdate" in panel.known:
+                writable_item(panel.known, "exdate")[d:, cols] = np.nan
+            writable(panel, "night")[d, cols] = np.nan
+
+
 # ====================================================================================================== FundRef
 class FundRef:
     """One fund on the panel's grid: bars o, h, l, c, v, vw (D x B) and daily O, C, night, day (D)."""
@@ -665,7 +774,7 @@ def _estimate_bytes(D: int, B: int, K: int) -> int:
 
 
 def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from=None, *, allow_missing: bool = False,
-                      verbose: bool = False) -> StockPanel:
+                      verbose: bool = False, source: PanelSource | None = None, decision_day=None) -> StockPanel:
     """The stock panel for the sessions from `history_from` (default `start`) to `end`, from the cached files.
 
     keys defaults to every key with U = 1 on any session of the panel. A needed file that is not stored (a daily
@@ -675,7 +784,12 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
     and a fund whose bars and official open and close are on different price scales (FundScaleError, notes P15).
     meta also records "start" (the first scored session), "history_from", "end" and "corrections_sha" (the version
     of the corrections table the corporate actions used; the bar cache does not depend on it, the panel's split,
-    dividend, spin_value, night and exdate fields do)."""
+    dividend, spin_value, night and exdate fields do).
+
+    `source` (default: the research caches) says where the inputs are read; the stock bot passes its own. With
+    `decision_day` (a session of the panel) the panel is the one a live decision sees at 15:47 that day: the
+    conventions-1.5 and 1.6 rules use no data of that day or later (its volume is not known yet), its bars that
+    stop by 15:30 are cleared when the last of them has no trade, and mask_for_decision() is applied."""
     if int(bar_minutes) not in (15, 30):
         raise ValueError("bar_minutes must be 30 or 15")
     bar_minutes = int(bar_minutes)
@@ -686,8 +800,14 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
     if len(days) == 0:
         raise ValueError("no exchange session between those dates")
     B = SESSION_MINUTES // bar_minutes
-    table = stocks.spells()
-    top = stocks.top200()
+    feed = source if source is not None else PanelSource()
+    dday = None
+    if decision_day is not None:
+        dday = pd.Timestamp(decision_day).normalize()
+        if dday not in days:
+            raise ValueError(f"the decision day {dday.date()} is not a session of the panel")
+    table = feed.spells()
+    top = feed.top200()
     ranked, U_ranked, rank_ranked = _universe(days, table, top)
     known_keys = set(table["key"])
     if keys is None:
@@ -732,27 +852,30 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
     quiet_days: dict[int, np.ndarray] = {}        # key column -> panel sessions whose daily bar had no volume
     volume_history: dict[int, tuple] = {}         # key column -> (sessions with a daily bar, their volumes)
     for j, k in enumerate(keys):
-        path = stocks.DAILY_DIR / f"{k}.csv.gz"
-        if not path.exists():
-            lack(f"the daily file of {k} ({path})")
+        frame = feed.daily(k)
+        if frame is None:
+            lack(f"the daily file of {k} ({feed.daily_path(k)})")
             continue
-        frame = stocks.load_daily(k)
         if frame.empty:
             continue
         try:
-            events = actions.corporate_actions(k, require_spin_offs=True, daily=frame)
+            events = feed.actions(k, frame, require_spin_offs=True)
         except actions.MissingSpinOffData:
             lack(f"the c_all file of {k} ({actions.all_adjusted_path(k)}), needed for its spin-offs")
-            events = actions.corporate_actions(k, require_spin_offs=False, daily=frame)
+            events = feed.actions(k, frame, require_spin_offs=False)
             spin_checked = False
         quiet = no_volume(frame)                  # 1.5: a daily bar with no volume is no daily bar (the corporate
-        if quiet.any():                           # actions above are read from the file as it is stored)
+        if dday is not None:                      # actions above are read from the file as it is stored); a
+            quiet &= frame.index < dday           # decision day's volume is not known yet
+        if quiet.any():
             frame = frame.copy()
             frame.loc[quiet, list(DAILY_COLUMNS)] = np.nan
             inside = frame.index[quiet.to_numpy()].intersection(days)
             if len(inside):
                 quiet_days[j] = days.get_indexer(inside)
-        traded_days = frame["v"].gt(0).to_numpy()   # the key's own sessions with a daily bar, for usual_volume
+        traded_days = frame["v"].gt(0).to_numpy().copy()   # the key's own sessions with a daily bar (usual_volume)
+        if dday is not None:
+            traded_days &= np.asarray(frame.index < dday)
         volume_history[j] = (frame.index[traded_days].to_numpy(dtype="datetime64[ns]"),
                              frame["v"].to_numpy(dtype=float)[traded_days])
         f = frame.reindex(days)
@@ -777,13 +900,13 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
     n_bars = _sessions_and_bars(days, bar_minutes)
     bar = {f: np.full((D, B, K), 0.0 if f in BAR_COUNT_FIELDS else np.nan) for f in BAR_FIELDS}
     fund_bar = {f: np.full((D, B, len(FUNDS)), 0.0 if f in BAR_COUNT_FIELDS else np.nan) for f in FundRef.BAR}
-    plan = stocks.minute_plan(top).set_index("key")
+    plan = feed.minute_plan(top).set_index("key")
     years_needed = {k: set(plan.loc[k, "years"]) if k in plan.index else set() for k in keys}
     key_col = {k: j for j, k in enumerate(keys)}
     day_secs = days.as_unit("s").asi8
     with_file = np.zeros((D, K), dtype=bool)      # the key has a 15-minute file for that session's year
     for year in sorted(set(days.year)):
-        data = load_year_bars(int(year), bar_minutes)
+        data = feed.year_bars(int(year), bar_minutes)
         rows_panel = np.flatnonzero(days.year == year)
         rows_cache = np.searchsorted(data["days"], day_secs[rows_panel])
         have = set(data["keys"].tolist())
@@ -811,6 +934,8 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
 
     # ---------------------------------------------------------------- conventions 1.6: outage days
     stop = _stop_early(bar["o"], bar["c"], n_bars, bar_minutes, O > 0)      # 1.5's rule, on the bars as stored
+    if dday is not None:                          # a decision day: no rule may see its last half hour (below)
+        stop[days >= dday] = False
     counted = stop & with_file                    # not the years a key has no 15-minute file for (P2)
     outage = np.zeros((D, K), dtype=bool)
     for d, j in zip(*np.nonzero(counted)):
@@ -829,7 +954,7 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
     fund_returns = {}
     for fi, fund in enumerate(FUNDS):
         try:
-            frame = store.load(fund)
+            frame = feed.fund_daily(fund)
         except Exception:  # noqa: BLE001 - a missing fund file is reported below
             lack(f"the daily file of fund {fund}")
             frame = None
@@ -854,7 +979,7 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
         _check_fund_scale(fund, ref[fund], n_bars)
     sector = _sectors(days, full, C_full, split_full, div_full, spin_full, fund_returns)
     known = _known(days, n_bars, B, keys, table, split, dividend, spin)
-    aux = _aux(days)
+    aux = feed.aux(days)
     panel = StockPanel(days, keys, bar["o"], bar["h"], bar["l"], bar["c"], bar["v"], O, C, n_bars,
                        bar_minutes=bar_minutes, n=bar["n"], vw=bar["vw"], H=H, L=L, V=V, VW=VW, split=split,
                        dividend=dividend, spin_value=spin, U=U, rank=rank, sector=sector, ref=ref, known=known, aux=aux)
@@ -866,6 +991,17 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
         quiet[rows, j] = True
     quiet_with_bars = _clear_bars(panel, quiet)
     cut = _clear_bars(panel, stop)                      # key-days whose earlier bars were removed (outages included)
+    live_cleared = 0
+    if dday is not None:
+        d = int(days.get_loc(dday))
+        mask_for_decision(panel, d, feed.unknown_actions())
+        # 1.5 as far as 15:47 can tell: no trade in the last bar that ends by 15:30 clears the key's bars that day
+        last = int(decision_bars(n_bars[d:d + 1], bar_minutes)[0]) - 1
+        traded = np.isfinite(panel.o[d]) | np.isfinite(panel.c[d])
+        late = traded[last] if last >= 0 else np.zeros(K, dtype=bool)
+        early = np.zeros((D, K), dtype=bool)
+        early[d] = panel.has_daily()[d] & ~late
+        live_cleared = _clear_bars(panel, early)
     inside_u = panel.U == 1
     panel.meta = {"start": str(pd.Timestamp(start).date()), "history_from": str(first.date()),
                   "end": str(days[-1].date()), "bar_minutes": bar_minutes, "missing": missing,
@@ -877,6 +1013,11 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
                       str(days[d].date()): int(outage[d].sum()) for d in np.flatnonzero(outage.any(axis=1))}}),
                   "source": "15-minute bars (qlab.data.stocks.load_bars15); daily files; c_all files; "
                             "data/reference/sp500/action_corrections.csv"}
+    if dday is not None:
+        panel.meta["decision_day"] = str(dday.date())
+        panel.meta["decision_bars_cleared"] = int(live_cleared)
+    if source is not None:
+        panel.meta["panel_source"] = type(source).__name__
     return panel
 
 

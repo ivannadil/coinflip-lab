@@ -356,6 +356,9 @@ def main(argv: list[str] | None = None) -> int:
     except ImportError:
         pass
 
+    from .stockbot import cli as stockbot_cli       # league 4's daily stock bot (shadow, no orders)
+    stockbot_cli.register(sub)
+
     args = ap.parse_args(argv)
     args.process_started = _STARTED
     handler = getattr(args, "fn", None) or getattr(args, "func")

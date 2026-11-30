@@ -912,6 +912,31 @@ def _tick_locked(rt: Runtime, now: pd.Timestamp, clock=None) -> dict:
     return out
 
 
+STOCK_BOT = None            # tests replace it with a callable (now, notifier) -> dict; None: qlab.stockbot's hook
+
+
+def _stock_bot(rt: Runtime, now: pd.Timestamp, out: dict) -> None:
+    """League 4's stock bot (qlab/stockbot, docs/STOCK-BOT.md): whatever phase of it is due. Wrapped: a failure there
+    is logged and alerted (at most once a day) and never stops or fails the fund bots' tick."""
+    if rt.paths.sandbox and STOCK_BOT is None:
+        return                      # replays and tests of the fund tick never touch the stock bot's ledger
+    try:
+        if STOCK_BOT is not None:
+            res = STOCK_BOT(now, rt.notifier)
+        else:
+            from ..stockbot.bot import tick_hook
+            res = tick_hook(now, rt.notifier)
+        out["stockbot"] = res
+    except Exception as exc:  # noqa: BLE001 - the stock bot must never take the fund tick down
+        rt.log.exception("stock bot failed")
+        day = _d(pd.Timestamp(now).tz_convert(NY).tz_localize(None)) if pd.Timestamp(now).tzinfo else _d(now)
+        with contextlib.suppress(Exception):
+            _alert(rt, day, "ERROR", f"Stock bot raised {type(exc).__name__}",
+                   f"{str(exc)[:400]} The fund bots were not affected; the stock bot tries again on the next tick.",
+                   key="stockbot:error")
+        out["stockbot"] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
+
+
 def _check_speed(rt: Runtime, out: dict, started: float) -> None:
     """Warn, at most once a day, when one run took minutes: the scheduler starts no other run meanwhile."""
     took = max(0.0, time.time() - started)
@@ -944,9 +969,12 @@ def tick(now=None, *, paths: Paths | None = None, settings: Settings | None = No
             rt = build_runtime(paths, settings, quotes=quotes, refresh=refresh, notifier=notifier)
             try:
                 if fixed:
-                    return _tick_locked(rt, _as_ny(now))
+                    out = _tick_locked(rt, _as_ny(now))
+                    _stock_bot(rt, _as_ny(now), out)
+                    return out
                 out = _tick_locked(rt, _wall_clock(), clock=_wall_clock)
-                _check_speed(rt, out, started)
+                _check_speed(rt, out, started)          # the fund bots' own time; the stock bot's comes after
+                _stock_bot(rt, _wall_clock(), out)
                 return out
             finally:
                 rt.close()

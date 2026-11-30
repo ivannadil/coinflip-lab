@@ -206,6 +206,25 @@ real-estate spin-off, which Yahoo records as a split).
   | 2020-2021 | 156, all on 2021-10-25 | 119 of 119 (median volume 9% of usual) | RCL 2020-03-13 (296%) |
   | 2022-01-01 to 2026-11-27 | 181, all on 2022-03-08 | 129 of 130 (median 11%) | PSX 2022-03-08 (114%); the 25 of 2022-01-26 (median 80%) |
 
+**P19. The live decision panel** (for the stock bot, docs/STOCK-BOT.md; 2026-11-29).
+- **The call.** `build_stock_panel(start, end, source=..., decision_day=T)` builds the panel a decision sees at 15:47
+  on session T. `source` (a `PanelSource`) says where the inputs come from: the default reads the research caches as
+  before, and the bot's `LiveSource` adds its own cache and today's data.
+- **What day T shows.** Its official open, night, corporate actions, universe and sector, and only the bars that end by
+  15:30 (`decision_bars`: 12 of 13 thirty-minute bars). Its high, low, close, volume, VWAP and `day`, its later bars,
+  and the funds' close are NaN.
+- **What later sessions show.** Only what is published in advance: universe, rank, corporate actions and the `known`
+  flags. Each later session's sector is kept only inside T's month. VIX from T on is NaN, and rf stays at the last
+  known rate (`mask_for_decision`).
+- **Two data rules that cannot be applied on day T.** Conventions 1.5 and 1.6 use day T's volume and its last half hour,
+  which 15:47 does not have. So they are applied only to earlier days. On day T a key's bars are cleared when the bar
+  that ends at 15:30 has no trade, and its daily bar is kept. This can differ from the research panel only on a day
+  when the research panel's 1.5 or 1.6 rules act; the replay window 2026-07-01 to 2026-11-27 has none.
+- **Tests.** In `tests/test_stockbot.py` the decisions on this panel equal the research engine's weights:
+  - on every session of the replay window, for D06, D08 and D09;
+  - on three sessions built from the files (after a holiday, a month's first session, an early close);
+  - on 2026-11-25, built from Alpaca's answers and the bot's own cache.
+
 **The bar cache and 1.5.** The cached bars are the 15-minute files' bars, unchanged by 1.5, and both rules are applied
 to them each time a panel is built. `CACHE_VERSION` is 2, so every cache written before 1.5 was rebuilt once (about
 2 seconds a year). **Page looks wrong (small):** the page puts the 15-minute cache at `data/cache/stocks/bars15/`, which

@@ -45,7 +45,9 @@ class MinuteDataError(RuntimeError):
 
 
 _SYMBOL = re.compile(r"[A-Z][A-Z0-9.\-]{0,9}")
-_PATH = re.compile(r"/v2/stocks/[A-Z][A-Z0-9.\-]{0,9}/(bars|quotes)")
+_PATH = re.compile(r"/v2/stocks/[A-Z][A-Z0-9.\-]{0,9}/(bars|quotes)|/v1/corporate-actions")
+# the second form: Alpaca's market-data corporate-actions endpoint (declared dividends, splits and spin-offs, past and
+# upcoming), which the stock bot reads for the ex-dates `known["exdate"]` may show ahead (docs/STOCK-BOT.md section 3)
 
 
 def _symbol(symbol: str) -> str:
@@ -99,7 +101,7 @@ def _get(path: str, params: dict, session=None) -> dict:
     """One GET to the data host. Errors carry the status and Alpaca's message, never a header."""
     import requests
     if not _PATH.fullmatch(path):
-        raise MinuteDataError("refusing a request outside Alpaca's stock bars and quotes API")
+        raise MinuteDataError("refusing a request outside Alpaca's stock bars, quotes and corporate-actions API")
     url = DATA_HOST + path
     key, secret = _credentials()
     headers = {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret, "accept": "application/json"}
