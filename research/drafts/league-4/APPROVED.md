@@ -109,3 +109,22 @@ close; the measured average by side; the rule as written). He chose:
 
 So from round 2 on, an order at the official open pays what an order in the closing auction pays: max(floor, the key's
 mid-day `rest` half-spread) + 0.35 bp (conventions 1.4). Round 1 is not re-judged.
+
+## A panel bug found after round 1, and what follows (2026-11-29, about 20:00 Pacific, before any re-run)
+
+The builder found that the stock panel mixed raw 15-minute fund bars with Yahoo's split-adjusted daily fund prices.
+Five sector funds (XLB, XLE, XLK, XLU, XLY) split 2-for-1 on 2025-12-05, so for 2016-2025 their bars sat at twice their
+official open, and every residual against those funds came out near minus the beta (`ENGINE-NOTES.md` P15; XLF was off
+by 1.231 before 2016-09-19). Seven round-1 runs read fund bars: D01, D01.n2, D01.n3, D01.n4, D05, D05.n2, D05.n3. The
+other twelve never did. Decided before any re-run:
+1. **Round 1 is re-run in full on the fixed code**, same drafts, data, costs (round 1's quoted-open charge) and twin
+   seeds. Re-running after a bug fix is not a new trial (`docs/MASTER-PROMPT.md`, trial budget); the report says what
+   was refreshed and why, and the twelve unaffected runs must come out the same. The first round-1 files are kept in
+   `research/reports/league-4/round1-withdrawn/`.
+2. **A second try exists to change a rule that failed round 1.** If, on the corrected round 1, the draft a second try
+   answers is a finalist, that second try is withdrawn (not run), and the finalist itself goes to round 2. Otherwise the
+   second try runs as committed. This touches D07 (answering D01), whose stated reason, D01's renewals, was the bug;
+   its other reason (ranking by the raw residual tilts toward jumpy stocks) stands.
+3. **Positions open when a scored stretch begins** (bought in the history before it) are left out of the scored
+   stretch until they would have been sold, so every round starts flat. Round 1 had none; round 2's history ends with
+   some.
