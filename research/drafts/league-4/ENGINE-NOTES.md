@@ -116,6 +116,30 @@ read. A missing file of a year in a key's download plan raises `MissingStockData
 session's end: `(b + 1) x bar_minutes <= n_bars[d] x bar_minutes - 15` (`panel.close_bars()`): 12 of 13 thirty-minute
 bars, 6 of 7 on an early close, 25 of 26 fifteen-minute bars, 13 of 14.
 
+**P15. A fund's official open and close are put on the raw scale of its bars** (a builder's error, found and fixed on
+2026-11-29 after round 1, while counting D07's signals). The funds' daily files (Yahoo, `qlab.data.store`) are adjusted
+for splits; their one-minute bars are raw. Until the fix the panel took a fund's `O` and `C` from the daily file as they
+are. Five sector funds split 2-for-1 on 2025-12-05 (XLB, XLE, XLK, XLU, XLY), so their bars were twice their official
+open and close over the whole of 2016-2025. XLF's bars were 1.231 times its daily prices before 2016-09-19 (the
+real-estate spin-off, which Yahoo records as a split).
+- **The effect.** A fund's return to 15:30, `(1 + night) x P / O - 1`, was about +100% in every session for five of the
+  nine sector funds. Every residual of a stock in those five sectors was then about minus its beta. The rules that read
+  a fund's bars are D01 and D05 with their neighbours D01.n2 to D01.n4, D05.n2 and D05.n3, and D07. Their round-1
+  counts and any round-1 result on returns came from the wrong prices (`SIGNAL-COUNTS.md`, correction).
+- **Not touched.** D01.n1, D05.n1, D02, D03, D04, D06 and D08 never read a fund's bars. A fund's `night` and `day` are
+  ratios of prices on one scale and did not change; the engine reads only SPY's `night` and `day`. The betas and the
+  sectors use the funds' daily returns. No stock was affected: every key's median gap between its first bar and its
+  official open, and between its last bar and its official close, is at most 0.1% on both rounds' panels.
+- **The fix.** `O` and `C` are multiplied by the product of the split ratios of every later row of the fund's daily
+  file (`_later_splits`): the same rule `qlab.data.minute.check` uses to compare minute bars with the daily file.
+  Every fund's median gap is now below 0.04%.
+- **The guard.** The builder refuses a fund whose first bar's open or last bar's close is more than 2% from its official
+  open or close in the median session (`FundScaleError`).
+- **Tests.** `tests/test_stocks_build.py` section 10 (the split factors, the guard, and the nine real funds against
+  their official prices). `tests/test_league4_build.py`: the residuals are centred on real data (D01's mean residual
+  is 0.000 over the 71,499 eligible key-sessions of 2016-04 to 2017-09; over round 1 it was about -0.53 before the
+  fix). Both tests fail with the old reading.
+
 ## E. The engine (`engine.py`, page sections 4 to 7)
 
 **E1. A day without a daily bar: nothing can be bought or sold. Stricter than a literal reading.** The page: "new

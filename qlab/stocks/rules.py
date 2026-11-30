@@ -110,12 +110,17 @@ def _gather(by_fund: np.ndarray, sector: np.ndarray) -> np.ndarray:
     return np.where(ok, out, np.nan)
 
 
-def monthly_betas(panel: StockPanel, r: np.ndarray, r_fund: np.ndarray, window: int, min_sessions: int) -> np.ndarray:
+def monthly_betas(panel: StockPanel, r: np.ndarray, r_fund: np.ndarray, window: int, min_sessions: int,
+                  with_sigma: bool = False):
     """D x K: beta(m,k), the least-squares slope with an intercept of r(j,k) on its month's sector fund's r_f(j), over
     the `window` sessions before the first session of month m, using the sessions where both exist; NaN with fewer
-    than `min_sessions` of them, or when that window is not on the panel."""
+    than `min_sessions` of them, or when that window is not on the panel.
+
+    with_sigma also returns sigma1(m,k) (D07): the sample standard deviation (n - 1) of u(j,k) = r(j,k) - beta x
+    r_f(j) over the same sessions, NaN where beta is NaN or sigma1 is not above 0."""
     D, K = r.shape
     beta = np.full((D, K), np.nan)
+    sigma = np.full((D, K), np.nan) if with_sigma else None
     months = panel.days.to_period("M")
     starts = np.flatnonzero(np.r_[True, months[1:] != months[:-1]])
     ends = np.r_[starts[1:], D]
@@ -145,7 +150,15 @@ def monthly_betas(panel: StockPanel, r: np.ndarray, r_fund: np.ndarray, window: 
                 slope = (dx * dy).sum(axis=0) / (dx * dx).sum(axis=0)
             slope[(n < min_sessions) | ~np.isfinite(slope)] = np.nan
             beta[i0:i1, cols] = slope[None, :]
-    return beta
+            if with_sigma:
+                with np.errstate(all="ignore"):
+                    u = np.where(both, y - slope[None, :] * x, 0.0)
+                    um = u.sum(axis=0) / n
+                    ss = (np.where(both, u - um, 0.0) ** 2).sum(axis=0)
+                    sd = np.sqrt(ss / (n - 1.0))
+                sd[~np.isfinite(slope) | ~np.isfinite(sd) | ~(sd > 0)] = np.nan
+                sigma[i0:i1, cols] = sd[None, :]
+    return (beta, sigma) if with_sigma else beta
 
 
 def _bars_from_nights(N: np.ndarray, panel: StockPanel) -> np.ndarray:
@@ -191,12 +204,13 @@ class _ResidualReversal(StockStrategy):
     1/max_positions each."""
     version = "1"
     trading_hours = False
+    signals = ("residual", "raw")
 
     def __init__(self, **params):
         super().__init__(**params)
         self.bar_minutes = int(self.params["bar_minutes"])
-        if self.params["signal"] not in ("residual", "raw"):
-            raise ValueError(f"{self.name}: signal must be 'residual' or 'raw'")
+        if self.params["signal"] not in self.signals:
+            raise ValueError(f"{self.name}: signal must be one of {self.signals}")
 
     # the formation return of a key and of the funds, to 15:30 of each day
     def _formation(self, panel, P, P_f, n_f, O_f, C_f):
@@ -232,11 +246,20 @@ class _ResidualReversal(StockStrategy):
         n_f, O_f, C_f, P_f = _fund_arrays(panel, last_bar)
         r = daily_returns(panel.night, panel.O, panel.C)
         r_f = daily_returns(n_f, O_f, C_f)
-        beta = monthly_betas(panel, r, r_f, int(self.params["beta_window"]), int(self.params["beta_min_sessions"]))
+        signal = self.params["signal"]
+        window, minimum = int(self.params["beta_window"]), int(self.params["beta_min_sessions"])
+        if signal == "standardized":
+            beta, sigma1 = monthly_betas(panel, r, r_f, window, minimum, with_sigma=True)
+        else:
+            beta = monthly_betas(panel, r, r_f, window, minimum)
         R, R_f = self._formation(panel, P, P_f, n_f, O_f, C_f)
         sector = panel.sector
         e = R - beta * _gather(R_f, sector)
-        score = e if self.params["signal"] == "residual" else R
+        if signal == "standardized":                      # D07: in units of the five-session residual volatility
+            sigma5 = math.sqrt(int(self.params["formation_sessions"])) * sigma1
+            score = e / sigma5
+        else:
+            score = e if signal == "residual" else R
         eligible = ((panel.U == 1) & (sector >= 0) & (sector <= 8) & np.isfinite(beta) & np.isfinite(e)
                     & np.isfinite(score))
         extra = self._extra_eligible(panel, R_f, n_f, O_f, C_f, P_f)
@@ -262,8 +285,11 @@ class _ResidualReversal(StockStrategy):
 
 
 class SectorResidualReversal(_ResidualReversal):
-    """D01: the five-session return to 15:30 net of beta times the sector fund's; the four lowest each session."""
+    """D01: the five-session return to 15:30 net of beta times the sector fund's; the four lowest each session.
+    D07 (signal "standardized"): the same residual divided by sqrt(5) x the monthly residual volatility of the
+    beta's own regression."""
     name = "sector_residual_reversal"
+    signals = ("residual", "raw", "standardized")
     defaults = {"bar_minutes": 30, "signal": "residual", "formation_sessions": 5, "hold_sessions": 5,
                 "picks_per_session": 4, "max_positions": 20, "beta_window": 120, "beta_min_sessions": 80,
                 "stress_only": False, "rising_sectors_only": False}
@@ -608,9 +634,78 @@ class NightWinnersNightOnly(StockStrategy):
         return W, N
 
 
+# ====================================================================================================== D08
+class PredictedDividendRunUp(StockStrategy):
+    """D08: buy a quarterly payer at the close `lead_sessions` before the ex-date predicted from its fourth-latest
+    dividend one year (`year_sessions`) earlier; sell at the close before the next flagged session, or after
+    `max_hold_sessions`; at most 20 places, the highest trailing yield first."""
+    name = "predicted_dividend_run_up"
+    version = "1"
+    defaults = {"bar_minutes": 30, "predict_from": "four_quarters_back", "year_sessions": 252, "lead_sessions": 10,
+                "max_hold_sessions": 10, "exit_at": "last_cum_close", "cycle_min_sessions": 50,
+                "cycle_max_sessions": 75, "max_positions": 20}
+
+    def __init__(self, **params):
+        super().__init__(**params)
+        self.bar_minutes = int(self.params["bar_minutes"])
+        if self.params["predict_from"] != "four_quarters_back":
+            raise ValueError(f"{self.name}: predict_from must be 'four_quarters_back'")
+        if self.params["exit_at"] != "last_cum_close":
+            raise ValueError(f"{self.name}: exit_at must be 'last_cum_close'")
+
+    def weights(self, panel: StockPanel):
+        _check_bars(self, panel)
+        D, B, K = panel.o.shape
+        W, N = self._zeros(panel)
+        if D < 2 or K == 0:
+            return W, N
+        ex = _known(panel, "exdate", self.name)
+        P = last_trade_by(panel.c, panel.close_bars() - 1)
+        days = np.arange(D)
+        D1 = np.full((D, K), -1, dtype=np.int64)              # the latest dividend session up to d
+        D4 = np.full((D, K), -1, dtype=np.int64)              # the fourth-latest
+        for k in range(K):
+            paid = np.flatnonzero(panel.dividend[:, k] > 0)
+            count = np.searchsorted(paid, days, side="right")
+            ok = count >= 4
+            D1[ok, k] = paid[count[ok] - 1]
+            D4[ok, k] = paid[count[ok] - 4]
+        known4 = D4 >= 0
+        predicted = D4 + int(self.params["year_sessions"])
+        gap = predicted - D1
+        cycle = known4 & (gap >= int(self.params["cycle_min_sessions"])) & (gap <= int(self.params["cycle_max_sessions"]))
+        entry_day = known4 & (days[:, None] == predicted - int(self.params["lead_sessions"]))
+        cum_split = np.cumprod(np.where(np.isfinite(panel.split) & (panel.split > 0), panel.split, 1.0), axis=0)
+        j1 = np.where(known4, D1, 0)
+        with np.errstate(all="ignore"):
+            Y = 4.0 * np.take_along_axis(panel.dividend, j1, axis=0) / (
+                P * cum_split / np.take_along_axis(cum_split, j1, axis=0))
+        Y = np.where(known4 & np.isfinite(Y), Y, np.nan)
+        tomorrow = np.full((D, K), np.nan)
+        tomorrow[:D - 1] = ex[1:]                           # known["exdate"][d+1], one session ahead
+        cand = (panel.U == 1) & np.isfinite(P) & entry_day & cycle & (tomorrow == 0) & np.isfinite(Y)
+        names = name_order(panel.keys)
+        places = int(self.params["max_positions"])
+        size = 1.0 / places
+        cap = int(self.params["max_hold_sessions"])
+        since = np.full(K, -1, dtype=np.int64)
+        for d in range(D):
+            sold = np.zeros(K, dtype=bool)
+            if d < D - 1:                                   # on the panel's last session nothing is sold
+                held = since >= 0
+                sold = held & ((tomorrow[d] == 1) | (d - since >= cap))
+                since[sold] = -1
+            held = since >= 0
+            free = places - int(held.sum())
+            chosen = take_best(cand[d] & ~held & ~sold, Y[d], names, free, highest=True)
+            since[chosen] = d
+            N[d] = np.where(since >= 0, size, 0.0)
+        return _bars_from_nights(N, panel), N
+
+
 # ====================================================================================================== registry
 REGISTRY = {cls.name: cls for cls in (SectorResidualReversal, RSI2PullbackUptrend, DividendRunUp,
-                                       NightWinnersNightOnly, TradingHoursResidualReversal)}
+                                       NightWinnersNightOnly, TradingHoursResidualReversal, PredictedDividendRunUp)}
 
 
 def make(strategy_name: str, params: dict | None = None) -> StockStrategy:

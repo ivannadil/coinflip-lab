@@ -28,9 +28,11 @@ DRAFTS = Path(__file__).resolve().parents[1] / "research" / "drafts" / "league-4
 # =====================================================================================================================
 # a synthetic panel for the five rules
 # =====================================================================================================================
-def league_panel(D=280, K=14, seed=0, start="2018-01-02", halts=((90, 2), (91, 2), (200, 6)), bar_minutes=30):
+def league_panel(D=280, K=14, seed=0, start="2018-01-02", halts=((90, 2), (91, 2), (200, 6)), bar_minutes=30,
+                 idio_spread=False):
     """Sector-driven returns (each key tracks one of the nine sector funds, key 13 has no sector), every other key
-    paying a dividend each quarter, a VIX series, halts, early closes, and keys leaving and joining the universe."""
+    paying a dividend each quarter, a VIX series, halts, early closes, and keys leaving and joining the universe.
+    `idio_spread` gives the keys different residual volatilities (0.6% to 2.4% a day instead of 1.2% for all)."""
     rng = np.random.default_rng(seed)
     days = cal.sessions(start, pd.Timestamp(start) + pd.Timedelta(days=int(1.6 * D) + 30))[:D]
     assert len(days) == D
@@ -40,7 +42,10 @@ def league_panel(D=280, K=14, seed=0, start="2018-01-02", halts=((90, 2), (91, 2
     sec_r = m[:, None] + rng.normal(0, 0.006, (D, 9))
     home = np.arange(K) % 9
     beta = 0.6 + 0.9 * rng.random(K)
-    r = beta[None, :] * sec_r[:, home] + rng.normal(0, 0.012, (D, K))
+    noise = rng.normal(0, 0.012, (D, K))
+    if idio_spread:
+        noise = noise / 0.012 * (0.006 + 0.018 * np.arange(K) / max(K - 1, 1))[None, :]
+    r = beta[None, :] * sec_r[:, home] + noise
 
     def paths(ret, price0, events=None):
         Dn, Kn = ret.shape
@@ -161,9 +166,10 @@ def _first_of_months(p):
     return out
 
 
-def _betas(p, window=120, minimum=80):
+def _betas(p, window=120, minimum=80, with_sigma=False):
     D, K = p.O.shape
     beta = np.full((D, K), NAN)
+    sigma = np.full((D, K), NAN)
     firsts = _first_of_months(p)
     for (y, mth), i0 in firsts.items():
         if i0 == 0 and p.days[0] != cal.sessions(f"{y}-{mth:02d}-01", f"{y}-{mth:02d}-28")[0]:
@@ -181,7 +187,11 @@ def _betas(p, window=120, minimum=80):
             ys = np.array([b for _, b in pairs])
             slope = ((xs - xs.mean()) * (ys - ys.mean())).sum() / ((xs - xs.mean()) ** 2).sum()
             beta[rows, k] = slope
-    return beta
+            u = ys - slope * xs                              # D07: u(j,k) = r(j,k) - beta x r_f(j)
+            sd = float(np.std(u, ddof=1))
+            if np.isfinite(sd) and sd > 0:
+                sigma[rows, k] = sd
+    return (beta, sigma) if with_sigma else beta
 
 
 def _formation(p, d, k, F, trading_hours, fund=None):
@@ -210,7 +220,7 @@ def _formation(p, d, k, F, trading_hours, fund=None):
 def _ref_residual(p, prm, trading_hours=False):
     D, B, K = p.o.shape
     F, H = prm["formation_sessions"], prm["hold_sessions"]
-    beta = _betas(p, prm["beta_window"], prm["beta_min_sessions"])
+    beta, sigma1 = _betas(p, prm["beta_window"], prm["beta_min_sessions"], with_sigma=True)
     vix = p.aux.get("VIX")
     stress_ok = np.ones(D, dtype=bool)
     if prm.get("stress_only"):
@@ -239,7 +249,13 @@ def _ref_residual(p, prm, trading_hours=False):
             e = R - beta[d, k] * Rf
             if not np.isfinite(e):
                 continue
-            score[k] = e if prm["signal"] == "residual" else R
+            if prm["signal"] == "standardized":
+                sigma5 = math.sqrt(F) * sigma1[d, k]
+                if not np.isfinite(sigma5):
+                    continue
+                score[k] = e / sigma5
+            else:
+                score[k] = e if prm["signal"] == "residual" else R
         cands = [k for k in score if not (k in exit_at and exit_at[k] > d)]
         cands.sort(key=lambda k: (score[k], p.keys[k]))
         picks = cands[:prm["picks_per_session"]]
@@ -450,10 +466,60 @@ def _ref_night(p, prm):
     return W, N
 
 
+def _ref_predicted(p, prm):
+    D, B, K = p.o.shape
+    ex = p.known["exdate"]
+    W = np.zeros((D, B, K))
+    N = np.zeros((D, K))
+
+    import bisect
+    paid_by_key = [[j for j in range(D) if p.dividend[j, k] > 0] for k in range(K)]
+
+    def last_four(d, k):
+        paid = paid_by_key[k][:bisect.bisect_right(paid_by_key[k], d)]
+        return paid[-4:] if len(paid) >= 4 else None
+
+    since = {}
+    for d in range(D):
+        sold = []
+        if d < D - 1:
+            for k in list(since):
+                if ex[d + 1, k] == 1 or d - since[k] >= prm["max_hold_sessions"]:
+                    sold.append(k)
+                    del since[k]
+        cands = {}
+        for k in range(K):
+            if k in since or k in sold or p.U[d, k] != 1:
+                continue
+            P = _last_trade(p.c[d, :, k], _L(p, d))
+            four = last_four(d, k)
+            if not np.isfinite(P) or four is None:
+                continue
+            D4, D1 = four[0], four[-1]
+            predicted = D4 + prm["year_sessions"]
+            if d != predicted - prm["lead_sessions"]:
+                continue
+            if not prm["cycle_min_sessions"] <= predicted - D1 <= prm["cycle_max_sessions"]:
+                continue
+            if d + 1 >= D or ex[d + 1, k] != 0:
+                continue
+            Y = 4 * p.dividend[D1, k] / (P * np.prod(p.split[D1 + 1:d + 1, k]))
+            if np.isfinite(Y):
+                cands[k] = Y
+        free = prm["max_positions"] - len(since)
+        for k in sorted(cands, key=lambda k: (-cands[k], p.keys[k]))[:max(free, 0)]:
+            since[k] = d
+        for k in since:
+            N[d, k] = 1 / prm["max_positions"]
+    for d in range(D - 1):
+        W[d + 1, :p.n_bars[d + 1]] = N[d]
+    return W, N
+
+
 REFERENCES = {"sector_residual_reversal": lambda p, prm: _ref_residual(p, prm, trading_hours=False),
               "trading_hours_residual_reversal": lambda p, prm: _ref_residual(p, prm, trading_hours=True),
               "rsi2_pullback_uptrend": _ref_rsi2, "dividend_run_up": _ref_dividend,
-              "night_winners_night_only": _ref_night}
+              "night_winners_night_only": _ref_night, "predicted_dividend_run_up": _ref_predicted}
 
 
 # =====================================================================================================================
@@ -461,7 +527,7 @@ REFERENCES = {"sector_residual_reversal": lambda p, prm: _ref_residual(p, prm, t
 # =====================================================================================================================
 def test_the_registry_builds_every_run_of_the_slate():
     runs = _runs()
-    assert len(runs) == 19
+    assert len(runs) == 22                              # 19 in round 1, and the second tries D06 to D08
     assert sorted({r["strategy"] for r in runs}) == sorted(rules.REGISTRY)
     for run in runs:
         rule = rules.make(run["strategy"], run["params"])
@@ -474,9 +540,15 @@ def test_the_registry_builds_every_run_of_the_slate():
     assert neighbour["params"]["hold_sessions"] == 10 and neighbour["params"]["signal"] == "residual"
 
 
+@pytest.fixture(scope="module")
+def long_panel():
+    """Long enough for D08: four past dividends and 242 sessions before its first entry."""
+    return league_panel(D=430, K=14, seed=1, start="2017-01-03")
+
+
 @pytest.mark.parametrize("run_id", ["D01", "D01.n1", "D01.n2", "D01.n3", "D01.n4", "D02", "D02.n1", "D02.n2",
                                     "D02.n3", "D03", "D03.n1", "D03.n2", "D04", "D04.n1", "D04.n2", "D05", "D05.n1",
-                                    "D05.n2", "D05.n3"])
+                                    "D05.n2", "D05.n3", "D06", "D07"])
 def test_each_run_matches_the_slow_copy_of_its_draft(panel, run_id):
     run = [r for r in _runs() if r["id"] == run_id][0]
     rule = rules.make(run["strategy"], run["params"])
@@ -491,6 +563,8 @@ def test_each_run_matches_the_slow_copy_of_its_draft(panel, run_id):
 def test_every_run_passes_the_look_ahead_test(panel):
     failures = {}
     for run in _runs():
+        if run["id"] == "D08":
+            continue                                    # needs a longer panel: tested below
         rule = rules.make(run["strategy"], run["params"])
         out = leak.check(rule, panel, max_change_points=250, deep_days=2, idle_days=1)
         if not out["ok"]:
@@ -558,3 +632,139 @@ def test_monthly_betas_recover_a_known_slope():
     np.testing.assert_allclose(beta, _betas(p), rtol=0, atol=1e-12, equal_nan=True)
     late = p.days.month >= 7
     assert np.isfinite(beta[late, :5]).all() and np.isnan(beta[:60]).all()
+
+
+# =====================================================================================================================
+# the second tries (D06 to D08)
+# =====================================================================================================================
+def _run(run_id):
+    return [r for r in _runs() if r["id"] == run_id][0]
+
+
+def test_d06_is_d04s_class_with_the_one_year_window(panel):
+    d06, d04n1 = _run("D06"), _run("D04.n1")
+    assert d06["strategy"] == d04n1["strategy"] == "night_winners_night_only"
+    assert d06["params"] == d04n1["params"]
+    a = rules.make(d06["strategy"], d06["params"]).weights(panel.for_rules())
+    b = rules.make(d04n1["strategy"], d04n1["params"]).weights(panel.for_rules())
+    assert all(np.array_equal(x, y) for x, y in zip(a, b))
+
+
+@pytest.fixture(scope="module")
+def wide_panel():
+    """40 keys with different residual volatilities: more eligible keys than D01's 20 places, so rankings matter."""
+    return league_panel(D=280, K=40, seed=3, idio_spread=True)
+
+
+def test_d07_keeps_d01s_rankings_and_adds_the_standardized_one(wide_panel):
+    p = wide_panel
+    view = p.for_rules()
+    d07 = rules.make("sector_residual_reversal", _run("D07")["params"])
+    assert d07.params["signal"] == "standardized"
+    W7, N7 = d07.weights(view)
+    W1, N1 = rules.make("sector_residual_reversal", _run("D01")["params"]).weights(view)
+    W7_ref, N7_ref = _ref_residual(p, d07.params, trading_hours=False)
+    assert np.array_equal(N7, N7_ref) and np.array_equal(W7, W7_ref)
+    assert not np.array_equal(N7, N1)                 # a different ranking ...
+    assert ((N7 > 0).sum(axis=1) <= 20).all() and set(np.unique(N7)) <= {0.0, 0.05}
+    first7, first1 = (int(np.flatnonzero((x > 0).any(axis=1))[0]) for x in (N7, N1))
+    assert first7 == first1                           # ... on the same eligible set (sigma5 exists where beta does)
+    # dividing by the residual volatility moves the picks towards the quiet keys (low index = low volatility)
+    held7 = (N7 > 0).sum(axis=0)
+    held1 = (N1 > 0).sum(axis=0)
+    quiet = np.arange(p.o.shape[2]) < 20
+    assert held7[quiet].sum() > held1[quiet].sum()
+    with pytest.raises(ValueError, match="signal"):
+        rules.make("trading_hours_residual_reversal", {"signal": "standardized"})
+
+
+def test_d08_matches_its_slow_copy_and_trades_as_written(long_panel):
+    p = long_panel
+    run = _run("D08")
+    rule = rules.make(run["strategy"], run["params"])
+    W, N = rule.weights(p.for_rules())
+    W_ref, N_ref = _ref_predicted(p, rule.params)
+    assert np.array_equal(N, N_ref) and np.array_equal(W, W_ref)
+    engine.checked(W, N, p)
+    ex = p.known["exdate"]
+    prev = np.r_[np.zeros((1, N.shape[1])), N[:-1]]
+    entries = list(zip(*np.nonzero((N > 0) & (prev == 0))))
+    assert len(entries) >= 5
+    for d, k in entries:
+        paid = np.flatnonzero(p.dividend[:d + 1, k] > 0)
+        assert d == paid[-4] + 252 - 10                # ten sessions before the predicted ex-date
+        held = np.flatnonzero(N[d:, k] == 0)
+        last = d + int(held[0]) - 1 if len(held) else len(p.days) - 1
+        assert last - d <= 9                           # sold at the latest ten sessions after the purchase
+        if last < len(p.days) - 1:
+            sold_on = last + 1
+            assert ex[sold_on + 1, k] == 1 or sold_on - d == 10   # before the flagged session, or the cap
+
+
+def test_d08_passes_the_look_ahead_test(long_panel):
+    rule = rules.make("predicted_dividend_run_up", _run("D08")["params"])
+    out = leak.check(rule, long_panel, max_change_points=300, deep_days=2, idle_days=1)
+    assert out["ok"], out["failures"][:3]
+    assert out["change_points_total"] > 0
+
+
+def test_d08_refuses_settings_it_was_not_written_for():
+    with pytest.raises(ValueError):
+        rules.make("predicted_dividend_run_up", {"predict_from": "previous_gap"})
+    with pytest.raises(ValueError):
+        rules.make("predicted_dividend_run_up", {"exit_at": "ex_close"})
+
+
+def _real_panel_or_skip(a, b):
+    from qlab.data import stocks as stockdata
+    from qlab.stocks import actions
+    from qlab.stocks.panel import build_stock_panel
+    if not stockdata.MANIFEST15.exists():
+        pytest.skip("no 15-minute files stored")
+    import json as _json
+    recorded = _json.loads(stockdata.MANIFEST15.read_text())
+    years = {k.split("/")[1] for k in recorded}
+    if not {"2016", "2017"} <= years or not actions.CORRECTIONS_FILE.exists():
+        pytest.skip("the 2016-2017 15-minute files are not stored")
+    try:
+        return build_stock_panel(a, b, bar_minutes=30, history_from="2016-01-04")
+    except Exception as exc:  # noqa: BLE001 - a partial store is a reason to skip, not a failure
+        pytest.skip(f"the real panel cannot be built: {exc}")
+
+
+@pytest.fixture(scope="module")
+def real_panel():
+    return _real_panel_or_skip("2016-04-01", "2017-09-29")
+
+
+def test_d07_and_d08_match_their_slow_copies_on_real_data(real_panel):
+    """Real prices, weights only (no returns): 2016-01-04 to 2017-09-29, about 440 sessions."""
+    p = real_panel
+    for run_id, ref in (("D07", lambda q, prm: _ref_residual(q, prm, trading_hours=False)),
+                        ("D08", _ref_predicted)):
+        rule = rules.make(_run(run_id)["strategy"], _run(run_id)["params"])
+        W, N = rule.weights(p.for_rules())
+        W_ref, N_ref = ref(p, rule.params)
+        assert np.array_equal(N, N_ref), f"{run_id} differs on {np.argwhere(N != N_ref)[:5].tolist()}"
+        assert np.array_equal(W, W_ref)
+        assert (N > 0).any()
+
+
+def test_the_residuals_are_centred_on_real_data(real_panel):
+    """A regression check for engine notes P15: with a fund's daily prices on another scale than its bars, the fund's
+    return to 15:30 was about +100% every session and every residual of five sectors was about -beta."""
+    p = real_panel.for_rules()
+    last_bar = p.close_bars() - 1
+    n_f, O_f, C_f, P_f = rules._fund_arrays(p, last_bar)
+    y_f = (1 + n_f) * P_f / O_f - 1
+    assert np.nanmax(np.abs(y_f)) < 0.15
+    r = rules.daily_returns(p.night, p.O, p.C)
+    beta = rules.monthly_betas(p, r, rules.daily_returns(n_f, O_f, C_f), 120, 80)
+    rule = rules.make("sector_residual_reversal", {})
+    R, R_f = rule._formation(p, rules.last_trade_by(p.c, last_bar), P_f, n_f, O_f, C_f)
+    e = R - beta * rules._gather(R_f, p.sector)
+    ok = (p.U == 1) & (p.sector >= 0) & np.isfinite(e)
+    assert ok.sum() > 10_000
+    assert abs(float(e[ok].mean())) < 0.001
+    by_sector = [abs(float(e[ok & (p.sector == s)].mean())) for s in range(9) if (ok & (p.sector == s)).any()]
+    assert len(by_sector) == 9 and max(by_sector) < 0.005

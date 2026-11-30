@@ -1,16 +1,17 @@
-# Reconciliation: how the five league-4 drafts were read into code (`qlab/stocks/rules.py`)
+# Reconciliation: how the league-4 drafts were read into code (`qlab/stocks/rules.py`)
 
 Written 2026-11-29 by the engine's builder, before any league-4 rule was run on returns. Paper trading only. The
 drafts (D01 to D05, with this folder's README and the lead's addendum) are the specification; where a sentence could
 be read two ways, the code takes the reading that can only make a rule's results worse (or trade less), never better,
 and says so here. The builder's tests are `tests/test_league4_build.py`: each run is compared with a slow copy written
 from its draft's text, and every baseline and neighbour passes `qlab.stocks.leak.check`. The independent tests from the
-drafts alone are in `tests/test_league4_spec.py` (not read by the builder).
+drafts alone are in `tests/test_league4_spec.py` (not read by the builder). The second tries, D06 to D08, were added
+later the same day and have their own section below.
 
 `make(strategy, params)` builds a rule from a draft's `strategy` field; the runner's `slate()` merges a neighbour's
 params over the baseline's, so a neighbour replaces only the keys it names.
 
-## For all five
+## For all the drafts
 
 - **G1. L(d) and P(d,k)** are the drafts' own: L(d) = `close_bars()[d] - 1` (bar 11 of 13, bar 5 of 7), and P is the
   last finite close in bars 0 to L(d).
@@ -90,11 +91,93 @@ params over the baseline's, so a neighbour replaces only the keys it names.
 3. **"Session d+1 exists"**: no pick on the panel's last session.
 4. **The ex-date test** needs `known["exdate"][d+1] = 0` exactly.
 
+## D06 to D08 (the second tries)
+
+Written later on 2026-11-29, after the fund-price correction (`ENGINE-NOTES.md`, P15), on the drafts as committed. Items
+G1 to G6 apply to all three. The three drafts are written closely and leave few real choices. Each reading below either
+follows the text, or, where the text allows two readings, takes the one that can only remove trades. Tests:
+`tests/test_league4_build.py` checks each rule against a slow copy (D06 and D07 on the synthetic panel; D08 on a longer
+one, 430 sessions; D07 and D08 also on 440 real sessions), the look-ahead test, and the behaviours below.
+
+### D06 (night winners over 252 nights)
+
+1. **D04's class and D04's readings.** D06's params are D04.n1's: 252 nights, at least 240 of them present, 20 picks,
+   ex-date nights skipped. So D06 runs D04's code, and its weights equal D04.n1's on any panel (tested). D04 items 1 to
+   4 apply unchanged. On round 2's panel, whose nights start on 2016-01-04, every key has its full window from the first
+   session of 2020.
+
+### D07 (the standardized residual)
+
+1. **σ1's sessions** are exactly the beta's J(m,k): the panel sessions among the 120 before the month's first session
+   where both r and r_f are finite. They are found in the same pass as β, and nothing is filled in.
+2. **u has no intercept,** as the draft writes it: u = r − β × r_f. Its sample standard deviation (n − 1 in the
+   denominator) equals that of the regression's residuals, so this is the draft's text, not a choice.
+3. **σ5 = √F × σ1,** with F = `formation_sessions` (5), fixed for the month together with β.
+4. **Eligibility.** A key needs a finite β, a σ1 that is finite and above 0, a finite e and a finite z; otherwise it is
+   not eligible that session. Each condition can only remove keys. On real data σ5 is defined wherever β is, so the
+   eligible set is D01's, as the draft says. D07's first pick is on D01's first session (tested).
+5. **Ranking.** z lowest first, ties by key name (G5). Everything else is D01's code path, renewals included, so D01's
+   items 1 to 5 apply.
+6. **Scope.** Only D01's class accepts `signal: standardized`. D05's class refuses it, because no draft asks for a
+   standardized D05.
+7. **Arithmetic.** σ1 comes from vectorized sums; the slow copy uses `np.std(ddof=1)`. They give the same weights on
+   440 real sessions (2016-01-04 to 2017-09-29) and on the synthetic panels.
+
+### D08 (the predicted dividend run-up)
+
+1. **Dividend sessions** are the panel's sessions with `dividend > 0`, up to and including d, whatever U was (the
+   draft: "They do not depend on U"). A dividend on session d itself is D1. The panel's dividends start on 2016-01-04,
+   so a key needs four of them on the panel: no dividend before the panel's first session is assumed.
+2. **The prediction** is p = D4 + 252 panel sessions (G4). The entry session is d = p − 10, that is d − D4 = 242. The
+   cycle test is 50 ≤ p − D1 ≤ 75, with D1 to D4 taken as of d.
+3. **The yield** Y uses j* = D1 and the splits after D1 up to d; a split field that is missing or not above 0 counts as
+   1. A key without a finite Y is not a candidate. With a finite 15:30 price this never happens, so it cannot change a
+   trade.
+4. **Exits come first.** At the close of d a held key is sold if `known["exdate"][d+1]` is exactly 1, or if d is the
+   tenth session after its purchase. A NaN flag never triggers the first exit; the cap still does.
+5. **The panel's last session.** Nothing is sold on it (G4), the cap included, and nothing is bought, because there is
+   no session d+1 to check. A trade still open there stays held to the end, as the draft says. On round 2's panel this
+   is 14 trades.
+6. **Candidates** need U = 1, a finite P, the entry day, the cycle test and a flag of exactly 0 on d+1 (a NaN flag
+   blocks the entry, G6). They must be neither held after step 1 nor sold at this close.
+7. **Places** are 20 less the keys held after step 1's sales. When there are more candidates, the highest Y goes
+   first, with ties by key name.
+8. **Settings.** `predict_from` accepts only `four_quarters_back` and `exit_at` only `last_cum_close`, the only values
+   the draft defines. Any other value is refused, not guessed.
+
 ## What the runner should know
 
-- `qlab/research/league4.py`'s `data_fingerprint` does not include the corrections table
-  (`data/reference/sp500/action_corrections.csv`), and `cards.code_sha()` does not mark the table as a dirty change;
-  a panel now records it in `meta["corrections_sha"]` (and `corporate_actions` in `attrs["corrections_sha"]`), so the
-  runner can add it to its fingerprint.
+- **The seven round-1 runs that read a fund's bars must be run again** (`ENGINE-NOTES.md`, P15; `SIGNAL-COUNTS.md`,
+  correction).
+  - **The runs:** D01, D01.n2, D01.n3, D01.n4, D05, D05.n2 and D05.n3. Their round-1 results came from fund prices on
+    the wrong scale. The other twelve runs are unaffected.
+  - **The premise of D07 is gone.** On the corrected panel D01 renews 9% of its picks, not 86%. D07's premise is the
+    renewals and the "same jumpy names", which `APPROVED.md` records. Whether D07 should stay D01's second try is the
+    lead's call.
+  - **What changed.** The fix is in `qlab/stocks/panel.py`, so the code fingerprint changes. The bar cache and
+    `data_fingerprint` do not, so neither would notice the change by itself.
+  - **A gap in the fingerprint.** `data_fingerprint` covers the keys' files, the top-200 table, the corrections table
+    and the spreads, but not the 21 funds' daily files or one-minute files, which every panel reads (`ref`, the sectors,
+    SPY). A changed fund file would not change it.
+- **Round 2's slice starts with no position, and a position carried in from the history breaks it.**
+  - **How.** `run_scored` cuts the panel at the scored start and keeps the rule's weights from there on. A position
+    bought in the history and still held at the first scored session then looks like a purchase at the official open
+    of that session. It is charged the open's cost and does not earn the night before. Where the key left the universe
+    at the turn of the month, the engine refuses the slice.
+  - **Which rules.** D07 carries 20 positions into 2020-01-02, and two of them (LYB, ROST) have U = 0 that day. So
+    D07's round-2 run stops with "entering outside the universe" as the runner stands. D08 carries 10, all in the
+    universe, and passes; D06 carries none. Round 1 never met this, because its history had no universe.
+  - **The builder's suggestion: start the scored slice flat.** Drop every run of weight that began before the scored
+    start from the scored weights, until it ends. Round 2 then holds only what it bought in round 2, and nothing is
+    invented at an open. D07 would start with 4 positions and fill to 20 over five sessions; D08 would lose 10 trades.
+    The counts of trades bought in round 2 are in `SIGNAL-COUNTS.md`: 1,891 for D07, 903 for D08. Both are well above
+    300.
+  - **The other ways.** Exempt the first bar of a slice from the universe check, and say whether a carried position
+    pays the open. Or start the slice at the last history close. Each changes what round 2 measures, so it is the
+    lead's choice. The runner is not changed here.
+
+- (Resolved since.) `data_fingerprint` did not include the corrections table
+  (`data/reference/sp500/action_corrections.csv`); it does now, and a panel records the table's version in
+  `meta["corrections_sha"]` (and `corporate_actions` in `attrs["corrections_sha"]`).
 - For D01, D02 and D05 the look-ahead test's 80-session short panels are too short for the 120-session beta or the
   200-session history, so most points fall back to the 400-session panel (correct, slower).

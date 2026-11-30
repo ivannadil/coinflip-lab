@@ -70,6 +70,9 @@ DRAFT_FILES = {
     "D03": "D03-dividend-run-up.md",
     "D04": "D04-night-winners-at-night.md",
     "D05": "D05-trading-hours-residual-fall.md",
+    "D06": "D06-night-winners-one-year.md",
+    "D07": "D07-standardized-sector-residual-reversal.md",
+    "D08": "D08-predicted-dividend-run-up.md",
 }
 # Each draft's front matter, copied by hand (test_params_are_the_drafts checks the copy against the files).
 BASE = {
@@ -91,6 +94,18 @@ BASE = {
         "bar_minutes": 30, "component": "trading_hours", "signal": "residual", "formation_sessions": 5,
         "hold_sessions": 5, "picks_per_session": 4, "max_positions": 20, "beta_window": 120,
         "beta_min_sessions": 80}),
+    # the second tries (no neighbours): D06 is D04's class, D07 is D01's class with a third signal
+    "D06": ("night_winners_night_only", {
+        "bar_minutes": 30, "window_nights": 252, "min_present_share": 0.95, "picks": 20,
+        "skip_exdate_nights": True}),
+    "D07": ("sector_residual_reversal", {
+        "bar_minutes": 30, "signal": "standardized", "formation_sessions": 5, "hold_sessions": 5,
+        "picks_per_session": 4, "max_positions": 20, "beta_window": 120, "beta_min_sessions": 80,
+        "stress_only": False, "rising_sectors_only": False}),
+    "D08": ("predicted_dividend_run_up", {
+        "bar_minutes": 30, "predict_from": "four_quarters_back", "year_sessions": 252, "lead_sessions": 10,
+        "max_hold_sessions": 10, "exit_at": "last_cum_close", "cycle_min_sessions": 50, "cycle_max_sessions": 75,
+        "max_positions": 20}),
 }
 NEIGHBOURS = {
     "D01": {"raw": {"signal": "raw"}, "hold10": {"hold_sessions": 10, "picks_per_session": 2},
@@ -100,6 +115,7 @@ NEIGHBOURS = {
     "D04": {"year": {"window_nights": 252}, "week": {"window_nights": 5}},
     "D05": {"raw": {"signal": "raw"}, "today": {"formation_sessions": 1},
             "hold10": {"hold_sessions": 10, "picks_per_session": 2}},
+    "D06": {}, "D07": {}, "D08": {},
 }
 VARIANTS = [(dr, None) for dr in BASE] + [(dr, v) for dr in NEIGHBOURS for v in NEIGHBOURS[dr]]
 
@@ -190,6 +206,7 @@ class Market:
         self.U = np.ones((D, K))
         self.sector = np.zeros((D, K))
         self.exdate = None                            # default: split != 1, dividend > 0 or spin-off > 0
+        self.exdate_nan = []                          # (d, k) cells of known["exdate"] set to NaN
         self.no_trade = np.zeros((D, K), dtype=bool)  # no trade in bars 0..L(d)
         self.no_open = np.zeros((D, K), dtype=bool)   # the official open is missing (night and r of d undefined)
         self.no_close = np.zeros((D, K), dtype=bool)  # the official close is missing
@@ -282,7 +299,10 @@ class Market:
         exdate = self.exdate
         if exdate is None:
             exdate = ((self.split != 1) | (self.dividend > 0) | (self.spin > 0)).astype(float)
-        known = {"exdate": np.asarray(exdate, dtype=float), "early_close": (self.n_bars < 13).astype(float)}
+        exdate = np.asarray(exdate, dtype=float).copy()
+        for d, k in self.exdate_nan:
+            exdate[d, k] = NAN
+        known = {"exdate": exdate, "early_close": (self.n_bars < 13).astype(float)}
         aux = {"VIX": np.asarray(self.vix, dtype=float).copy(), "rf": np.zeros(D)}
         return StockPanel(self.days, self.keys, o, h, l, c, v, O, C, self.n_bars.copy(), bar_minutes=30,
                           split=self.split.copy(), dividend=self.dividend.copy(), spin_value=self.spin.copy(),
@@ -414,6 +434,23 @@ class Facts:
                     out = sum((a - mx) * (b - my) for a, b in zip(xs, ys)) / sxx
             self._beta[key] = out
         return self._beta[key]
+
+    def resid_sigma(self, d, k, f, window=120, min_n=80):
+        """D07 Terms, "residual volatility": sigma1 = the sample standard deviation (n - 1) of
+        u(j) = r(j) - beta x r_f(j) over the beta's sessions J(m,k); None when beta is undefined or sigma1 is not
+        finite and above 0."""
+        beta = self.beta(d, k, f, window, min_n)
+        if beta is None:
+            return None
+        s0 = self.month0[d]
+        us = []
+        for j in range(max(0, s0 - window), s0):
+            xv, yv = self.rf(j, f), self.r(j, k)
+            if math.isfinite(xv) and math.isfinite(yv):
+                us.append(yv - beta * xv)
+        mu = sum(us) / len(us)
+        s1 = math.sqrt(sum((u - mu) ** 2 for u in us) / (len(us) - 1))
+        return s1 if math.isfinite(s1) and s1 > 0 else None
 
     def stress(self, d):                                 # D01 l.177-180
         vix = self.p.aux["VIX"]
@@ -559,6 +596,12 @@ def oracle_reversal(panel, component="total", signal="residual", formation_sessi
             if not (math.isfinite(R) and math.isfinite(Rf)):
                 continue
             if strong is not None and fund not in strong:
+                continue
+            if signal == "standardized":                 # D07: z = e / sigma5, sigma5 = sqrt(5) x sigma1
+                s1 = f.resid_sigma(d, k, fund, beta_window, beta_min_sessions)
+                if s1 is None:
+                    continue
+                eligible.append(((R - beta * Rf) / (math.sqrt(5.0) * s1), names[k], k))
                 continue
             eligible.append((R - beta * Rf if signal == "residual" else R, names[k], k))
         candidates = [e for e in eligible if not (e[2] in held and held[e[2]] > d)]
@@ -744,8 +787,71 @@ def oracle_d04(panel, window_nights=21, min_present_share=0.95, picks=20, skip_e
     return N
 
 
+def dividend_sessions(panel, d, k, n=4):
+    """D08 Terms: the n latest sessions j <= d with dividend[j,k] > 0, latest first (fewer if the panel has fewer)."""
+    out = []
+    for j in range(d, -1, -1):
+        if float(panel.dividend[j, k]) > 0:
+            out.append(j)
+            if len(out) == n:
+                break
+    return out
+
+
+def oracle_d08(panel, year_sessions=252, lead_sessions=10, max_hold_sessions=10, cycle_min_sessions=50,
+               cycle_max_sessions=75, max_positions=20, **_):
+    """D08 Rules (l.130-160): exits on tomorrow's flag or the ten-session cap; entries ten sessions before
+    p = D4 + 252; places by D1's trailing yield."""
+    f = Facts(panel)
+    D, K = f.D, f.K
+    names = panel.keys
+    ex = panel.known["exdate"]
+    held: dict[int, int] = {}                            # key -> session bought
+    N = np.zeros((D, K))
+    for d in range(D):
+        sold = set()
+        if d + 1 < D:                                    # on the panel's last session nothing is sold
+            for k, e in held.items():
+                if ex[d + 1, k] == 1 or d == e + max_hold_sessions:
+                    sold.add(k)
+        for k in sold:
+            del held[k]
+        candidates = []
+        if d + 1 < D:
+            for k in range(K):
+                if k in held or k in sold or panel.U[d, k] != 1 or not math.isfinite(f.P(d, k)):
+                    continue
+                divs = dividend_sessions(panel, d, k)
+                if len(divs) < 4:
+                    continue
+                d1, d4 = divs[0], divs[3]
+                pred = d4 + year_sessions
+                if d != pred - lead_sessions or not cycle_min_sessions <= pred - d1 <= cycle_max_sessions:
+                    continue
+                if not ex[d + 1, k] == 0:                # NaN blocks too
+                    continue
+                prod = 1.0
+                for j in range(d1 + 1, d + 1):
+                    prod *= float(panel.split[j, k])
+                candidates.append((-4.0 * float(panel.dividend[d1, k]) / (f.P(d, k) * prod), names[k], k))
+        free = max_positions - len(held)
+        for _, _, k in sorted(candidates)[:max(free, 0)]:
+            held[k] = d
+        for k in held:
+            N[d, k] = 1.0 / max_positions
+    return N
+
+
 def oracle(draft, variant, panel):
     p = params_of(draft, variant)
+    if draft == "D06":
+        return np.zeros(panel.o.shape), oracle_d04(panel, **p)
+    if draft == "D07":
+        N = oracle_reversal(panel, component="total", **p)
+        return W_after_closes(N, panel), N
+    if draft == "D08":
+        N = oracle_d08(panel, **p)
+        return W_after_closes(N, panel), N
     if draft == "D01":
         N = oracle_reversal(panel, component="total", **p)
         return W_after_closes(N, panel), N
@@ -962,6 +1068,54 @@ def random_night_market(seed=17, n_days=90, n_keys=26, start="2016-10-03") -> Ma
     return m
 
 
+def random_predicted_market(seed=43, n_days=330, n_keys=30, start="2016-01-04") -> Market:
+    """Payers for D08 from 2016-01-04: all but four keys are quarterly payers on one calendar (63 sessions apart
+    from session 3, so that 22 of them are candidates on session 245 and the 20 places decide), with the actual next dividends a little early, on time,
+    late or missing; a monthly payer, a payer with three dividends only, a semi-annual payer with a special one, a
+    payer of its own phase. Added: splits inside holding windows, NaN flags, keys out of the universe, sessions with
+    no trade by 15:30, a halt, an early close (2016-11-25, session 227)."""
+    rng = np.random.default_rng(seed)
+    keys = shuffled_keys("V", n_keys, rng)
+    m = Market(keys, n_days, start)
+    D = n_days
+    for k in range(n_keys):
+        g = rng.normal(0.0003, 0.01, D)
+        g[0] = 0.0
+        m.nt[:, k], m.u[:, k], m.w[:, k] = 0.3 * g, 0.6 * g, 0.1 * g
+    names = sorted(keys)
+    for n, name in enumerate(names):
+        k = m.i(name)
+        amount = rng.uniform(0.3, 1.6)
+        if n < n_keys - 4:
+            sessions = [3 + 63 * i for i in range(6)]
+            sessions[4] += int(rng.choice([-6, -3, -1, 0, 0, 0, 1, 2, 30]))     # the predicted one: early .. late
+            sessions[5] += int(rng.choice([-2, 0, 0, 1]))
+        elif n == n_keys - 4:
+            sessions = list(range(int(rng.integers(1, 21)), D, 21))
+        elif n == n_keys - 3:
+            sessions = [3, 66, 129]
+        elif n == n_keys - 2:
+            s0 = int(rng.integers(1, 30))
+            sessions = [s0, s0 + 126, s0 + 186, s0 + 252]
+        else:
+            s, sessions = int(rng.integers(1, 40)), []
+            while s < D:
+                sessions.append(s)
+                s += int(rng.integers(58, 69))
+        for x in sessions:
+            if 0 < x < D:
+                m.dividend[x, k] = round(amount * rng.uniform(0.9, 1.1), 4)
+    if D > 260:
+        m.split[250, m.i(names[0])] = 2.0                    # inside the window that opens on 245
+        m.split[246, m.i(names[1])] = 3.0                    # flagged the session after an entry day
+        m.exdate_nan += [(249, m.i(names[2])), (246, m.i(names[3]))]
+        m.U[245, m.i(names[4])] = 0
+        m.no_trade[245, m.i(names[5])] = True
+        m.halted[252, m.i(names[6])] = True
+    m.U[rng.integers(1, D, 25), rng.integers(0, n_keys, 25)] = 0
+    return m
+
+
 _PANELS: dict = {}
 
 
@@ -973,15 +1127,17 @@ def cached(name: str, make):
 
 def random_panel(draft: str, variant: str | None) -> StockPanel:
     """The random panel each draft's oracle comparison runs on."""
-    if draft in ("D01", "D05"):
+    if draft in ("D01", "D05", "D07"):
         return cached("reversal", random_reversal_market)
+    if draft == "D08":
+        return cached("predicted", random_predicted_market)
     if draft == "D02":
         if variant == "opens":
             return cached("pullback-opens", lambda: random_pullback_market(seed=19, n_keys=18, leavers_return=False))
         return cached("pullback", random_pullback_market)
     if draft == "D03":
         return cached("dividend", random_dividend_market)
-    if variant == "year":
+    if variant == "year" or draft == "D06":
         return cached("night-year", lambda: random_night_market(seed=23, n_days=290, start="2016-01-04"))
     return cached("night", random_night_market)
 
@@ -1012,6 +1168,25 @@ def calm_market(keys, sectors=None, betas=None, n_days=150, calm_from=103, seed=
             g[calm_from:] = 0.0
         m.u[:, k], m.w[:, k] = split_day(g)
     m.U[:] = 0.0
+    return m
+
+
+def noisy_market(keys, noise=None, sectors=None, betas=None, drift=None, n_days=160, calm_from=125, seed=21) -> Market:
+    """calm_market, with each key's own open-to-close noise (noise[key], a daily standard deviation, default 0.01)
+    and drift (drift[key], default 0) added before `calm_from`, so that its residual volatility sigma1 is about
+    noise[key]. A key with noise 0 and no drift is flat there: r = 0 exactly, beta 0 and sigma1 0."""
+    m = calm_market(keys, sectors=sectors, betas=betas, n_days=n_days, calm_from=calm_from, seed=seed)
+    rng = np.random.default_rng(seed + 1000)
+    for k, key in enumerate(m.keys):
+        u, w = m.u[:, k], m.w[:, k]
+        g = (1 + u) * (1 + w) - 1                       # the beta part placed by calm_market
+        s = (noise or {}).get(key, 0.01)
+        extra = rng.normal(0.0, 1.0, n_days) * s + (drift or {}).get(key, 0.0)
+        extra[0] = 0.0
+        extra[calm_from:] = 0.0
+        if s == 0 and not (drift or {}).get(key, 0.0):
+            g = np.zeros(n_days)
+        m.u[:, k], m.w[:, k] = split_day(g + extra)
     return m
 
 
@@ -1096,7 +1271,11 @@ def test_weights_obey_the_engine_rules(draft, variant):
 
 
 def leak_panel(draft: str, variant: str | None) -> StockPanel:
-    if draft in ("D01", "D05"):
+    if draft == "D08":
+        return cached("leak-predicted", lambda: random_predicted_market(seed=47, n_days=262, n_keys=24))
+    if draft == "D06":
+        return cached("leak-night-year", lambda: random_night_market(seed=37, n_days=258, n_keys=22, start="2016-01-04"))
+    if draft in ("D01", "D05", "D07"):
         return cached("leak-reversal", lambda: random_reversal_market(seed=31, n_days=128, n_keys=10))
     if draft == "D02":
         return cached("leak-pullback-" + str(variant == "opens"),
@@ -2434,3 +2613,289 @@ def test_d03_payer_twin_moves_each_trade_to_a_payer_without_an_exdate():
         assert all(panel.known["exdate"][j, k] == 0 for j in range(d + 1, min(e + 2, len(panel.days)))), \
             (panel.keys[k], d, e)
     assert np.allclose(Wt, W_after_closes(Nt, panel), rtol=0, atol=1e-12)
+
+
+# ====================================================================================================== D06
+def test_d06_window_is_252_nights_with_today_included():
+    """D06 (Terms, "Signal"): S over j = d-251 .. d, defined with at least 240 finite nights; nights before the
+    panel count as missing, so the first pick on a panel from 2016-01-04 is on session 240. N01 (1 bp a night)
+    earns 30% on the night into session 10: its mean puts it among the 20 on decisions 240 to 261 (the last whose
+    window holds night 10), not from 262 on."""
+    m = night_market(n_days=270)
+    m.nt[10, m.i("N01")] = 0.30
+    panel = m.panel()
+    W, N = weights(rule("D06"), panel)
+    assert (W == 0).all() and N[:240].sum() == 0 and len(held_on(N, panel, 240)) == 20
+    assert held_days(N, panel, "N01") == list(range(240, 262)), held_days(N, panel, "N01")
+    assert_same((W, N), oracle("D06", None, panel), panel, "D06")
+
+
+def test_d06_window_ignores_the_universe_and_a_nan_flag_blocks():
+    """D06 (Terms: "the window does not depend on U"; Decision step 1: known["exdate"][d+1] = 0 exactly, "a NaN
+    flag does not count as 0"). H1 (30 bp a night) is out of the universe on sessions 0-239: its nights still count
+    and it is held from 240. H2 (30 bp) has a NaN flag on session 250: not held on 249, held on 248 and 250."""
+    m = night_market(extra=("H1", "H2"), n_days=262)
+    m.U[:240, m.i("H1")] = 0
+    m.exdate_nan.append((250, m.i("H2")))
+    panel = m.panel()
+    assert math.isnan(panel.known["exdate"][250, m.i("H2")])
+    W, N = weights(rule("D06"), panel)
+    assert held_days(N, panel, "H1") == list(range(240, 261)), held_days(N, panel, "H1")
+    assert 249 not in held_days(N, panel, "H2") and {248, 250} <= set(held_days(N, panel, "H2"))
+    assert_same((W, N), oracle("D06", None, panel), panel, "D06")
+
+
+# ====================================================================================================== D07
+JULY20 = "2016-07-20"            # July's beta and sigma come from sessions 5 to 124
+
+
+def test_d07_ranks_the_residual_in_units_of_its_own_volatility():
+    """D07 (Terms, "standardized residual"; Decision step 2): z = e / sigma5, lowest first. CALM (daily residual
+    noise 0.2%) falls 2% against its fund; JUMPY (5%) falls 9%; F1..F3 (1%) fall 2.5%, 3% and 4%. In percent (D01)
+    the four lowest are JUMPY, F3, F2, F1; in units of their own five-session residual volatility (D07) they are
+    CALM (about -4.5), F3, F2 and F1, and JUMPY (about -0.8) is left out."""
+    keys = ["F2", "JUMPY", "F1", "CALM", "F3"]
+    m = noisy_market(keys, noise={"CALM": 0.002, "JUMPY": 0.05})
+    t = m.at(JULY20)
+    m.U[t] = 1
+    for key, g in (("CALM", -0.02), ("JUMPY", -0.09), ("F1", -0.025), ("F2", -0.03), ("F3", -0.04)):
+        m.plant(key, t - 1, day=g)
+    panel = m.panel()
+    W_want, N_want = oracle("D07", None, panel)
+    assert held_on(N_want, panel, t) == ["CALM", "F1", "F2", "F3"]
+    W, N = weights(rule("D07"), panel)
+    assert held_on(N, panel, t) == ["CALM", "F1", "F2", "F3"], held_on(N, panel, t)
+    assert held_days(N, panel, "CALM") == list(range(t, t + 5))
+    assert_same((W, N), (W_want, N_want), panel, "D07")
+    W1, N1 = weights(rule("D01"), panel)                 # D01's signal "residual" still ranks in percent
+    assert held_on(N1, panel, t) == ["F1", "F2", "F3", "JUMPY"], held_on(N1, panel, t)
+
+
+def test_d07_zero_volatility_or_no_beta_leaves_a_key_out():
+    """D07 (Terms: sigma5 undefined when beta is, or when sigma1 is not above 0; Decision step 1). Z never moved in
+    the 120 sessions before July (r = 0 exactly: beta 0, sigma1 0) and falls 8% on d-1: D01 buys it, D07 cannot rank
+    it. S misses 41 of its 120 returns (79 left: no beta, no sigma). F1..F4 fall 1% to 4%."""
+    keys = ["F3", "Z", "F1", "S", "F4", "F2"]
+    m = noisy_market(keys, noise={"Z": 0.0})
+    t = m.at(JULY20)
+    m.U[t] = 1
+    m.no_open[list(range(10, 51)), m.i("S")] = True
+    m.plant("Z", t - 1, day=-0.08)
+    m.plant("S", t - 1, day=-0.08)
+    fillers(m, ["F1", "F2", "F3", "F4"], t - 1)
+    panel = m.panel()
+    f = Facts(panel)
+    assert f.beta(t, m.i("Z"), "XLF") == 0.0 and f.resid_sigma(t, m.i("Z"), "XLF") is None
+    assert f.beta(t, m.i("S"), "XLF") is None
+    W, N = weights(rule("D07"), panel)
+    assert held_on(N, panel, t) == ["F1", "F2", "F3", "F4"], held_on(N, panel, t)
+    assert_same((W, N), oracle("D07", None, panel), panel, "D07")
+    W1, N1 = weights(rule("D01"), panel)
+    assert held_on(N1, panel, t) == ["F2", "F3", "F4", "Z"], held_on(N1, panel, t)
+
+
+def test_d07_sigma_divides_by_n_minus_1():
+    """D07 (Terms: sigma1 "with n(m,k) - 1 in the denominator"). A has 80 returns in its window (no open on 40
+    sessions), B has 120. Their falls are placed so that z_A = -2.000 and z_B = -2.002, so B takes the fourth place
+    behind X1..X3 (z -5 to -6). Divided by n instead, A's |z| would grow by 0.63% and B's by 0.42%, and A would take
+    it."""
+    keys = ["X2", "B", "X1", "A", "X3"]
+    m = noisy_market(keys)
+    t = m.at(JULY20)
+    m.U[t] = 1
+    m.no_open[list(range(20, 60)), m.i("A")] = True
+    f0 = Facts(m.panel())
+    target = {"A": -2.000, "B": -2.002, "X1": -5.0, "X2": -5.5, "X3": -6.0}
+    for key, z in target.items():
+        m.plant(key, t - 1, day=z * math.sqrt(5) * f0.resid_sigma(t, m.i(key), "XLF"))
+    panel = m.panel()
+    f = Facts(panel)
+    z = {key: (f.R(t, m.i(key), 5) - f.beta(t, m.i(key), "XLF") * f.Rf(t, "XLF", 5))
+         / (math.sqrt(5) * f.resid_sigma(t, m.i(key), "XLF")) for key in keys}
+    assert all(abs(z[key] - target[key]) < 1e-9 for key in keys), z
+    assert z["A"] / math.sqrt(79 / 80) < z["B"] / math.sqrt(119 / 120)          # the teeth: n would flip them
+    W, N = weights(rule("D07"), panel)
+    assert held_on(N, panel, t) == ["B", "X1", "X2", "X3"], held_on(N, panel, t)
+    assert_same((W, N), oracle("D07", None, panel), panel, "D07")
+
+
+def test_d07_sigma_is_taken_around_the_mean_of_the_residuals():
+    """D07 (Terms: u differs from the regression's residuals only by the intercept, so sigma1 is their standard
+    deviation). A drifted up 1% a session against its fund before July with little noise (0.2%): sigma1 about 0.2%
+    although u's root mean square is about 1%. A falls 2% (z about -4.5); B (noise 0.4%) falls 2.5% (about -2.8);
+    C, D, E (noise 1%) fall 3.5%, 2.8% and 2.3%. Picks: A, B, C, D. Measured by its root mean square A would be at
+    about -0.9 and left out."""
+    keys = ["E", "C", "A", "D", "B"]
+    m = noisy_market(keys, noise={"A": 0.002, "B": 0.004}, drift={"A": 0.01})
+    t = m.at(JULY20)
+    m.U[t] = 1
+    for key, g in (("A", -0.02), ("B", -0.025), ("C", -0.035), ("D", -0.028), ("E", -0.023)):
+        m.plant(key, t - 1, day=g)
+    panel = m.panel()
+    f = Facts(panel)
+    k = m.i("A")
+    beta = f.beta(t, k, "XLF")
+    us = [f.r(j, k) - beta * f.rf(j, "XLF") for j in range(5, 125)]
+    rms = math.sqrt(sum(u * u for u in us) / (len(us) - 1))
+    zA_rms = f.R(t, k, 5) / (math.sqrt(5) * rms)
+    zE = f.R(t, m.i("E"), 5) / (math.sqrt(5) * f.resid_sigma(t, m.i("E"), "XLF"))
+    assert zA_rms > zE                                   # the teeth: A would lose its place
+    W_want, N_want = oracle("D07", None, panel)
+    assert held_on(N_want, panel, t) == ["A", "B", "C", "D"]
+    W, N = weights(rule("D07"), panel)
+    assert held_on(N, panel, t) == ["A", "B", "C", "D"], held_on(N, panel, t)
+    assert_same((W, N), (W_want, N_want), panel, "D07")
+
+
+def test_d07_ties_go_to_the_key_name():
+    """D07 (Ties: key name, ascending). KA, KB and KC have the same returns at prices of $100, $200 and $50 (their
+    prices differ by powers of two, so every ratio is the same number): equal z. X1..X3 fall further; the last place
+    goes to KA."""
+    keys = ["KC", "X2", "KB", "X1", "KA", "X3"]
+    m = noisy_market(keys)
+    for key, price in (("KB", 200.0), ("KC", 50.0)):
+        m.u[:, m.i(key)], m.w[:, m.i(key)] = m.u[:, m.i("KA")], m.w[:, m.i("KA")]
+        m.start_price[m.i(key)] = price
+    t = m.at(JULY20)
+    m.U[t] = 1
+    for key in ("KA", "KB", "KC"):
+        m.plant(key, t - 1, day=-0.02)
+    for key, g in (("X1", -0.06), ("X2", -0.07), ("X3", -0.08)):
+        m.plant(key, t - 1, day=g)
+    panel = m.panel()
+    f = Facts(panel)
+    zs = {key: f.R(t, m.i(key), 5) / f.resid_sigma(t, m.i(key), "XLF") for key in ("KA", "KB", "KC")}
+    assert len(set(zs.values())) == 1, zs
+    W, N = weights(rule("D07"), panel)
+    assert held_on(N, panel, t) == ["KA", "X1", "X2", "X3"], held_on(N, panel, t)
+    assert_same((W, N), oracle("D07", None, panel), panel, "D07")
+
+
+# ====================================================================================================== D08
+QUARTERS = [10, 73, 136, 199]    # D4 = 10, D1 = 199: p = 262, the entry on 252
+
+
+def test_d08_enters_ten_sessions_before_the_predicted_exdate_and_exits_before_the_actual_one():
+    """D08 (Terms: p = D4 + 252; Decision steps 1, 2 and 4; "Which returns are earned"). Payers with dividends on
+    10, 73, 136 and 199 are bought at the close of 252 (p - 10) and differ in what comes next: ON pays on 262 (held
+    252..260, sold at the close of 261; the ex-date's night is not held), LATE on 263 (sold at the cap, 262), NONE
+    never (sold at the cap), EARLY on 257 (sold at 256: tomorrow's flag is read one session ahead), and SPLIT pays on
+    262 but splits on 256 (sold at 255: the flag cannot tell a split from a dividend)."""
+    keys = ["SPLIT", "NONE", "ON", "EARLY", "LATE"]
+    m = Market(keys, 290)
+    for key, nxt in (("ON", [262]), ("LATE", [263]), ("NONE", []), ("EARLY", [257]), ("SPLIT", [262])):
+        pay(m, key, QUARTERS + nxt)
+    m.split[256, m.i("SPLIT")] = 2.0
+    panel = m.panel()
+    W, N = weights(rule("D08"), panel)
+    expect = {"ON": 261, "LATE": 262, "NONE": 262, "EARLY": 256, "SPLIT": 255}       # the session sold
+    for key, sold in expect.items():
+        assert held_days(N, panel, key) == list(range(252, sold)), (key, held_days(N, panel, key))
+        k = m.i(key)
+        assert (W[253:sold + 1, :, k] == W20).all() and (W[sold + 1, :, k] == 0).all() and (W[252, :, k] == 0).all()
+    assert_same((W, N), oracle("D08", None, panel), panel, "D08")
+
+
+def test_d08_needs_four_past_dividends_in_a_quarterly_cycle():
+    """D08 (Terms: D1..D4 defined; the quarterly-cycle test 50 <= p - D1 <= 75, i.e. 177 <= D1 - D4 <= 202). All
+    pay again on 262. Bought on 252: B177 (10, 70, 130, 187), B202 (10, 80, 150, 212) and CAL (10, 75, 140, 195: gaps
+    65, 65, 55, whose previous gap would predict 250). Never bought: C176 (10, 70, 140, 186), C203 (10, 80, 150,
+    213), THREE (73, 136, 199), MONTHLY (every 21 sessions) and SEMI (10, 136)."""
+    calendars = {"B177": [10, 70, 130, 187], "B202": [10, 80, 150, 212], "CAL": [10, 75, 140, 195],
+                 "C176": [10, 70, 140, 186], "C203": [10, 80, 150, 213], "THREE": [73, 136, 199],
+                 "MONTHLY": list(range(10, 262, 21)), "SEMI": [10, 136]}
+    keys = ["SEMI", "C203", "B177", "THREE", "CAL", "MONTHLY", "B202", "C176"]
+    m = Market(keys, 290)
+    for key, sessions in calendars.items():
+        pay(m, key, sessions + [262])
+    panel = m.panel()
+    W, N = weights(rule("D08"), panel)
+    for key in ("B177", "B202", "CAL"):
+        assert held_days(N, panel, key) == list(range(252, 261)), (key, held_days(N, panel, key))
+    for key in ("C176", "C203", "THREE", "MONTHLY", "SEMI"):
+        assert held_days(N, panel, key) == [], (key, held_days(N, panel, key))
+    assert_same((W, N), oracle("D08", None, panel), panel, "D08")
+
+
+def test_d08_entry_needs_the_universe_a_trade_and_no_flag_tomorrow():
+    """D08 (Decision step 2): U[d] = 1, P finite, and known["exdate"][d+1] = 0 exactly; "a NaN flag also blocks the
+    entry". On QUARTERS' calendar (and paying on 262): UOUT is out of the universe on 252, NOTRADE has no trade by
+    15:30 on 252, BLOCK splits on 253 and NANF has a NaN flag on 253: none is bought. OK is."""
+    keys = ["NANF", "BLOCK", "OK", "NOTRADE", "UOUT"]
+    m = Market(keys, 290)
+    for key in keys:
+        pay(m, key, QUARTERS + [262])
+    m.U[252, m.i("UOUT")] = 0
+    m.no_trade[252, m.i("NOTRADE")] = True
+    m.split[253, m.i("BLOCK")] = 2.0
+    m.exdate_nan.append((253, m.i("NANF")))
+    panel = m.panel()
+    W, N = weights(rule("D08"), panel)
+    assert held_on(N, panel, 252) == ["OK"], held_on(N, panel, 252)
+    assert N[:, [m.i(k) for k in keys if k != "OK"]].sum() == 0
+    assert_same((W, N), oracle("D08", None, panel), panel, "D08")
+
+
+def test_d08_a_nan_flag_does_not_end_a_hold_but_the_cap_still_does():
+    """D08 (Decision step 1): "A NaN flag does not trigger the exit; the cap still does." NANH (QUARTERS, nothing
+    after) has a NaN flag on 257: held 252..261, sold at the cap on 262."""
+    m = Market(["NANH"], 290)
+    pay(m, "NANH", QUARTERS)
+    m.exdate_nan.append((257, 0))
+    panel = m.panel()
+    W, N = weights(rule("D08"), panel)
+    assert held_days(N, panel, "NANH") == list(range(252, 262)), held_days(N, panel, "NANH")
+    assert_same((W, N), oracle("D08", None, panel), panel, "D08")
+
+
+def test_d08_places_go_to_the_highest_trailing_yield_restated_for_splits():
+    """D08 (Terms, trailing yield with j* = D1; Decision step 3): at most 20 held; candidates by
+    Y = 4 x dividend[D1] / (P x splits since D1), highest first, ties by name. 22 payers on QUARTERS' calendar:
+    K01..K19 pay $1.20 to $1.56, TA and TB $1.00 each (identical: a tie), S pays $0.90 and splits 2 for 1 on 210, so
+    its D1 dividend is $0.45 a share on a price of about $48 (the lowest yield, about 3.7%; unrestated it would be the
+    highest, about 7.5%). Bought on 252: K01..K19 and TA."""
+    names = [f"K{i:02d}" for i in range(1, 20)] + ["TB", "TA", "S"]
+    keys = [names[i] for i in np.random.default_rng(12).permutation(len(names))]
+    m = Market(keys, 290)
+    for n, key in enumerate(names[:19]):
+        pay(m, key, QUARTERS + [262], 1.2 + 0.02 * n)
+    for key in ("TA", "TB"):
+        pay(m, key, QUARTERS + [262], 1.0)
+    pay(m, "S", QUARTERS + [262], 0.9)
+    m.split[210, m.i("S")] = 2.0
+    panel = m.panel()
+    f = Facts(panel)
+    y = {key: 4 * float(panel.dividend[199, m.i(key)]) / f.P(252, m.i(key)) for key in names}
+    restated = dict(y, S=y["S"] / 2)
+    assert min(restated, key=restated.get) == "S" and y["S"] == max(y.values()) and y["TA"] == y["TB"]
+    W, N = weights(rule("D08"), panel)
+    assert held_on(N, panel, 252) == sorted(names[:19] + ["TA"]), sorted(set(names) - set(held_on(N, panel, 252)))
+    assert_same((W, N), oracle("D08", None, panel), panel, "D08")
+
+
+def test_d08_nothing_is_sold_on_the_panels_last_session():
+    """D08 (Decision step 1: "On the panel's last session nothing is sold"). A (QUARTERS, nothing after) is bought on
+    252 on a panel whose last session, 262, is its cap session: it is still held at that close."""
+    m = Market(["A"], 263)
+    pay(m, "A", QUARTERS)
+    panel = m.panel()
+    W, N = weights(rule("D08"), panel)
+    assert held_days(N, panel, "A") == list(range(252, 263)), held_days(N, panel, "A")
+
+
+def test_d08_early_close_entry_needs_a_trade_by_1230():
+    """D08 (Terms, P(d,k) from bars 0..L(d)): the entry day 2017-07-03 is a 13:00 close. A and B are on a calendar
+    whose prediction falls ten sessions later; B trades only in bar 6 (12:30-13:00) that day: A is bought, B is
+    not."""
+    m = Market(["B", "A"], 400)
+    t = m.at("2017-07-03")
+    assert m.n_bars[t] == 7
+    d4 = t - 242
+    for key in ("A", "B"):
+        pay(m, key, [d4, d4 + 63, d4 + 126, d4 + 189, d4 + 252])
+    m.blank += [(t, b, m.i("B")) for b in range(6)]
+    panel = m.panel()
+    W, N = weights(rule("D08"), panel)
+    assert held_on(N, panel, t) == ["A"], held_on(N, panel, t)
+    assert held_days(N, panel, "A") == list(range(t, t + 9))
+    assert_same((W, N), oracle("D08", None, panel), panel, "D08")

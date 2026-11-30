@@ -1538,3 +1538,47 @@ def test_the_engine_charges_the_open_like_the_close():
         assert abs(res.daily_cost.iloc[2] - 0.5 * (0.6 + 0.35) * bp) < 1e-15          # the close, the next night
         t = res.trades.iloc[0]
         assert abs(t.ret - (t.gross - (open_bps + 0.35) * bp - (0.6 + 0.35) * bp)) < 1e-15
+
+
+# =====================================================================================================================
+# 10. the funds' official open and close on the bars' raw scale (engine notes P15)
+# =====================================================================================================================
+def test_later_splits_put_a_split_adjusted_daily_file_back_on_the_raw_scale():
+    idx = pd.DatetimeIndex(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"])
+    frame = pd.DataFrame({"open": [50.0, 50.5, 51.0, 51.5, 52.0], "split": [0.0, 2.0, np.nan, 1.5, 1.0]}, index=idx)
+    # a row's factor is the product of the split ratios of every later row (0 and blank: no split)
+    assert panel_mod._later_splits(frame).tolist() == [3.0, 1.5, 1.5, 1.0, 1.0]
+    assert panel_mod._later_splits(frame.drop(columns="split")).tolist() == [1.0] * 5
+
+
+def test_a_fund_whose_bars_and_daily_prices_differ_in_scale_is_refused():
+    D = 6
+    n_bars = np.array([B30] * 5 + [7])                                # an early close on the last day
+    o = np.full((D, B30), 50.0)
+    c = np.full((D, B30), 50.2)
+    O, C = np.full(D, 50.0), np.full(D, 50.2)
+    v = np.ones((D, B30))
+    panel_mod._check_fund_scale("XLU", FundRef(o, o, o, c, v, o, O, C, np.zeros(D), C / O - 1), n_bars)
+    halved = FundRef(o, o, o, c, v, o, O / 2, C / 2, np.zeros(D), C / O - 1)   # a 2-for-1 split adjusted away
+    with pytest.raises(panel_mod.FundScaleError, match="XLU"):
+        panel_mod._check_fund_scale("XLU", halved, n_bars)
+    none = np.full((D, B30), np.nan)
+    panel_mod._check_fund_scale("XLU", FundRef(none, none, none, none, v * 0, none, O / 2, C / 2, np.zeros(D),
+                                               C / O - 1), n_bars)          # no bars: nothing to compare
+
+
+def test_the_real_sector_funds_have_bars_on_the_scale_of_their_official_prices():
+    """Five sector funds split 2-for-1 on 2025-12-05 and the daily files are split-adjusted; the bars are raw."""
+    keys = ["AAPL", "ABBV", "XOM"]
+    funds_ok = all((minute_store.MINUTE_DIR / f / "2016.csv.gz").exists() for f in panel_mod.FUNDS)
+    if not (_recorded15(*(f"{k}/2016" for k in keys)) and funds_ok and
+            all(actions.all_adjusted_path(k).exists() for k in keys)):
+        pytest.skip("the 2016 15-minute files, fund minute files or c_all files are not all stored yet")
+    p = panel_mod.build_stock_panel("2016-04-01", "2016-06-30", keys=keys)
+    rows = np.arange(len(p.days))
+    for name in panel_mod.SECTOR_FUNDS:
+        f = p.ref[name]
+        for gap in (np.abs(f.o[:, 0] / f.O - 1), np.abs(f.c[rows, p.n_bars - 1] / f.C - 1)):
+            assert np.nanmedian(gap) < 0.002 and np.nanmax(gap) < 0.02, name
+    assert 45 < p.ref["XLU"].O[0] < 55                  # XLU traded near $49 on 2016-04-01, not near $24.70
+    assert 20 < p.ref["XLF"].O[0] < 25                  # XLF before the real-estate spin-off of 2016-09-19 (1.231)

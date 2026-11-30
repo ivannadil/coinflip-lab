@@ -74,6 +74,41 @@ class MissingStockData(FileNotFoundError):
     """A file the panel needs is not stored."""
 
 
+class FundScaleError(ValueError):
+    """A fund's bars and its official open and close are not on the same price scale."""
+
+
+FUND_SCALE_TOLERANCE = 0.02      # the largest median gap allowed between a fund's bars and its official open/close
+
+
+def _later_splits(frame: pd.DataFrame) -> pd.Series:
+    """For each row of a daily fund file: the product of the split ratios of every LATER row (1.0 after the last
+    split). An adjusted price times this is the raw price traded that day."""
+    if "split" not in frame.columns:
+        return pd.Series(1.0, index=frame.index)
+    ratio = frame["split"].astype(float)
+    ratio = ratio.where(ratio > 0, 1.0).fillna(1.0)                      # 0 or blank: no split that day
+    return ratio[::-1].cumprod()[::-1].shift(-1).fillna(1.0)
+
+
+def _check_fund_scale(name: str, fund: "FundRef", n_bars: np.ndarray) -> None:
+    """Refuse a fund whose first bar's open or last bar's close sits, in the median session, more than
+    FUND_SCALE_TOLERANCE away from its official open or close: a split-adjusted daily file read against raw bars.
+    A fund without bars (or without daily prices) is not checked."""
+    D = fund.o.shape[0]
+    if D == 0:
+        return
+    rows = np.arange(D)
+    last = np.clip(np.asarray(n_bars, dtype=np.int64) - 1, 0, fund.c.shape[1] - 1)
+    with np.errstate(all="ignore"):
+        gaps = {"open": np.abs(fund.o[:, 0] / fund.O - 1.0), "close": np.abs(fund.c[rows, last] / fund.C - 1.0)}
+    for what, gap in gaps.items():
+        gap = gap[np.isfinite(gap)]
+        if len(gap) and float(np.median(gap)) > FUND_SCALE_TOLERANCE:
+            raise FundScaleError(f"fund {name}: the bars are {float(np.median(gap)):.1%} away from the official {what} "
+                                 f"in the median session; the daily file and the bars are on different price scales")
+
+
 # ====================================================================================================== FundRef
 class FundRef:
     """One fund on the panel's grid: bars o, h, l, c, v, vw (D x B) and daily O, C, night, day (D)."""
@@ -565,7 +600,8 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
     keys defaults to every key with U = 1 on any session of the panel. A needed file that is not stored (a daily
     file, a c_all file, a 15-minute file of a year in the key's download plan, a fund's files) raises
     MissingStockData, unless allow_missing=True (for tests): then the panel is built with what there is and
-    `meta["missing"]` lists the rest. The builder refuses a panel that would need more than 3 GB (PanelTooLarge).
+    `meta["missing"]` lists the rest. The builder refuses a panel that would need more than 3 GB (PanelTooLarge),
+    and a fund whose bars and official open and close are on different price scales (FundScaleError, notes P15).
     meta also records "start" (the first scored session), "history_from", "end" and "corrections_sha" (the version
     of the corrections table the corporate actions used; the bar cache does not depend on it, the panel's split,
     dividend, spin_value, night and exdate fields do)."""
@@ -704,11 +740,18 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
             night_s, whole_s = exact_daily_returns(frame)
             fund_returns[fund] = whole_s.reindex(full).to_numpy(dtype=float)
             f = frame.reindex(days)
-            fo, fc = f["open"].to_numpy(dtype=float), f["close"].to_numpy(dtype=float)
+            # The daily file (Yahoo) is adjusted for splits and the one-minute bars are raw, so the official open
+            # and close are put back on the raw scale with the file's own `split` column: a price before a split
+            # times every later split ratio, as qlab.data.minute.check does (engine notes P15). Without this, five
+            # sector funds that split 2-for-1 on 2025-12-05 had bars at twice their open and close.
+            to_raw = _later_splits(frame).reindex(days).to_numpy(dtype=float)
+            fo = f["open"].to_numpy(dtype=float) * to_raw
+            fc = f["close"].to_numpy(dtype=float) * to_raw
             night = night_s.reindex(days).to_numpy(dtype=float)
             with np.errstate(all="ignore"):
                 dayr = fc / fo - 1.0
         ref[fund] = FundRef(*(fund_bar[f][:, :, fi] for f in FundRef.BAR), fo, fc, night, dayr)
+        _check_fund_scale(fund, ref[fund], n_bars)
     sector = _sectors(days, full, C_full, split_full, div_full, spin_full, fund_returns)
     known = _known(days, n_bars, B, keys, table, split, dividend, spin)
     aux = _aux(days)
