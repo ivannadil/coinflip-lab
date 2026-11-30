@@ -319,3 +319,17 @@ def test_check_sees_a_missing_first_stretch_and_thin_days(sandbox, monkeypatch):
     out = minute.check("THIN", expected_start="2024-01-02")
     assert out["sessions"] == 3 and out["sessions_with_no_bars"] == 1 and out["ok"] is False
     assert out["share_of_expected_minutes"] == pytest.approx(490 / 1170)
+
+
+def test_the_news_headlines_are_the_only_other_path_and_name_real_tickers():
+    """2026-11-30: the owner's yes to add the news filter opened Alpaca's news headlines (market data, data host); the
+    trading endpoints stay refused and every listed symbol must look like a ticker."""
+    assert minute._PATH.fullmatch("/v1beta1/news")
+    for bad in ("/v1beta1/news/../../v2/orders", "/v1beta1/news/streams", "/v1beta1/newsx", "/v2/orders",
+                "/v2/account", "/v2/positions", "/v1beta1/screener/stocks/movers"):
+        assert not minute._PATH.fullmatch(bad), bad
+        with pytest.raises(minute.MinuteDataError, match="outside"):
+            minute._get(bad, {"symbols": "AAPL"})
+    for bad in ({}, {"symbols": ""}, {"symbols": "AAPL,../x"}, {"symbols": "aapl"}):
+        with pytest.raises(minute.MinuteDataError):
+            minute._get("/v1beta1/news", bad)

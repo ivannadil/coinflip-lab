@@ -411,6 +411,8 @@ entries:
       downloaded, is research/bank/E001-plan.md (553 stocks over 128 months, 2,181 stock-years of bars to fetch).
       Once E001 is looked at, ranks 201 to 400 are spent for every change of D09 (R001 to R004); only a change
       registered in the same batch, before the look, can still be tested on them.
+      2026-11-30, 13:20 Pacific, the owner said to hold the look and add the news filter (R001) to the same batch
+      (E001-plan.md, "Changes to this plan").
   # ------------------------------------------------------------------------------------------------ rule (ideas)
   - id: R001
     lane: rule
@@ -430,7 +432,9 @@ entries:
       data, never a rescue of D09 on the data it failed on. The owner raised it again on 2026-11-30 ("unless it is
       falling on bad news... not just a company that just got caught up in a scandal"). Data, checked that day - Alpaca
       has a news feed, but the lab's data fence (qlab/data/minute.py) allows only bars, quotes and corporate actions,
-      so reading headlines needs the owner's yes (still data only, never orders).
+      so reading headlines needs the owner's yes (still data only, never orders). The owner said yes on 2026-11-30
+      ("We can hold and add the news filter"); it is to be tested in E001's batch, as its own card, written before
+      either result is seen.
   - id: R002
     lane: rule
     opened: '2026-11-30'

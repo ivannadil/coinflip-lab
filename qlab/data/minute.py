@@ -45,12 +45,14 @@ class MinuteDataError(RuntimeError):
 
 
 _SYMBOL = re.compile(r"[A-Z][A-Z0-9.\-]{0,9}")
-_PATH = re.compile(r"/v2/stocks/[A-Z][A-Z0-9.\-]{0,9}/(bars|quotes)|/v2/stocks/bars|/v1/corporate-actions")
+_PATH = re.compile(r"/v2/stocks/[A-Z][A-Z0-9.\-]{0,9}/(bars|quotes)|/v2/stocks/bars|/v1/corporate-actions|/v1beta1/news")
 # the second form: Alpaca's multi-symbol bars (`symbols=A,B,C`), the stock bot's way to read many tickers' bars in a
 # few requests; the third: the market-data corporate-actions endpoint (declared dividends, splits and spin-offs, past
 # and upcoming), for the ex-dates `known["exdate"]` may show ahead (docs/STOCK-BOT.md section 3). Both name their
 # tickers in `symbols`, and every one of them must look like a ticker.
-_MULTI = ("/v2/stocks/bars", "/v1/corporate-actions")
+# the fourth, since 2026-11-30 on the owner's yes ("We can hold and add the news filter"): Alpaca's news headlines,
+# for the news filter tested with E001 (research/bank/E001-plan.md). Still market data on the data host, never orders.
+_MULTI = ("/v2/stocks/bars", "/v1/corporate-actions", "/v1beta1/news")
 
 
 def _symbol(symbol: str) -> str:

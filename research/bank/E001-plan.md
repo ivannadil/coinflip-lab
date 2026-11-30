@@ -60,4 +60,14 @@ Nothing about the rule, the costs or the conditions changes after the look.
 
 ## Changes to this plan
 
-None.
+- **2026-11-30, 13:20 Pacific, before any of E001's data was downloaded, on the owner's "We can hold and add the news
+  filter":** the look is held so that a news-filtered D09 (bank entry R001, as its own card) can be tested in the
+  same batch, on the same stocks, before either result is seen. E001's own question, data and five conditions are
+  unchanged. The news-filtered version is judged by the bank's bar for any change (p at most 0.05 divided by the
+  changes of D09 tested so far, t of at least 3, its neighbours agreeing), which is far stricter, so the batch adds
+  little chance of a lucky pass. If its news data turns out unusable, E001 is looked at alone, as planned.
+- **2026-11-30, 13:30 Pacific, a data check (no result seen):** Alpaca's news feed, opened that day for this, starts on
+  2026-04-29 for every stock probed (Apple and Alaska Air, every March from 2017 to 2026: no headlines; Apple's first
+  is 2026-04-29, source fiscal.ai). It cannot mark news in 2016 to 2026, so it cannot test the filter here. The look
+  stays held while the owner chooses between scheduled-event dates from SEC filings (8-K item 2.02, earnings) and
+  looking at E001 alone.
