@@ -65,16 +65,41 @@ and red-teamers the card and the data, never your conclusion.
    stop and report it.
 
 3. **Review the live week first.** Read `reports/ops/notes.md`, the week's files in `reports/daily/`, and run
-   `Q monitor`. For each bot: what it decided against what its card says it should, paper results against
-   its expected range and its coin-flip control, anything the written kill rules require. Which order
+   `Q monitor`, `Q stockbot status` and `Q critic --write` (added 2026-11-30 on the owner's yes). The critic
+   holds every live bot, the stock bot included, against the range its own backtest gives for a stretch that
+   long, its coin-flip control and its stop rules; it writes `research/reviews/review-<date>.md` and a lesson in
+   `research/memory/lessons.yaml` for anything outside its range. Do not use its `--send`: your note in step 8
+   carries the summary. For each bot: what it decided against what its card says it should, paper results
+   against its expected range and its coin-flip control, anything the written kill rules require. Which order
    windows were skipped and why. Correlations between bots. Diagnose problems; do not change a running bot
    or the live code.
+
+   **Work the improvement bank** (`research/bank/README.md`, added 2026-11-30 on the owner's yes):
+   - `Q bank check` must pass; if it does not, fix the register (never the guard) before anything else.
+   - `Q bank incidents` lists what the bots recorded that no entry has taken up. Give each one a fix-lane entry
+     (status `open`: what went wrong, the one change, what it touches, the regression test it will need). Fixes
+     touch live code, which this sprint never edits: list each under "Needs you".
+   - Bring each watch entry's `sessions` up to date. One that has held for 60 sessions (or that a published
+     study backs) may become a rule-lane idea: one change, its reason written first, and test data the rule was
+     never judged on (`research/bank/spent-data.yaml`). Rule-lane changes are never tested without the owner's
+     yes: list them under "Needs you".
+
+   **First Saturday of each month: the monthly portfolio review** (added 2026-11-30 on the owner's yes). Before
+   any new research, follow `prompts/monthly-review.md` steps 1 and 3 to 6 as a review: the kill rules' outcomes,
+   the portfolio (equity, drawdown, how the bots move together, whether two bots are the same bet), the bots'
+   mechanisms, the process, and every third month `Q noise-test`. Do not apply a kill rule, change a stage or touch
+   a limit yourself: say what the written rules require under "Needs you". Write `reports/monthly/<yyyy-mm>.md`.
+   On that Saturday register fewer new cards if time is short.
 
 4. **Search the literature.** For the mechanism families the lab follows and one new family, run the keyword
    ladder with the literature scout. Open the sources; record them in `research/papers/` with their status.
    Look first for new evidence on effects already tested, then for mechanisms not yet looked at.
 
-5. **Choose and register.** Start at most six new hypothesis cards, ranked by strength of mechanism, data
+5. **Choose and register.** Before writing any card, run `Q memory search` with the mechanism's words and its
+   family (`research/memory/README.md`), and list the ids you checked under `memory_checked` in the card. A lesson
+   may shape a design, never a parameter. Prefer edges unlike the running bots' (other assets, other times of
+   day, other reasons someone is forced to trade): an edge that moves with the others adds risk, not safety.
+   Start at most six new hypothesis cards, ranked by strength of mechanism, data
    the lab really has, and how different the bet is from what is already in the registry. Never rank by how
    a backtest might look. Prefer conditions and intersections nobody has tested. Check the registry so a
    rejected idea is not proposed again with a filter. Write the cards (mechanism analyst), implement any new
@@ -89,7 +114,9 @@ and red-teamers the card and the data, never your conclusion.
 
 8. **Write it up.** Append to `RESEARCH_LOG.md`; update `PROJECT_STATUS.md` (including "Needs you") and the
    registry; write `reports/weekly/<date>.md` for a reader who is learning: what was read, what was tested,
-   what died and why, what (if anything) advanced, what the live week showed, what the next questions are.
+   what died and why, what (if anything) advanced, what the live week showed (the critic's line for each bot),
+   what changed in the improvement bank, on the first Saturday of the month the portfolio review, and what the
+   next questions are. The short note below names any bot outside its range and anything waiting on the owner.
    Copy that file to `/Users/ishanv/Desktop/Claude/coinflip-lab/weekly/<date>.md`, the owner's reading
    folder. Commit. Then send the short version on standard input through a quoted heredoc, in exactly this
    shape, so the shell leaves dollar signs and apostrophes alone (inside double quotes "$10,029.77" became
