@@ -462,10 +462,10 @@ def sample_spreads(first_year: int = 2016, last_year: int = 2026, per_year: int 
     return pd.read_csv(SPREAD_SAMPLES)
 
 
-def _quote_window(ticker: str, asof: str | None, day: pd.Timestamp, moment: str) -> dict | None:
+def _quote_window(ticker: str, asof: str | None, day: pd.Timestamp, moment: str, seconds: int | None = None) -> dict | None:
     from . import quotes
     start = pd.Timestamp(f"{day.date()} {moment}", tz=minute.NY).tz_convert("UTC")
-    end = start + pd.Timedelta(seconds=quotes.WINDOW_SECONDS)
+    end = start + pd.Timedelta(seconds=quotes.WINDOW_SECONDS if seconds is None else seconds)
     params = {"start": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "end": end.strftime("%Y-%m-%dT%H:%M:%SZ"),
               "limit": 10000, "feed": "sip", "sort": "asc"}
     if isinstance(asof, str) and asof:
@@ -575,3 +575,69 @@ def load_bars15(key: str, start: str | None = None, end: str | None = None) -> p
     if end:
         df = df[df.index < pd.Timestamp(end, tz=minute.NY) + pd.Timedelta(days=1)]
     return df
+
+
+# ---------------------------------------------------------------- what an opening-auction order costs
+
+AUCTION_SAMPLES = REF / "open_auction_samples_stocks.csv"
+AUCTION_SUMMARY = REF / "open_auction_bps_stocks.json"
+AUCTION_MOMENT = "09:30:00"          # the reference midquote: the first second of quotes after the bell
+AUCTION_SECONDS = 1                  # chosen 2026-11-29 as the shortest window (1, 2 or 5 s) with a valid quote for at
+                                     # least 95% of keys on a pilot session (2018-03-22, 40 keys: 95% for all three);
+                                     # the shortest window mixes in the least price movement after the open
+
+
+def sample_open_auction(first_year: int = 2016, last_year: int = 2021, verbose: bool = True) -> pd.DataFrame:
+    """How far the official open lies from the market's own price just after it (the owner's "Yes, both", 2026-11-29).
+
+    On the sessions of the stock spread sample (spread_samples_stocks.csv), for every key in that month's top 200: the
+    official open (the daily bar's open, the price an opening-auction order gets) and the time-weighted midquote over
+    the first second after 09:30:00 New York time. The effective half-spread |open - mid| / mid, in basis points, is the
+    price an auction order pays against the market's own price moments later, whichever side it is on. Appends to the
+    samples file and skips rows already there."""
+    from . import quotes
+    _guard()
+    top = top200()
+    spread = pd.read_csv(SPREAD_SAMPLES)
+    days = sorted(d for d in spread["date"].unique() if first_year <= int(d[:4]) <= last_year)
+    have = pd.read_csv(AUCTION_SAMPLES) if AUCTION_SAMPLES.exists() else pd.DataFrame(
+        columns=["key", "symbol", "date", "open", "mid", "quotes", "eff_half_spread_bps", "complete"])
+    seen = set(zip(have["key"], have["date"]))
+    asof_of = {k.split("/", 1)[1]: v.get("asof") for k, v in _manifest().items() if k.startswith("daily/")}
+    ticker_of = dict(zip(top["key"], top["ticker"]))
+    rows = []
+    for day in days:
+        keys = top.loc[top["month"] == day[:7], "key"]
+        for key in keys:
+            if (key, day) in seen:
+                continue
+            try:
+                o = float(load_daily(key)["o"].get(pd.Timestamp(day), np.nan))
+            except FileNotFoundError:
+                o = np.nan
+            res = (_quote_window(ticker_of[key], asof_of.get(key), pd.Timestamp(day), AUCTION_MOMENT, AUCTION_SECONDS)
+                   if np.isfinite(o) and o > 0 else None)
+            mid = res["mid"] if res else np.nan
+            rows.append({"key": key, "symbol": ticker_of[key], "date": day, "open": o, "mid": mid,
+                         "quotes": res["quotes"] if res else 0,
+                         "eff_half_spread_bps": abs(o - mid) / mid * 1e4 if res and mid > 0 else np.nan,
+                         "complete": res["complete"] if res else True})
+        out = pd.concat([have, pd.DataFrame(rows)], ignore_index=True) if rows else have
+        out.to_csv(AUCTION_SAMPLES, index=False)
+        if verbose:
+            print(f"  opening auction {day}: {len(keys)} keys", flush=True)
+    return pd.read_csv(AUCTION_SAMPLES)
+
+
+def summarise_open_auction() -> dict:
+    """Per key and year: the median effective half-spread of the official open, in basis points."""
+    df = pd.read_csv(AUCTION_SAMPLES).dropna(subset=["eff_half_spread_bps"])
+    df["year"] = df["date"].str[:4].astype(int)
+    out = {}
+    for key, g in df.groupby("key"):
+        by = g.groupby("year")["eff_half_spread_bps"].median()
+        out[key] = {"auction": {int(y): round(float(v), 4) for y, v in by.items()}, "samples": int(len(g))}
+    AUCTION_SUMMARY.write_text(json.dumps({"note": "median |official open - midquote 09:30:00-09:30:01| / midquote, basis "
+                                                   "points; sessions of the stock spread sample; qlab/data/stocks.py",
+                                           "keys": out}, indent=1, sort_keys=True))
+    return out

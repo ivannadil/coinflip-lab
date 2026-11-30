@@ -1,4 +1,4 @@
-# Measurement conventions for stock tests (league 4, version 1.2, 2026-11-29)
+# Measurement conventions for stock tests (league 4, version 1.3, 2026-11-29)
 
 The daily conventions are in `CONVENTIONS.md` and the intraday ones in `CONVENTIONS-INTRADAY.md`. This page defines
 how a rule that picks among many stocks is simulated and measured. An auditor should be able to reproduce any number
@@ -174,8 +174,15 @@ after), then 400 sessions, then the full panel, each used only if the rule gives
 - Cost per side for key k: `max(floor, half_spread) + extra`, with `extra` = 0.35 basis points (SEC fee on sales and
   slippage, as for the funds) and `floor` = 0.15 basis points.
   - `half_spread` comes from `data/reference/sp500/half_spread_bps_stocks.json` (made by
-    `qlab.data.stocks.summarise_spreads`): `open` for the opening auction (bar 0), `rest` for later bars and the
-    close, for the key's year, or the nearest sampled year (the earlier on a tie).
+    `qlab.data.stocks.summarise_spreads`): `rest` for later bars and the close, for the key's year, or the nearest
+    sampled year (the earlier on a tie).
+  - **For a trade at the official open (bar 0), since version 1.3:** the key's measured opening-auction cost for the
+    year (nearest sampled year, the earlier on a tie) from `data/reference/sp500/open_auction_bps_stocks.json` (made by
+    `qlab.data.stocks.summarise_open_auction`): the median of `|official open - midquote| / midquote` in basis points,
+    the midquote time-weighted over 09:30:00 to 09:30:01 New York time, on the sessions of the spread sample, for every
+    key in that month's top 200. It is what an opening-auction order pays against the market's own price a moment
+    later, on whichever side it trades. Without a measured auction value for the key, the 09:31 quoted `open`
+    half-spread (the charge of versions 1.0 to 1.2, which is higher); without that, half a cent over the open.
   - Without a measured value: half of a one-cent spread at the day's open, `0.5 x 0.01 / O[d, k]`.
 - `qlab.stocks.costs.StockCostModel(...)` with `scaled(k)`. Every result is also reported with costs doubled.
 
@@ -288,3 +295,15 @@ unknown parameters. The rule gets the rules view only.
    - **The twin** (section 9): volatility is the sample standard deviation (n - 1); a key held by the twin just before
      or just after a trade is not eligible, so the twin's trades never merge (T1); a resize needs the universe like an
      entry (T2); when no known quintile has an eligible key, keys of unknown volatility are used (T5).
+
+## Changes from version 1.2 to 1.3 (2026-11-29, after league 4's round 1, on the owner's yes)
+
+1. **Orders filled at the official open pay the measured cost of the opening auction** (section 5), not the quoted
+   half-spread one minute after the open. Round 1 showed the old charge decides any rule that trades at the open
+   every day (`research/reports/league-4/round1-notes.md`), and an auction order does not cross a quoted spread. The
+   change was put to the owner because it would move a result already seen, and he answered "Yes, both"
+   (`research/drafts/league-4/APPROVED.md`). It applies to every rule from round 2 on; round 1 is not re-judged.
+2. **How the window was chosen**, before any value was looked at for the decision: the shortest of 1, 2 or 5 seconds
+   from 09:30:00 that had a valid quote for at least 95% of keys on a pilot session (2018-03-22, 40 keys: all three
+   had 95%). The shortest window mixes in the least price movement after the open. A first try with ten seconds from
+   09:30:05 was dropped for that reason after one stock, before the sample ran.
