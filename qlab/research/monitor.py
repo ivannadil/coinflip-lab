@@ -71,9 +71,12 @@ def check_bot(entry: dict, since: str | None = None, n_boot: int = 4000, promote
     live = res.daily_excess[res.daily_excess.index > start]
     hist = res.daily_excess[res.daily_excess.index <= start]
     out = {"id": entry["id"], "stage": entry.get("stage"), "since": str(start.date()), "sessions": int(len(live)),
+           "through": str(pd.Timestamp(res.daily_excess.index[-1]).date()) if len(res.daily_excess) else None,
            "tier": "T5: after promotion, engine-computed (paper fills are reported separately)"}
     if len(live) < MIN_SESSIONS:
         out["status"] = f"too early: {len(live)} sessions since promotion (need {MIN_SESSIONS})"
+        if len(live):          # shown in the daily report, never judged
+            out["so_far"] = float(np.prod(1.0 + live.to_numpy()) - 1.0)
         return out
     x = live.to_numpy()
     realised = float(np.prod(1.0 + x) - 1.0)

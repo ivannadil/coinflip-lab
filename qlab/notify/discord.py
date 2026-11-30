@@ -208,6 +208,11 @@ class Notifier:
                     f"{b['id']} [{b['stage']}] day ${b.get('pnl_day', 0):+,.2f}, total ${b.get('pnl_total', 0):+,.2f}, "
                     f"dd {b.get('drawdown', 0):.1%}, fills {b.get('fills_today', 0)}" for b in rows)
                 fields.append({"name": label, "value": text})
+        fwd = report.get("forward") or []
+        if fwd:
+            from ..reports.daily import forward_line
+            fields.append({"name": "Each bot as if it had traded since promotion (engine, net of costs, over cash)",
+                           "value": "\n".join(forward_line(x) for x in fwd)[:1000]})
         decided = [f"{b['id']} [{b['stage']}]: {b['decided_night']}"
                    for group in ("bots", "controls") for b in (report.get(group) or []) if b.get("decided_night")]
         if decided:

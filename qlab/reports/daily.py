@@ -125,6 +125,27 @@ def _bot_row(broker: SimBroker, state: StateStore, session: str, bot_id: str, sp
     }
 
 
+FORWARD_KEYS = ("id", "stage", "since", "through", "sessions", "status", "so_far", "realised", "expected_p5",
+                "expected_p50",
+                "expected_p95", "percentile_vs_own_history", "percentile_vs_shift_twins", "max_drawdown")
+
+
+def forward_results(paths: Paths, check_all=None) -> list[dict] | None:
+    """What each listed bot's rules have made since promotion, recomputed by the engine (`qlab monitor`, tier T5,
+    net of costs, over cash). A shadow bot has no book, so without this the report shows it at $0.00 however its
+    rules did. Only for the live paper book: a replay or a test has no promotion record of its own. A failure is
+    reported in the rows and never breaks the report."""
+    if paths.sandbox or paths.var != Paths.live().var:
+        return None
+    try:
+        if check_all is None:
+            from ..research.monitor import check_all
+        rows = check_all()
+    except Exception as exc:  # noqa: BLE001 - the report must still go out
+        return [{"error": f"{type(exc).__name__}: {exc}"[:300]}]
+    return [{k: r.get(k) for k in FORWARD_KEYS if k in r} for r in rows]
+
+
 def build_report(paths: Paths, session: str, settings: Settings, broker: SimBroker | None = None,
                  state: StateStore | None = None) -> dict:
     own = broker is None or state is None
@@ -202,6 +223,7 @@ def build_report(paths: Paths, session: str, settings: Settings, broker: SimBrok
             "parity": {"checked": len(par), "mismatches": mism,
                        "max_proxy_bps": max(proxies) if proxies else 0.0},
             "mirror": state.mirror_rows(session),
+            "forward": forward_results(paths),
             "market": market_conditions(session),
             "research": research_counts(paths),
         }
@@ -235,6 +257,30 @@ def _bot_table(rows: list[dict]) -> list[str]:
     return out + [""]
 
 
+def forward_line(x: dict) -> str:
+    """One bot's would-be result since promotion, in words (Discord and the Markdown report)."""
+    if x.get("error"):
+        return f"could not be computed: {x['error']}"
+    if x.get("realised") is None:
+        if x.get("so_far") is not None:
+            return (f"{x['id']} [{x['stage']}]: {x['so_far']:+.2%} over {x['sessions']} sessions since {x['since']} "
+                    f"(data through {x.get('through')}); {x.get('status')}")
+        return f"{x.get('id')} [{x.get('stage')}]: {x.get('status')}"
+    return (f"{x['id']} [{x['stage']}]: {x['realised']:+.2%} over {x['sessions']} sessions since {x['since']} "
+            f"(data through {x.get('through')}); its own history gives {x['expected_p5']:+.1%} to "
+            f"{x['expected_p95']:+.1%} for a stretch this long; it beats {x['percentile_vs_shift_twins']:.0f}% of "
+            f"its time-shifted twins; {x['status']}")
+
+
+def forward_markdown(rows) -> list[str]:
+    if not rows:
+        return []
+    return (["## Each bot as if it had traded since promotion", "",
+             "Recomputed by the engine from the bot's rules on market data (`qlab monitor`, tier T5): net of costs, "
+             "over cash. This is how a shadow bot is judged, since it holds nothing in the paper book.", ""]
+            + [f"- {forward_line(x)}" for x in rows] + [""])
+
+
 def render_markdown(r: dict) -> str:
     p, s = r["portfolio"], r["system"]
     L = [f"# Daily report, {r['session']}", "", f"**{r['label']}.** Nothing below is real profit or loss.", ""]
@@ -266,6 +312,7 @@ def render_markdown(r: dict) -> str:
               "for them, and their results are measured by `qlab monitor`. A control bot's choice is a coin flip.", "",
               "| Bot | Stage | Today, open to close | Overnight, into the next session |", "|---|---|---|---|"]
         L += [f"| {b['id']} | {b['stage']} | {b['decided_day']} | {b['decided_night']} |" for b in decided] + [""]
+    L += forward_markdown(r.get("forward"))
     L += ["## Trades (simulated fills)", ""]
     if r["trades"]:
         L += ["| Bot | Side | Symbol | Shares | Fill | Official print | Cost | Auction | P&L on exit |", "|---|---|---|---:|---:|---:|---:|---|---:|"]
