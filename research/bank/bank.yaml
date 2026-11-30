@@ -409,6 +409,8 @@ entries:
       a few hours) and the owner's yes. A pass would be the first evidence for D09 from data it has never seen. The
       owner said "Yes, run E001 tonight" on 2026-11-30; the plan in full, written before any of its data was
       downloaded, is research/bank/E001-plan.md (553 stocks over 128 months, 2,181 stock-years of bars to fetch).
+      Once E001 is looked at, ranks 201 to 400 are spent for every change of D09 (R001 to R004); only a change
+      registered in the same batch, before the look, can still be tested on them.
   # ------------------------------------------------------------------------------------------------ rule (ideas)
   - id: R001
     lane: rule
@@ -425,7 +427,10 @@ entries:
     status: idea
     trials: 0
     note: Needs a source of past earnings dates (none in the lab yet). It would be a new card tested only on fresh
-      data, never a rescue of D09 on the data it failed on.
+      data, never a rescue of D09 on the data it failed on. The owner raised it again on 2026-11-30 ("unless it is
+      falling on bad news... not just a company that just got caught up in a scandal"). Data, checked that day - Alpaca
+      has a news feed, but the lab's data fence (qlab/data/minute.py) allows only bars, quotes and corporate actions,
+      so reading headlines needs the owner's yes (still data only, never orders).
   - id: R002
     lane: rule
     opened: '2026-11-30'
@@ -459,3 +464,22 @@ entries:
     note: It aims at the owner's "survive everything", not at a higher return, and it cannot make D09 more proven by
       itself (the twins already compare like with like). The engine would need short positions in a stock book, which
       it does not have yet. A new card on fresh data only, with the owner's yes.
+  - id: R004
+    lane: rule
+    opened: '2026-11-30'
+    rule: D09
+    one_change: Buy only stocks that are up over the past month (21 sessions); the week's fall against the sector still
+      picks among them.
+    touches: [component:eligibility]
+    mechanism: The owner's idea (2026-11-30, "up over the past month, but down over the last week"). A stock that fell this
+      week while up over the month is more likely a pullback in a winner than a company in trouble.
+    mechanism_date: '2026-11-30'
+    motivated_by: [top200-2016-2019, top200-2020-2021, top200-2022-2026]
+    test_data: [ranks201-400-2016-2026, live-from-2026-11-30]
+    status: idea
+    trials: 0
+    note: The closest test so far, D02 (buy top-200 stocks above their 200-session average after a two-session RSI of 5
+      or less), failed league 4 round 1 (it did not beat its twins; best t 0.69), and seven other dip-buying rules
+      failed too (H008, H017, H018, L04, L07, L12, S09). The owner's reverse scan (down over the month, up this week)
+      buys bounces in losers and has no mechanism behind it yet, so it is not entered. A new card on fresh data only,
+      with the owner's yes.
