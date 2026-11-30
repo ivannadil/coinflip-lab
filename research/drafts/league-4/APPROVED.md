@@ -47,3 +47,15 @@ Asked "Download minute prices for the stock scanner (all ~700 stocks, 15–18 GB
 5. **Unchanged:** the gates and thresholds, the three stretches, the luck test across the field, cards (drafts)
    first, every run counted, the held-back stretch opened once, at most six new hypotheses a week, no push, no new
    scheduled job.
+
+## Before the first round (added 2026-11-29, after the drafts and before any code or run for them)
+
+- **Five drafts, D01 to D05,** by the mechanism analyst from the five literature notes; the lead's checks and calls are
+  in the README's addendum.
+- **The six-a-week rule.** This calendar week already passed six by far, each time on the owner's words (league 1,
+  slates 2 and 3). League 4's five run on his message above, which asks the lab to "come up with a unique idea and
+  strategy" from the research and see "if that gives us a profit". They are fewer than six, the slate stopped at five
+  on purpose, and the owner's method asks for few ideas changed in big steps; but they are past the weekly limit, and
+  the report says so.
+- **Second tries** are counted per draft: at most one each, written down after round 1 and before it runs, judged on
+  round 2 and the final only.
