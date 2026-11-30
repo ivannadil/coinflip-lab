@@ -241,3 +241,84 @@ A rough reading: five drafts make three or four independent bets.
 4. **The week's limit** is answered in `APPROVED.md`.
 5. **Ids:** league drafts keep their draft ids (D01 to D05) in the ledger, as leagues 1 to 3 did; they are not
    registered as H-cards unless one survives to the final.
+
+## Second tries (after round 1)
+
+Drafted 2026-11-29 (evening) by the mechanism analyst, after round 1 and before any 2020-2021 result exists. Paper
+trading only. They follow the owner's "Yes, both" in `APPROVED.md` (its last section): at most one second try per draft,
+each one new draft with one big change and the reason for it, never a filter on the old rule, written and committed
+before any 2020-2021 result exists. They run in round 2 (2020-2021) only, and anything that holds up is audited before
+the held-back final (2022 on) is opened. Round 1 is not evidence for any of them.
+
+**What was and was not read for them.**
+- Read:
+  - `CLAUDE.md`; this folder's `APPROVED.md` (all of it), `BRIEF.md`, this README with the lead's addendum, D01 to D05,
+    `RECONCILIATION.md`, `SIGNAL-COUNTS.md` (counts of weights, no returns) and `ENGINE-NOTES.md`;
+  - `research/CONVENTIONS-STOCKS.md` 1.2 in full;
+  - the five league-4 notes: stocks-against-their-peers, night-and-day and dated-demand in full; what-lasts in parts
+    (its summary, parts 0.9 to 0.12 and parts 1b to 1d); practitioner-rules for its verdicts only;
+  - `2026-11-29-scheduled-flows.md`, section F; `STRATEGY_REGISTRY.md`.
+- Not opened:
+  - anything in `research/reports/`, including round 1's `round1.md` and `round1-notes.md`, which the lead's brief for
+    this task listed. The brief's "Not allowed" and the analyst's standing rule both keep that folder closed;
+  - `research/audits/`, anything under `data/`, and any price file;
+  - conventions 1.3, which is not yet issued. No draft assumes a value for its opening-auction charge.
+- The round-1 facts used are only those quoted in `APPROVED.md`, `SIGNAL-COUNTS.md` and the lead's brief:
+  - only D04.n1 showed choice beyond chance (twin p 0.002, the same before costs), and it lost money to the
+    opening-auction charge; D04's baseline and its five-night neighbour showed none;
+  - D01's and D05's picks were mostly the same jumpy stocks, renewed for 35 to 49 sessions, with a beta of about 1.5 and
+    no edge over the volatility-matched twins;
+  - D02 showed no sign of choice beyond chance in any variant.
+- No setting was chosen from a round-1 return, with one declared exception: D06's window is D04.n1's, because testing
+  that one finding on new years is what D06 is for.
+
+| Id | Second try for | Rule in one line | The one big change | Why | Family | Twin | t | Trades in round 2 (estimate) | Cost per round trip | Gross edge needed: break-even / three round trips |
+|---|---|---|---|---|---|---|---|---|---|---|
+| D06 | D04 | Each night hold the 20 stocks with the highest mean night return over 252 nights, closing auction to opening auction | The window: 252 nights instead of 21, which is D04.n1's setting; nothing else changes | Round 1's one finding, tested on years where it was not found. Persistence over years is what the night-and-day evidence is about | night_day_clientele | `stock_swap`, volatility quintile | 2.0 | ~10,080 (20 a night) | ~0.85 bp at the close + c_open, conventions 1.3's charge at the open (not assumed) | 0.85 bp + c_open / three times that |
+| D07 | D01 (and stands for D05) | Each session buy the four stocks with the lowest five-session residual against their sector fund, divided by their own residual volatility; hold five sessions; 20 positions | The ranking: the residual in units of its own residual volatility (Avellaneda and Lee's s-score idea), instead of in percent | D01's bottom four were the widest distributions: the same jumpy names, renewed 86% of the time | liquidity_provision | `stock_swap`, volatility quintile | 2.0 | ~1,000-1,800 (T0); ~285 if renewals stay at D01's 86% | ~1.7 bp | 1.7 / ~5 bp |
+| D08 | D03 | Buy a quarterly payer at the close ten sessions before the ex-date predicted from its own ex-date four quarters back; sell at the last close before the actual ex-date, after at most ten sessions | The entry date: a predicted ex-date ten sessions ahead, instead of the actual one five sessions ahead | D03's four-session hold was set by the read-ahead limit; the published premium is about the predicted month | dividend_demand | `stock_swap`, volatility quintile | 2.0 | ~800-1,000 (T0) | ~1.7 bp | 1.7 / ~5 bp |
+
+**No second try for D02 or D05.**
+- **D02 (the two-session RSI pullback).** In round 1 it showed no sign of choice beyond chance, in its baseline or in any
+  of its three neighbours (no trend filter; trades at the opens; IBS below 0.25), per the lead's summary. A second try
+  answers something round 1 showed. With nothing to answer, any change would be a new idea picked after a null result,
+  and every extra run raises the luck bar for the other entrants. The practitioner note's other families are CONTESTED
+  or DEAD ("Verdicts in one place"), so none would be a better-evidenced replacement.
+- **D05 (the trading-hours residual).** It shares D01's machinery and its round-1 result: 481 entries, 87% of its daily
+  picks renewed, holdings of 38 sessions in the same high-beta names (`SIGNAL-COUNTS.md`), and no edge over its twins
+  (the lead's summary). D07 changes the shared machinery (the ranking variable), so D07 serves both. A standardized D05
+  would be a near-copy of D07 with the nights left out, and a fourth trial.
+
+**Counting and the luck bar.**
+- Second tries are counted per draft (the lead's call 1 above). Three of the five allowed are used. D02 and D05 use
+  none, and none can be added once any 2020-2021 result exists (`APPROVED.md`). With no neighbours, round 2 adds three
+  runs, and league 4 has 22 trials in all.
+- The week's limit: the owner's "Yes, both" covers these runs. They add three trials in a calendar week already past
+  six, which round 2's report should say, as round 1's did.
+- Round 2's luck test is the field-wide SPA test (the lead's call 2). As a rough guide, the formula used for round 1
+  above gives, over round 2's two years (my arithmetic):
+  - for a field of the three second tries, E_3 ≈ 0.4228 × 0.43 + 0.5772 × 1.16 ≈ 0.85, so the best of three no-edge
+    rules shows an annual Sharpe ratio of about 0.60 by chance;
+  - if all 22 trials count, E_22 ≈ 0.4228 × 1.69 + 0.5772 × 2.13 ≈ 1.94, a bar of about 1.37.
+  - Which field round 2 uses is the lead's call.
+
+**Before the run (for the lead and the builder).**
+1. **Classes.** D06 is D04's class with D04.n1's parameters: no code change. D07 needs a third value of D01's `signal`
+   parameter (`standardized`) or a new class; D01's `residual` and `raw` must keep giving the weights already recorded.
+   D08 needs a new class (`predicted_dividend_run_up`): D03's class refuses a lead above five sessions
+   (`RECONCILIATION.md`, D03 item 3), while D08 never reads `known["exdate"]` more than one session ahead.
+2. **The panel.** Round 2's panel with `history_from` = 2016-01-04, as in round 1, so the 252-night window, the
+   120-session beta and scale, and four past dividends are all in place on 2020-01-02.
+3. **Counts first.** A signal-only count of D07 and D08 on round 1's panel (weights and dates only, no returns, as in
+   `SIGNAL-COUNTS.md`) would show before the run whether D07's renewals stay near D01's (the 300-trade risk) and how
+   often D08's 20 places fill. It reads no 2020-2021 price.
+4. **The look-ahead test.** D06's 252-night window and D08's dividend history (D4 is at least 242 sessions back) do not
+   fit the test's 80-session short panels, so their points fall back to the 400-session or full panel, as D01's did for
+   its beta.
+5. **The opening charge.** Only D06 trades at the open, so only D06's "money after costs" depends on conventions 1.3.
+   No draft assumes the measured value.
+6. **Ids.** As for D01 to D05, D06 to D08 keep their draft ids in the ledger and are not registered as H-cards unless one
+   survives to the final.
+
+**Files:** `D06-night-winners-one-year.md`, `D07-standardized-sector-residual-reversal.md`,
+`D08-predicted-dividend-run-up.md`.
