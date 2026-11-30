@@ -197,3 +197,15 @@ he chose:
 So the final's conditions gain one: **the Newey-West t-statistic of the rule's daily net excess returns over the
 final's scored sessions must be at least the draft's own `t_hurdle`.** Everything else in the final's conditions is
 unchanged. Round 2's verdicts stand as reported, with the t-statistics now shown.
+
+## The owner's instruction for tonight (2026-11-29, about 22:35 Pacific)
+
+> keep going, take your time, im going to bed so finish everything and push when you are done, the bot needs to be
+> finalized and working perfectly before market open tomorrow on discord
+
+What it covers: finish the evidence path (round 2 under 1.6 and its audits, the final, a red-team memo); build the
+daily bot from the rules that pass the final (none, one or a combination), test it end to end, wire it into the
+existing tick and Discord, and push the repository to GitHub when everything is done. Under the lab's stage rules the
+bot starts in shadow: every trading day it decides on its own and posts each decision and its would-be fill to Discord,
+with no orders; after ten clean sessions the owner's one yes moves it to paper. If no rule passes the final, there is no
+bot, which the owner said is fine. Market open on Monday 2026-11-30 is 06:30 Pacific.
