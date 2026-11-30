@@ -182,24 +182,27 @@ all rejected. Best: H035, the SPY/IEF vote, +8.58% a year, t 3.31, but no better
 alpha. Clean-room checks of H030 and H035 match. Next, per the owner: the stock scanner (league 4), which needs his
 yes on two downloads and on short selling.
 
-## League 4, the stock scanner (2026-11-29 evening, in progress)
+## League 4, the stock scanner (2026-11-29 evening): round 1 ran, no finalist
 
-On the owner's "Let's do the top 200 only" and his request for a higher-volume bot with "a very high chance of
-working", changed in big steps rather than small ones (`research/drafts/league-4/APPROVED.md`): the dated S&P 500
-member list (fja05680/sp500, commit a2430f2, 5.5 MB) is in `data/reference/sp500/`; daily bars for all 753
-membership spells since 2016 and the monthly top 200 (459 different stocks from 2016-04 to 2026-11) are done;
-Alpaca's 15-minute bars for the top 200, spin-off-adjusted closes and a sample of quotes for costs are downloading
-(`var/logs/stocks-queue.log`); the one-minute history resumes after them, overnight. The research brief
-(`research/drafts/league-4/BRIEF.md`) went to five literature scouts; the stock engine is specified in
-`research/CONVENTIONS-STOCKS.md` 1.0 and is being built by one agent and tested by another from the page alone;
-`qlab/research/league4.py` runs the rounds. No league-4 rule exists yet and no stock price has been read for one.
+On the owner's "Let's do the top 200 only" and "Stay buy-only" (`research/drafts/league-4/APPROVED.md`): the monthly
+top 200 S&P 500 members by dollar volume (459 stocks from 2016-04), Alpaca 15-minute bars, measured stock spreads,
+a corrections table for corporate actions Alpaca's adjusted closes miss, the stock engine `qlab/stocks/`
+(`research/CONVENTIONS-STOCKS.md` 1.2, volatility-matched stock-swap twins), five literature notes, five drafts
+D01-D05 (19 runs) coded and independently tested, and `qlab league4 1|2`. Round 1 (2016-04 to 2019-12): no finalist.
+Every baseline failed its coin-flip test (D01 +18.0% a year after costs, twin p 0.130; D05 +16.8%, 0.172; D03 +6.0%,
+0.192; D02 +2.7%, 0.226; D04 -19.3%, 0.421); SPA p 0.047 against cash. One real edge: D04.n1 (overnight winners over a
+year, held overnight) beat its twins with p 0.002 before and after costs, but lost 8.2% a year to the opening-auction
+charge. Notes: `research/reports/league-4/round1-notes.md`. The 15-minute bars for 2020-2021 and the spread samples are
+in; 2022 onward and the one-minute history are still downloading (`var/logs/stocks-queue.log`).
 
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
-0. ~~The stock scanner's decisions~~ All made on 2026-11-29: "the top 200 only" and "Stay buy-only"
-   (`research/drafts/league-4/APPROVED.md`).
+0. **League 4's second tries.** Each draft may return once with one big change, judged on 2020-2021 and then 2022
+   onward only. The strongest candidate (overnight winners over a year) depends on what an opening-auction order
+   really costs; measuring it from quotes near 09:30 and applying it to every open trade is a change of conventions
+   after a result, so it needs the owner's yes. ("Top 200 only" and "Stay buy-only" are recorded.)
 1. **Keep the Mac awake at the decision times.** Plugged in, lid open, Claude app running. The window that
    matters most is 12:20 to 12:45 Pacific on trading days (09:20 to 09:45 on an early-close day such as
    11-27); the pre-open window is 05:30 to 06:18. A missed window is logged and skipped. A bot needs at
