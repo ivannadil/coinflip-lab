@@ -198,9 +198,8 @@ Alpaca's 15-minute bars for the top 200, spin-off-adjusted closes and a sample o
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
-0. **The stock scanner (league 4): one decision left.** On 2026-11-29 the owner chose "the top 200 only"
-   (`research/drafts/league-4/APPROVED.md`), so the dated S&P 500 list and the stock bars are downloading or done.
-   Still open: **short selling in the simulation, or long-only as now.** League 4 runs long-only until he says.
+0. ~~The stock scanner's decisions~~ All made on 2026-11-29: "the top 200 only" and "Stay buy-only"
+   (`research/drafts/league-4/APPROVED.md`).
 1. **Keep the Mac awake at the decision times.** Plugged in, lid open, Claude app running. The window that
    matters most is 12:20 to 12:45 Pacific on trading days (09:20 to 09:45 on an early-close day such as
    11-27); the pre-open window is 05:30 to 06:18. A missed window is logged and skipped. A bot needs at

@@ -59,3 +59,11 @@ Asked "Download minute prices for the stock scanner (all ~700 stocks, 15–18 GB
   the report says so.
 - **Second tries** are counted per draft: at most one each, written down after round 1 and before it runs, judged on
   round 2 and the final only.
+
+## Selling short: decided (2026-11-29, about 17:40 Pacific)
+
+Asked "Should league 4's simulation be allowed to bet on falls (short selling)?", the owner answered:
+
+> Stay buy-only
+
+League 4 is long-only, as the lab has been from the start. A short side is not a second try either.
