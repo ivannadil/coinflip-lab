@@ -218,10 +218,37 @@ The owner's own idea, **the improvement bank** (`research/bank/`, `qlab bank`):
 D09's forward test is pre-registered (`research/bank/D09-forward-test.md`). The fastest honest route to more evidence
 is E001: D09 unchanged on S&P 500 stocks ranked 201 to 400. That needs a download and the owner's yes.
 
+## 2026-11-30 (midday): the research loop from the owner's guide
+
+The owner sent Ray Fu's guide "How to Build a Self-Improving AI Trading Research Loop" and asked to build on it with
+the research already done. Most of the guide was already the lab: separate research agents and a skeptic (the red
+team), cards that write the prediction down before any run, a lockbox opened once, doubled costs (G4), stability
+through time (G5), the deflated Sharpe ratio over every counted trial (G9), a kill switch in code, and every decision
+logged. What was missing is now built (branch `research-loop`, `research/memory/README.md` maps each step):
+- **Discord shows every fund bot's would-be result.** A shadow bot holds nothing in the paper book, so the daily
+  report showed H004 and H007 at $0.00 whatever their rules did. It now shows each bot's result since promotion from
+  `qlab monitor` (engine, net of costs, over cash), with its coin-flip control and the range its history gives.
+- **The memory** (`qlab memory search|show|regimes|lesson`): one place to ask "have we tried this, what happened, in
+  what kind of market, and what did we learn?" It reads the ledger, the cards, the league reports and the bank, and
+  adds lessons (`research/memory/lessons.yaml`, append only) and results split by market regime (rising, falling,
+  choppy, volatile, from SPY alone, fixed before any result was split). It never opens a lockbox.
+- **The weekly critic** (`qlab critic`): each live bot against the range its own backtest gives for a stretch that
+  long, its coin-flip control and its stop rules; it writes `research/reviews/review-<date>.md` and a lesson for
+  anything outside its range. It never changes a bot.
+- **At most five tested changes per rule** in the bank (the guide's cap of three to five rewrites).
+- **The research agents check the memory first**, and name what they checked. A lesson may shape a design, never a
+  parameter, and the data it came from is spent for the idea it inspires.
+
+What the regime split showed: D09's big swings by regime were the market's moves times its beta of 1.30. After the
+market's move its edge is small and spread across all four regimes, so a regime filter would not make it more
+proven. H004 earns most of its edge in volatile markets (+23% a year after the market, t 2.5), which fits its
+mechanism. H007's edge is steady outside volatile markets.
+
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
+0a. **The research loop's two scheduling choices** (each needs your yes): run `qlab critic --write --send` every Friday after the stock bot's summary (a change to a scheduled job), and whether any bot should send its orders to your Alpaca paper account instead of the built-in simulator (item 5; today the Alpaca keys are used for market data only).
 0. **The stock bot (shadow, UNPROVEN), live since Monday 2026-11-30.**
    - It decides at 15:47 New York (12:47 Pacific). It posts to Discord at about 12:47 and 13:20 Pacific, plus a
      summary every Friday at about 13:50.

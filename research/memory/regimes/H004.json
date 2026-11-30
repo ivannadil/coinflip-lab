@@ -1,0 +1,60 @@
+{
+ "id": "H004",
+ "source": "the card's baseline recomputed by the engine, through its one lockbox look on 2026-11-22; not a new trial",
+ "first": "2002-08-26",
+ "last": "2026-11-20",
+ "sessions": 6100,
+ "definitions": "regimes 1.0 (2026-11-30)",
+ "beta": 0.13966094797537776,
+ "rows": [
+  {
+   "regime": "trending_up",
+   "sessions": 3560,
+   "share": 0.5836065573770491,
+   "mean_daily_bps": 2.5719086366516573,
+   "annual": 0.06481209764362177,
+   "t_hac": 6.096190483409707,
+   "up_days": 0.5,
+   "total": 1.4752049924998922,
+   "after_market_annual": 0.01718775141071576,
+   "after_market_t": 1.6307669693985984
+  },
+  {
+   "regime": "trending_down",
+   "sessions": 297,
+   "share": 0.048688524590163935,
+   "mean_daily_bps": -2.1242010135480176,
+   "annual": -0.053529865541410045,
+   "t_hac": -0.687928788603173,
+   "up_days": 0.45054945054945056,
+   "total": -0.06852767695655082,
+   "after_market_annual": 0.04997587601925624,
+   "after_market_t": 0.6965006995778533
+  },
+  {
+   "regime": "choppy",
+   "sessions": 1573,
+   "share": 0.2578688524590164,
+   "mean_daily_bps": 0.025082052124176166,
+   "annual": 0.0006320677135292394,
+   "t_hac": 0.023958989919495563,
+   "up_days": 0.4606986899563319,
+   "total": -0.01236449045753718,
+   "after_market_annual": 0.03963804326142183,
+   "after_market_t": 1.5950089047368103
+  },
+  {
+   "regime": "high_vol",
+   "sessions": 670,
+   "share": 0.10983606557377049,
+   "mean_daily_bps": 9.647410928218699,
+   "annual": 0.24311475539111121,
+   "t_hac": 2.477489305663143,
+   "up_days": 0.49732620320855614,
+   "total": 0.8443042982950391,
+   "after_market_annual": 0.2311534405960169,
+   "after_market_t": 2.5263644824791807
+  }
+ ],
+ "computed": "2026-11-30"
+}

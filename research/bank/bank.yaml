@@ -438,3 +438,22 @@ entries:
     status: idea
     trials: 0
     note: As R001, a new card on fresh data only, with the owner's yes.
+  - id: R003
+    lane: rule
+    opened: '2026-11-30'
+    rule: D09
+    one_change: Hold a short SPY position equal to the book's market exposure (its beta times its size), so the book
+      carries the stock picks' edge without the market's swings.
+    touches: [component:market_hedge]
+    mechanism: D09 is paid for buying stocks that fell against their sector, an edge relative to other stocks. Its
+      market exposure (beta 1.30) adds risk without edge, and most of its worst falls came from the market itself.
+      Split by market regime after taking out the market's move (research/memory/regimes/D09.json), its edge was
+      small and spread over every kind of market, so the hedge removes swings rather than a source of return.
+    mechanism_date: '2026-11-30'
+    motivated_by: [top200-2016-2019, top200-2020-2021, top200-2022-2026]
+    test_data: [ranks201-400-2016-2026, live-from-2026-11-30]
+    status: idea
+    trials: 0
+    note: It aims at the owner's "survive everything", not at a higher return, and it cannot make D09 more proven by
+      itself (the twins already compare like with like). The engine would need short positions in a stock book, which
+      it does not have yet. A new card on fresh data only, with the owner's yes.

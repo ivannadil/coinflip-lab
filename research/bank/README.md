@@ -38,6 +38,8 @@ it is where overfitting happens.
   `motivated_by`.
 - Every test is a trial, and the bar rises with the count. To be adopted, the change needs a p-value at most 0.05
   divided by the number of rule-lane trials for that rule, this one included. The rule's own t-hurdle still applies.
+- At most five tested changes per rule (added 2026-11-30, from the guide the owner sent, which caps rewrites at three
+  to five). A rule that needs more has told us what we need to know: retire it or write a new card.
 - Neighbours are required. A change that works at one exact setting and not one step either side is rejected.
 - An adopted change first runs as a challenger next to the running rule, both in shadow. The changed rule's live
   record starts again from zero. It never inherits the old rule's record.

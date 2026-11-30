@@ -43,6 +43,8 @@ def test_a_shadow_bot_is_reported_by_its_would_be_result():
     md = daily.forward_markdown([ROW, EARLY])
     assert md[0] == "## Each bot as if it had traded since promotion" and md[-2] == f"- {daily.forward_line(EARLY)}"
     assert daily.forward_markdown(None) == [] and daily.forward_markdown([]) == []
+    odd = {"id": "h004_x", "stage": "shadow", "realised": 0.01, "status": "inside its expected range"}   # no range
+    assert daily.forward_line(odd) == "h004_x [shadow]: inside its expected range"
 
 
 def test_discord_carries_the_would_be_results(lab):  # noqa: F811

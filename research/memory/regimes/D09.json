@@ -1,0 +1,60 @@
+{
+ "id": "D09",
+ "source": "league 4's stored results, every round it was scored in",
+ "first": "2020-01-03",
+ "last": "2026-11-27",
+ "sessions": 1735,
+ "definitions": "regimes 1.0 (2026-11-30)",
+ "beta": 1.3046387377293696,
+ "rows": [
+  {
+   "regime": "trending_up",
+   "sessions": 1073,
+   "share": 0.6184438040345821,
+   "mean_daily_bps": 20.289422707448797,
+   "annual": 0.5112934522277097,
+   "t_hac": 5.218029894890527,
+   "up_days": 0.5419776119402985,
+   "total": 6.978980878622156,
+   "after_market_annual": 0.03696256017902566,
+   "after_market_t": 0.5347470270062915
+  },
+  {
+   "regime": "trending_down",
+   "sessions": 53,
+   "share": 0.03054755043227666,
+   "mean_daily_bps": -37.097586955735856,
+   "annual": -0.9348591912845435,
+   "t_hac": -1.8767242108505566,
+   "up_days": 0.37735849056603776,
+   "total": -0.18488983680696847,
+   "after_market_annual": 0.6678500832094341,
+   "after_market_t": 3.2576457816525917
+  },
+  {
+   "regime": "choppy",
+   "sessions": 399,
+   "share": 0.22997118155619597,
+   "mean_daily_bps": -17.40798639641103,
+   "annual": -0.4386812571895579,
+   "t_hac": -1.9402301997582867,
+   "up_days": 0.46867167919799496,
+   "total": -0.5340767532586681,
+   "after_market_annual": 0.034653159267914006,
+   "after_market_t": 0.32318703571435264
+  },
+  {
+   "regime": "high_vol",
+   "sessions": 210,
+   "share": 0.12103746397694524,
+   "mean_daily_bps": 8.372633623460954,
+   "annual": 0.21099036731121606,
+   "t_hac": 0.31565020883131506,
+   "up_days": 0.5095238095238095,
+   "total": 0.013809843793003873,
+   "after_market_annual": 0.012557901484606726,
+   "after_market_t": 0.03831208591976187
+  }
+ ],
+ "computed": "2026-11-30"
+}

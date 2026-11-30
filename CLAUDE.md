@@ -54,6 +54,7 @@ first batch) and live paper trading. Only T5 can confirm anything. A backtest on
   found while the lockbox is still unopened.
 - Measurement conventions (costs, cash rate, segments) are in `research/CONVENTIONS.md`.
 - If a result surprises you in the good direction, suspect a bug first.
+- Before proposing anything, check the memory (`qlab memory search`, `research/memory/README.md`) and name the ids you checked. A lesson may shape a design, never a parameter.
 - Rejected ideas stay in the ledger and the registry. Do not rescue one with a filter. A changed rule is a
   new hypothesis with a new card and a new id.
 - A promoted bot's rules are frozen. Never change the behaviour of a strategy class that a bot in
@@ -73,6 +74,8 @@ first batch) and live paper trading. Only T5 can confirm anything. A backtest on
     .venv/bin/python -m qlab.cli noise-test            # gate calibration on no-edge strategies
     .venv/bin/python -m qlab.cli status                # live system health, calendar, data freshness, bots (paper)
     .venv/bin/python -m qlab.cli monitor               # each bot since promotion against its history and its twins
+    .venv/bin/python -m qlab.cli memory search WORDS   # have we tried this? (research/memory/README.md)
+    .venv/bin/python -m qlab.cli critic                # the weekly review of every live bot
     .venv/bin/python -m qlab.cli tick                  # one idempotent step of the daily schedule
     .venv/bin/python -m pytest                         # all tests
 

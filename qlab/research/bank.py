@@ -32,6 +32,8 @@ REQUIRED = {"fix": ("what_went_wrong", "one_change", "touches", "test", "source"
             "watch": ("observed", "sessions", "source"),
             "evidence": ("rule", "test_data", "question", "plan", "looks")}
 MIN_LIVE_SESSIONS = 60          # a live observation needs this many sessions before it can motivate a change
+MAX_REVISIONS = 5               # tested changes per rule, at most: the guide the owner sent (2026-11-30) caps rewrites at
+                                # 3 to 5; a rule that needs more has told us what we need to know
 BASE_P = 0.05
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -78,7 +80,10 @@ def hurdle(entries: list[dict], rule: str, root: Path | None = None) -> dict:
     """What the next rule-lane change of `rule` would need to be adopted: the p-value bar after this many trials (one
     more, the next one, included) and the rule's t-hurdle."""
     n = trials_of(entries, rule) + 1
-    return {"rule": rule, "trials_so_far": n - 1, "p_at_most": BASE_P / n, "t_at_least": t_hurdle(rule, root)}
+    tested = sum(1 for e in entries if e.get("lane") == "rule" and e.get("rule") == rule
+                 and e.get("status") in ("testing", "adopted", "rejected"))
+    return {"rule": rule, "trials_so_far": n - 1, "p_at_most": BASE_P / n, "t_at_least": t_hurdle(rule, root),
+            "changes_tested": tested, "changes_left": max(MAX_REVISIONS - tested, 0)}
 
 
 def check(entries: list[dict], data: dict, root: Path | None = None) -> list[str]:
@@ -158,6 +163,11 @@ def check(entries: list[dict], data: dict, root: Path | None = None) -> list[str
                     say("its reason was written after the test")
                 if int(e.get("trials") or 0) < 1:
                     say("a tested change counts at least one trial")
+                k = sum(1 for x in entries[:i + 1] if x.get("lane") == "rule" and x.get("rule") == e.get("rule")
+                        and x.get("status") in ("testing", "adopted", "rejected"))
+                if k > MAX_REVISIONS:
+                    say(f"change number {k} tested on {e.get('rule')}: the bank stops at {MAX_REVISIONS}; retire the "
+                        "rule or write a new card")
             if e.get("status") == "adopted":
                 n = trials_of(entries[:i + 1], str(e.get("rule")))      # the trials up to this one, not later ones
                 bar = BASE_P / max(n, 1)
@@ -247,7 +257,8 @@ def cmd_bank(args) -> int:
         h = hurdle(entries, args.arg)
         t = f"; t at least {h['t_at_least']:g} (its card)" if h["t_at_least"] is not None else ""
         print(f"{h['rule']}: {h['trials_so_far']} rule-lane trial(s) so far; the next change needs p at most "
-              f"{h['p_at_most']:.4f}{t}, its neighbours checked, and data the rule was never judged on")
+              f"{h['p_at_most']:.4f}{t}, its neighbours checked, and data the rule was never judged on; "
+              f"{h['changes_left']} of {MAX_REVISIONS} tested changes left")
         return 0
     return 2
 

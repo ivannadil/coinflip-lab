@@ -130,3 +130,12 @@ def test_a_later_trial_does_not_unadopt_an_earlier_change_and_looked_at_data_is_
     after = {**RULE, "id": "R964", "status": "rejected", "tested": "2026-12-02", "trials": 1}
     assert any("spent for D09" in p for p in _problems(looked, after))
     assert any("needs its date" in p for p in _problems({**EVIDENCE, "looks": 1, "status": "done", "result": "x"}))
+
+
+def test_a_rule_gets_at_most_five_tested_changes():
+    tried = [{**RULE, "id": f"R97{i}", "status": "rejected", "tested": "2026-12-01", "trials": 1} for i in range(5)]
+    assert _problems(*tried) == []
+    assert bank.hurdle(tried, "D09", ROOT)["changes_left"] == 0
+    sixth = {**RULE, "id": "R979", "status": "rejected", "tested": "2026-12-01", "trials": 1}
+    assert any(p.startswith("R979") and "stops at 5" in p for p in _problems(*tried, sixth))
+    assert bank.hurdle(tried[:2] + [RULE], "D09", ROOT)["changes_left"] == 3       # an untested idea uses none

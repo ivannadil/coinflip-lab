@@ -258,7 +258,15 @@ def _bot_table(rows: list[dict]) -> list[str]:
 
 
 def forward_line(x: dict) -> str:
-    """One bot's would-be result since promotion, in words (Discord and the Markdown report)."""
+    """One bot's would-be result since promotion, in words (Discord and the Markdown report). A row of an unexpected
+    shape gives a plain line rather than an error: the daily report must always go out."""
+    try:
+        return _forward_line(x)
+    except Exception:  # noqa: BLE001
+        return f"{x.get('id', '?')} [{x.get('stage', '?')}]: {x.get('status') or 'no result to show'}"
+
+
+def _forward_line(x: dict) -> str:
     if x.get("error"):
         return f"could not be computed: {x['error']}"
     if x.get("realised") is None:

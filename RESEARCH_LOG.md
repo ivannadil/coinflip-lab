@@ -547,3 +547,24 @@ dies silently. The self-check now replays twice: with the decision's own data (i
 data (a difference is a data revision only if the bars changed).
 
 **Not done.** The member-list refresh and E001's download both need the owner's yes. Nothing about D09's rule changed.
+
+## 2026-11-30 (midday): the research loop from the owner's guide; regimes
+
+The owner sent Ray Fu's guide on a self-improving AI trading research loop and asked to build on the research done.
+Mapped step by step (`research/memory/README.md`), the lab already had every testing rule the guide asks for, most of
+them stricter. Built the missing parts on branch `research-loop`: the daily report and Discord now show each fund
+bot's would-be result since promotion (a shadow bot showed $0.00); the memory (`qlab memory`) with lessons and
+results by market regime; the weekly critic (`qlab critic`); a cap of five tested changes per rule in the bank; and
+the research agents told to check the memory first.
+
+The regime definitions were fixed before any result was split (`qlab/research/regime.py`). A first draft measured
+volatility against its own last year; its test showed that labels a fifth of any calm stretch "volatile" by
+construction, so a fixed 25% a year replaced it before anything was split. Results (descriptive, no trial):
+- D09 (2020 to 2026): by regime, +51% a year in rising markets (t 5.2), -44% in choppy ones, -94% in falling ones.
+  That is the market's move times beta 1.30. After the market: +3.7% (t 0.5), +3.5% (t 0.3), +1.3% (t 0.0) in
+  rising, choppy and volatile markets, and +67% (t 3.3) over only 53 falling-market sessions. No regime filter is
+  proposed; the falling-market pattern is at most a watch item.
+- H004 (2002 to its lockbox look): after the market, +23% a year in volatile markets (t 2.5), +1.7% to +5.0%
+  elsewhere. H007: +3% to +8% outside volatile markets, +1.9% (t 0.4) in them.
+Lessons are in `research/memory/lessons.yaml`.
+

@@ -1,0 +1,52 @@
+# What the lab has learned, one entry per lesson (research/memory/README.md). Append only: a later lesson can say an
+# earlier one was wrong. `qlab memory lesson ID "text" --source "..."` adds one.
+lessons:
+  - id: D09
+    date: '2026-11-30'
+    source: league 4 final, research/reports/league-4/final.json (2022-01-03 to 2026-11-27, 1,231 sessions)
+    text: >-
+      Failed the final. After costs it made +16.0% a year over cash, but its 500 coin-flip twins (random stocks of the
+      same jumpiness, same timing and costs) made +11.3%, so the edge was about 4.8 points a year and twin p was 0.078
+      against the 0.05 needed; its t was 1.44 against its hurdle of 3. Beta to SPY was 1.32 and alpha +6.1% a year
+      (t 1.03): most of the return was market exposure. It survived doubled costs (+14.1%). Runs from 2026-11-30 as
+      the UNPROVEN shadow stock bot, by the owner's fallback rule.
+  - id: D06
+    date: '2026-11-30'
+    source: league 4 final, research/reports/league-4/final.json
+    text: >-
+      Before costs +18.5% a year, but about 20 trades a day cost 18.9% a year and left -0.4%. A rule that trades every
+      night in single stocks has to earn far more than the spread; this one did not.
+  - id: D08
+    date: '2026-11-30'
+    source: league 4 final, research/reports/league-4/final.json
+    text: >-
+      +4.0% a year after costs, but its twins made +3.5% (twin p 0.39): the predicted dividend run-up could not be told
+      apart from holding similar stocks over the same days.
+  - id: league-4
+    date: '2026-11-30'
+    source: league 4 final, research/reports/league-4/final.json (field-wide luck test)
+    text: >-
+      The best Sharpe of the three finalists was 0.58, where the best of three no-edge rules would show about 0.39 by
+      luck over 4.88 years; Hansen's SPA p was 0.147. Nothing in the field was clearly more than luck.
+  - id: D09
+    date: '2026-11-30'
+    source: research/memory/regimes/D09.json (rounds 2 and final, 2020-01-03 to 2026-11-27, regimes 1.0)
+    text: >-
+      By market regime D09 looked like a trend rule: +51% a year in rising markets (t 5.2) and -44% in choppy ones.
+      That was the market's own move times its beta of 1.30. After the market's move its edge is small and spread out:
+      +3.7% a year in rising markets (t 0.5), +3.5% in choppy ones (t 0.3), +1.3% in volatile ones (t 0.0); only the
+      53 falling-market sessions stand out (+67%, t 3.3), too few to act on. A regime filter would not make D09 more
+      proven; at most the falling-market pattern goes in the bank's watch lane.
+  - id: H004
+    date: '2026-11-30'
+    source: research/memory/regimes/H004.json (baseline through its lockbox look, 2002-08-26 to 2026-11-20)
+    text: >-
+      Little market exposure (beta 0.14). After the market's move it earned most in volatile markets (+23% a year,
+      t 2.5) and little elsewhere (+1.7% to +5.0%), which fits its mechanism: month-end rebalancing trades are largest
+      when stocks and bonds have moved far apart. Expect long quiet stretches between volatile months.
+  - id: H007
+    date: '2026-11-30'
+    source: research/memory/regimes/H007.json (baseline through its lockbox look, 2002-07-30 to 2026-11-20)
+    text: >-
+      No market exposure (beta -0.02). Its small edge was steady in rising, falling and choppy markets (+3% to +8% a
+      year after the market) and absent in volatile ones (+1.9%, t 0.4).
