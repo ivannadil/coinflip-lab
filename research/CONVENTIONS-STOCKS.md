@@ -1,4 +1,4 @@
-# Measurement conventions for stock tests (league 4, version 1.4, 2026-11-29)
+# Measurement conventions for stock tests (league 4, version 1.5, 2026-11-29)
 
 The daily conventions are in `CONVENTIONS.md` and the intraday ones in `CONVENTIONS-INTRADAY.md`. This page defines
 how a rule that picks among many stocks is simulated and measured. An auditor should be able to reproduce any number
@@ -313,3 +313,19 @@ unknown parameters. The rule gets the rules view only.
    The owner chose, among three options put to him, to charge the open like the close
    (`research/drafts/league-4/APPROVED.md`). The measured samples and summary stay in `data/reference/sp500/` as the
    evidence. No run used version 1.3.
+
+## Changes from version 1.4 to 1.5 (2026-11-29, before the held-back final; found by the round-2 audits)
+
+1. **A day whose bars stop early is missing for that key.** Alpaca's history has sessions where many keys' 15-minute bars
+   end in the morning although their daily bar shows a normal day (2021-10-25: 119 universe keys; 2022-01-26: 25;
+   2022-03-08: 130; one key-day in 2016-2019). If a key has a daily bar but no bar with a trade at or after the last bar
+   that ends by the 15:45 decision (bar `n_bars - 2` for 30-minute bars), all of its bars that day are treated as missing
+   (no trade). Its 15:30 price is then undefined, so no rule can pick it that day from a stale morning price. Its daily
+   open and close are unchanged.
+2. **A daily bar with no volume is no daily bar.** Alpaca stores placeholder bars with zero volume on halt days and
+   after some delistings (BIIB 2020-11-06 and 2023-06-09; INFO 2022-02-28; ATVI 2023-10-13). Such a day now counts as
+   a day without a daily bar (section 4): nothing can be bought or sold, a held weight is carried, and the move across
+   the gap is counted at the next real session. Before this, a holding could be sold at the placeholder price during a
+   halt.
+3. Both can only make results worse or leave them unchanged. Round 2 is re-run under 1.5 (a data fix, not a new trial)
+   and the audits are repeated before the final is opened.

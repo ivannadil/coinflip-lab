@@ -1,0 +1,1027 @@
+#!/usr/bin/env python
+"""Clean-room rebuild of league-4 rule D09 on round 2 (scored 2020-01-02 .. 2021-12-31).
+
+Written from the draft cards only (D09, D05, RECONCILIATION.md items for D01/D05), research/CONVENTIONS-STOCKS.md
+version 1.4 (sections 1 to 6), research/CONVENTIONS.md and the raw files in data/ plus research/audits/league4-inputs/.
+Plain pandas + numpy; qlab is not imported; nothing after 2021-12-31 is read into any computation (every series is
+truncated right after loading).  Paper trading only.
+
+Usage:
+    .venv/bin/python research/audits/league4_D09_round2_cleanroom.py            # build + save own numbers
+    .venv/bin/python research/audits/league4_D09_round2_cleanroom.py --compare  # (after saving) compare with lab
+"""
+import json
+import math
+import os
+import re
+import sys
+import time
+from fractions import Fraction
+
+import numpy as np
+import pandas as pd
+
+ROOT = "/Users/ishanv/coinflip-lab"
+INP = f"{ROOT}/research/audits/league4-inputs"
+OUT_JSON = f"{ROOT}/research/audits/league4_D09_round2_cleanroom.json"
+CACHE = "/private/tmp/claude-501/-Users-ishanv-Desktop-Claude/ea0eaa48-8d96-47ab-be10-cdff082a5af1/scratchpad/d09cache"
+LOCK = pd.Timestamp("2021-12-31")
+SCORE_START = pd.Timestamp("2020-01-02")
+FUNDS = ["XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY"]
+NY = "America/New_York"
+
+# D09 = D05 with hold 10 and 2 picks (draft params)
+FORMATION = 5
+HOLD = 10
+PICKS = 2
+MAXPOS = 20
+WEIGHT = 1.0 / 20
+BETA_WIN = 120
+BETA_MIN = 80
+FLOOR_BP = 0.15
+EXTRA_BP = 0.35
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Calendar
+# ----------------------------------------------------------------------------------------------------------------
+def load_calendar():
+    S = pd.to_datetime(pd.read_csv(f"{INP}/sessions_2016_2021.csv").date)
+    S = S[S <= LOCK].reset_index(drop=True)
+    early = {pd.Timestamp(x) for x in open(f"{INP}/early_closes_2016_2021.txt").read().split()}
+    early = {d for d in early if d <= LOCK}
+    assert early <= set(S)
+    nb = np.array([7 if d in early else 13 for d in S])
+    return S, early, nb
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Universe: top200 lists + membership spells from components.csv
+# ----------------------------------------------------------------------------------------------------------------
+def load_universe(S):
+    t2 = pd.read_csv(f"{ROOT}/data/reference/sp500/top200.csv")
+    t2 = t2[t2.month <= "2021-12"].copy()
+    keys = sorted(t2.key.unique())
+    comp = pd.read_csv(f"{ROOT}/data/reference/sp500/components.csv", parse_dates=["date"])
+    comp = comp[comp.date <= LOCK].sort_values("date").reset_index(drop=True)
+    spells = {}
+    prev = set()
+    for d, s in zip(comp.date, comp.tickers):
+        cur = set(s.split(","))
+        for t in cur - prev:
+            spells.setdefault(t, []).append([d, None])
+        for t in prev - cur:
+            spells[t][-1][1] = d  # first change date without the ticker (exclusive end)
+        prev = cur
+    key_spell = {}
+    for k in keys:
+        m = re.match(r"^(.*)_(\d{8})$", k)
+        if m and pd.Timestamp(m.group(2)) <= LOCK:
+            tk, last = m.group(1), pd.Timestamp(m.group(2))
+            cand = [sp for sp in spells.get(tk, []) if sp[1] is not None and sp[1] - pd.Timedelta(days=1) == last]
+        else:
+            tk = m.group(1) if m else k
+            cand = [sp for sp in spells.get(tk, []) if sp[1] is None]  # running at the (truncated) last row
+        assert len(cand) == 1, (k, spells.get(tk))
+        key_spell[k] = tuple(cand[0])
+    K = len(keys)
+    kidx = {k: i for i, k in enumerate(keys)}
+    month_of = S.dt.strftime("%Y-%m").values
+    U = np.zeros((len(S), K), dtype=bool)
+    lists = {m: set(g.key) for m, g in t2.groupby("month")}
+    for i, d in enumerate(S):
+        lst = lists.get(month_of[i])
+        if not lst:
+            continue
+        for k in lst:
+            st, en = key_spell[k]
+            if st <= d and (en is None or d < en):
+                U[i, kidx[k]] = True
+    # sanity: every listed key's spell covers its month's first session
+    fs = t2.groupby("month").first_session.first()
+    for m, g in t2.groupby("month"):
+        d0 = pd.Timestamp(fs[m])
+        for k in g.key:
+            st, en = key_spell[k]
+            assert st <= d0 and (en is None or d0 < en), (m, k)
+    return keys, U, key_spell, t2
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Stock daily bars and corporate actions (conventions 1a, corrections 1b)
+# ----------------------------------------------------------------------------------------------------------------
+def snap_ratio(r, tol):
+    """Nearest p/q (p, q in 1..50); kept only if within tol (relative) of r, else r itself (A3)."""
+    best, bd = None, None
+    for q in range(1, 51):
+        p = round(r * q)
+        for pp in (p - 1, p, p + 1):
+            if 1 <= pp <= 50:
+                v = pp / q
+                dd = abs(v / r - 1)
+                if bd is None or dd < bd:
+                    best, bd = v, dd
+    return best if bd <= tol else r
+
+
+def rounding_unit(x):
+    # Alpaca adjusted closes: 2 decimals at or above $1, 4 decimals below (seen in the files)
+    return np.where(np.abs(x) < 1.0, 0.00005, 0.005)
+
+
+def corporate_actions(df):
+    """df: one key's daily rows (consecutive rows), columns c, c_split, c_div, c_all. Returns split, div, spin."""
+    c = df.c.values
+    fs = df.c_split.values / c
+    fv = df.c_div.values / c
+    fa = df.c_all.values / c
+    n = len(df)
+    split = np.ones(n)
+    div = np.zeros(n)
+    spin = np.zeros(n)
+    events = []
+    for e in range(1, n):
+        rs = fs[e] / fs[e - 1]
+        rv = fv[e] / fv[e - 1]
+        ra = fa[e] / fa[e - 1]
+        if not (np.isfinite(rs) and np.isfinite(rv) and np.isfinite(ra)):
+            continue
+        if abs(rs - 1) > 0.01:
+            cs = df.c_split.values
+            noise = float(rounding_unit(cs[e]) / abs(cs[e]) + rounding_unit(cs[e - 1]) / abs(cs[e - 1]))
+            split[e] = snap_ratio(rs, max(0.001, noise))
+            events.append(("split", e, split[e]))
+        thr = max(2e-4, 3 * 0.01 / df.c_div.values[e - 1])
+        if rv - 1 > thr:
+            div[e] = round(c[e - 1] * (1 - fv[e - 1] / fv[e]), 4)
+            events.append(("div", e, div[e]))
+        x = ra / (rs * rv)
+        if x - 1 > 0.005:
+            spin[e] = c[e - 1] * (1 - 1 / x)
+            events.append(("spin", e, spin[e]))
+    return split, div, spin, events
+
+
+def load_stock_daily(keys, S):
+    D, K = len(S), len(keys)
+    sidx = pd.Series(np.arange(D), index=S)
+    O = np.full((D, K), np.nan)
+    C = np.full((D, K), np.nan)
+    SPL = np.ones((D, K))
+    DIV = np.zeros((D, K))
+    SPIN = np.zeros((D, K))
+    has_bar = np.zeros((D, K), dtype=bool)
+    ev_rows = []
+    nonsession = 0
+    for j, k in enumerate(keys):
+        a = pd.read_csv(f"{ROOT}/data/cache/stocks/daily/{k}.csv.gz")
+        b = pd.read_csv(f"{ROOT}/data/cache/stocks/daily_all/{k}.csv.gz")
+        for x in (a, b):
+            x["date"] = pd.to_datetime(x.t, utc=True).dt.tz_convert(NY).dt.tz_localize(None).dt.normalize()
+        a = a[a.date <= LOCK]
+        b = b[b.date <= LOCK]
+        df = a.merge(b[["date", "c_all"]], on="date", how="left").sort_values("date").reset_index(drop=True)
+        ins = df.date.isin(S)
+        nonsession += int((~ins).sum())
+        df = df[ins].reset_index(drop=True)
+        if len(df) == 0:
+            continue
+        sp, dv, sv, events = corporate_actions(df)
+        ii = sidx[df.date].values
+        O[ii, j] = df.o.values
+        C[ii, j] = df.c.values
+        SPL[ii, j] = sp
+        DIV[ii, j] = dv
+        SPIN[ii, j] = sv
+        has_bar[ii, j] = True
+        for kind, e, val in events:
+            ev_rows.append((k, df.date[e].strftime("%Y-%m-%d"), kind, float(val)))
+    # corrections (override split and spin_value, never the dividend)
+    corr = pd.read_csv(f"{ROOT}/data/reference/sp500/action_corrections.csv", parse_dates=["date"])
+    corr = corr[corr.date <= LOCK]
+    kidx = {k: i for i, k in enumerate(keys)}
+    applied = []
+    for r in corr.itertuples():
+        if r.key in kidx and r.date in set(S):
+            i, j = sidx[r.date], kidx[r.key]
+            applied.append((r.key, r.date.strftime("%Y-%m-%d"), float(SPL[i, j]), float(SPIN[i, j]), r.split, r.spin_value))
+            SPL[i, j] = r.split
+            SPIN[i, j] = r.spin_value
+    return dict(O=O, C=C, SPL=SPL, DIV=DIV, SPIN=SPIN, has_bar=has_bar), ev_rows, applied, nonsession
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Stock 15-minute bars -> 30-minute bars' first-trade open and last-trade close per (session, bar, key)
+# ----------------------------------------------------------------------------------------------------------------
+def load_stock_bars(keys, S, nb):
+    D, K = len(S), len(keys)
+    sidx = pd.Series(np.arange(D), index=S)
+    sess_len = np.where(nb == 13, 390, 210)
+    o30 = np.full((D, 13, K), np.nan)
+    c30 = np.full((D, 13, K), np.nan)
+    years_present = {}
+    for j, k in enumerate(keys):
+        yrs = []
+        for y in range(2016, 2022):
+            p = f"{ROOT}/data/cache/stocks/bars15/{k}/{y}.csv.gz"
+            if not os.path.exists(p):
+                continue
+            yrs.append(y)
+            b = pd.read_csv(p)
+            if len(b) == 0:
+                continue
+            t = pd.to_datetime(b.t, utc=True).dt.tz_convert(NY)
+            date = t.dt.tz_localize(None).dt.normalize()
+            b = b[(date <= LOCK).values]
+            t = t[(date <= LOCK).values]
+            date = date[(date <= LOCK).values]
+            ok = date.isin(S).values
+            b, t, date = b[ok], t[ok], date[ok]
+            si = sidx[date].values
+            mins = (t.dt.hour * 60 + t.dt.minute).values - 570
+            keep = (mins >= 0) & (mins < sess_len[si]) & (b.n.values > 0)
+            b = b[keep]
+            si = si[keep]
+            mins = mins[keep]
+            bb = mins // 30
+            order = np.lexsort((mins, si))
+            si, bb, oo, cc = si[order], bb[order], b.o.values[order], b.c.values[order]
+            key = si * 13 + bb
+            # first open and last close per (session, 30-min bar)
+            first = np.ones(len(key), dtype=bool)
+            first[1:] = key[1:] != key[:-1]
+            last = np.ones(len(key), dtype=bool)
+            last[:-1] = key[1:] != key[:-1]
+            o30[si[first], bb[first], j] = oo[first]
+            c30[si[last], bb[last], j] = cc[last]
+        years_present[k] = yrs
+    return o30, c30, years_present
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Sector funds: Yahoo daily (split-adjusted to today) + one-minute bars (raw)
+# ----------------------------------------------------------------------------------------------------------------
+def load_funds(S, nb):
+    D = len(S)
+    sidx = pd.Series(np.arange(D), index=S)
+    sess_len = np.where(nb == 13, 390, 210)
+    lastmin = np.where(nb == 13, 359, 179)  # bars ending at or before 15:30 / 12:30
+    out = {}
+    for f in FUNDS:
+        d = pd.read_csv(f"{ROOT}/data/cache/daily/{f}.csv.gz", parse_dates=["date"])
+        d = d[d.date <= LOCK].set_index("date").sort_index()
+        # split factor between each date and the last loaded row (Yahoo split column, ratio > 0 and != 1)
+        spl = d.split.where((d.split > 0) & (d.split != 1), 1.0)
+        later = spl[::-1].cumprod()[::-1].shift(-1).fillna(1.0)  # product of splits strictly after the date
+        dd = d.reindex(S)
+        O = dd.open.values
+        Cc = dd.close.values
+        dv = dd.dividend.fillna(0).values
+        prevC = np.r_[np.nan, Cc[:-1]]
+        night = O / (prevC - dv) - 1
+        # minute bars (raw): P_f(d) = last trade in bars ending at or before 15:30 (12:30); first minute open
+        Pf = np.full(D, np.nan)
+        firsto = np.full(D, np.nan)
+        for y in range(2016, 2022):
+            m = pd.read_csv(f"{ROOT}/data/cache/minute/{f}/{y}.csv.gz")
+            t = pd.to_datetime(m.t, utc=True).dt.tz_convert(NY)
+            date = t.dt.tz_localize(None).dt.normalize()
+            ok = (date <= LOCK).values & date.isin(S).values
+            m, t, date = m[ok], t[ok], date[ok]
+            si = sidx[date].values
+            mins = (t.dt.hour * 60 + t.dt.minute).values - 570
+            keep = (mins >= 0) & (mins < sess_len[si])
+            m, si, mins = m[keep], si[keep], mins[keep]
+            order = np.lexsort((mins, si))
+            si, mins, oo, cc = si[order], mins[order], m.o.values[order], m.c.values[order]
+            first = np.ones(len(si), dtype=bool)
+            first[1:] = si[1:] != si[:-1]
+            firsto[si[first]] = oo[first]
+            sel = mins <= lastmin[si]
+            s2, c2 = si[sel], cc[sel]
+            last = np.ones(len(s2), dtype=bool)
+            last[:-1] = s2[1:] != s2[:-1]
+            Pf[s2[last]] = c2[last]
+        # Yahoo-to-raw scale: the splits after each date visible up to 2021 times the later splits, which are
+        # estimated from the data (median ratio of the raw first-minute open to Yahoo's open, 2017-2021)
+        later_s = later.reindex(S).values
+        ratio = firsto / (O * later_s)
+        S_post = float(np.nanmedian(ratio[(S >= "2017-01-01").values]))
+        S_post_snap = float(Fraction(S_post).limit_denominator(4))
+        assert abs(S_post / S_post_snap - 1) < 2e-3, (f, S_post)
+        scale = later_s * S_post_snap
+        out[f] = dict(O=O, C=Cc, div=dv, night=night, Pf=Pf, firsto=firsto, scale=scale, post_split=S_post_snap)
+    return out
+
+
+# ----------------------------------------------------------------------------------------------------------------
+def build_panel():
+    os.makedirs(CACHE, exist_ok=True)
+    S, early, nb = load_calendar()
+    keys, U, key_spell, t2 = load_universe(S)
+    p = f"{CACHE}/panel.npz"
+    if os.path.exists(p):
+        z = np.load(p, allow_pickle=True)
+        if list(z["keys"]) == keys:
+            log("panel from cache")
+            daily = {n: z[n] for n in ("O", "C", "SPL", "DIV", "SPIN", "has_bar")}
+            meta = json.loads(str(z["meta"]))
+            funds = json.loads(str(z["funds_json"]))
+            funds = {f: {k: (np.array(v, dtype=float) if isinstance(v, list) else v) for k, v in d.items()}
+                     for f, d in funds.items()}
+            return dict(S=S, early=early, nb=nb, keys=keys, U=U, key_spell=key_spell, t2=t2, o30=z["o30"],
+                        c30=z["c30"], funds=funds, meta=meta, **daily)
+    log("loading stock daily bars")
+    daily, ev_rows, applied, nonsession = load_stock_daily(keys, S)
+    log("loading stock 15-minute bars")
+    o30, c30, years_present = load_stock_bars(keys, S, nb)
+    log("loading funds")
+    funds = load_funds(S, nb)
+    meta = dict(events=ev_rows, corrections_applied=applied, nonsession_rows=nonsession, years_present=years_present)
+    fj = {f: {k: (v.tolist() if isinstance(v, np.ndarray) else v) for k, v in d.items()} for f, d in funds.items()}
+    np.savez_compressed(p, keys=np.array(keys), o30=o30, c30=c30, meta=json.dumps(meta), funds_json=json.dumps(fj),
+                        **daily)
+    return dict(S=S, early=early, nb=nb, keys=keys, U=U, key_spell=key_spell, t2=t2, o30=o30, c30=c30, funds=funds,
+                meta=meta, **daily)
+
+
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Returns used by the sector map and the beta (total close-to-close), and the trading-hours pieces
+# ----------------------------------------------------------------------------------------------------------------
+def stock_night(P):
+    O, C, SPL, DIV, SPIN = P["O"], P["C"], P["SPL"], P["DIV"], P["SPIN"]
+    prevC = np.vstack([np.full((1, O.shape[1]), np.nan), C[:-1]])
+    return O / ((prevC - DIV - SPIN) / SPL) - 1
+
+
+def fifteen_thirty_price(P):
+    """P(d,k): last finite 30-minute close among bars 0..L(d), L(d) = n_bars - 2 (11 full, 5 early)."""
+    c30 = P["c30"]
+    D, B, K = c30.shape
+    Lb = P["nb"] - 2
+    Pd = np.full((D, K), np.nan)
+    for d in range(D):
+        blk = c30[d, : Lb[d] + 1, :]
+        fin = np.isfinite(blk)
+        anyf = fin.any(axis=0)
+        lastb = Lb[d] - np.argmax(fin[::-1], axis=0)
+        Pd[d, anyf] = blk[lastb[anyf], np.nonzero(anyf)[0]]
+    return Pd
+
+
+def sector_and_beta(P, r, rf_fund):
+    """For each month: sector fund (max correlation of total returns over the 120 sessions before the month's
+    first session, >= 80 in common; ties to the earlier fund in XLB..XLY order) and the OLS beta on it."""
+    S, keys, t2 = P["S"], P["keys"], P["t2"]
+    kidx = {k: i for i, k in enumerate(keys)}
+    D, K = r.shape
+    months = sorted(t2.month.unique())
+    month_of = S.dt.strftime("%Y-%m").values
+    sector = np.full((D, K), -1, dtype=int)
+    beta = np.full((D, K), np.nan)
+    rows = []
+    for m in months:
+        ii = np.nonzero(month_of == m)[0]
+        i0 = ii[0]
+        assert pd.Timestamp(t2[t2.month == m].first_session.iloc[0]) == S[i0]
+        w = np.arange(max(0, i0 - BETA_WIN), i0)
+        F = rf_fund[w]  # (n, 9)
+        for k in t2[t2.month == m].key:
+            j = kidx[k]
+            y = r[w, j]
+            best, bc, bn = -1, -np.inf, 0
+            for fi in range(9):
+                ok = np.isfinite(y) & np.isfinite(F[:, fi])
+                n = int(ok.sum())
+                if n < BETA_MIN:
+                    continue
+                cc = np.corrcoef(y[ok], F[ok, fi])[0, 1]
+                if np.isfinite(cc) and cc > bc:
+                    best, bc, bn = fi, cc, n
+            if best < 0:
+                rows.append((m, k, -1, np.nan, np.nan, 0))
+                continue
+            ok = np.isfinite(y) & np.isfinite(F[:, best])
+            xx, yy = F[ok, best], y[ok]
+            b = np.sum((xx - xx.mean()) * (yy - yy.mean())) / np.sum((xx - xx.mean()) ** 2)
+            sector[ii, j] = best
+            beta[ii, j] = b
+            rows.append((m, k, best, bc, b, int(ok.sum())))
+    return sector, beta, pd.DataFrame(rows, columns=["month", "key", "sector", "corr", "beta", "n"])
+
+
+def signal(P, sector, beta, fund_variant="official_open"):
+    O, C = P["O"], P["C"]
+    D, K = O.shape
+    Pd = fifteen_thirty_price(P)
+    a = C / O - 1
+    x = Pd / O - 1
+    prod = np.ones((D, K))
+    for lag in range(1, FORMATION):
+        sh = np.vstack([np.full((lag, K), np.nan), a[:-lag]])
+        prod = prod * (1 + sh)
+    Rd = (1 + x) * prod - 1
+    # funds
+    Rdf = np.full((D, 9), np.nan)
+    for fi, f in enumerate(FUNDS):
+        fd = P["funds"][f]
+        Of, Cf = fd["O"], fd["C"]
+        af = Cf / Of - 1
+        if fund_variant == "official_open":
+            xf = fd["Pf"] / (Of * fd["scale"]) - 1  # both on the raw scale
+        elif fund_variant == "first_minute_open":
+            xf = fd["Pf"] / fd["firsto"] - 1
+        elif fund_variant == "unscaled_bug":
+            xf = fd["Pf"] / Of - 1  # deliberately wrong: Yahoo's split-adjusted open against raw minute prices
+        else:
+            raise ValueError(fund_variant)
+        pf = np.ones(D)
+        for lag in range(1, FORMATION):
+            pf = pf * (1 + np.r_[np.full(lag, np.nan), af[:-lag]])
+        Rdf[:, fi] = (1 + xf) * pf - 1
+    sec_ok = (sector >= 0) & (sector <= 8)
+    Rdf_k = np.where(sec_ok, Rdf[np.arange(D)[:, None], np.clip(sector, 0, 8)], np.nan)
+    ed = Rd - beta * Rdf_k
+    elig = P["U"] & sec_ok & np.isfinite(beta) & np.isfinite(ed)
+    return dict(ed=ed, elig=elig, Rd=Rd, Rdf=Rdf, Rdf_k=Rdf_k, Pd=Pd, x=x, a=a)
+
+
+def run_rule(P, sig, hold=HOLD, picks=PICKS, start_index=0):
+    """D05/D09 state machine over every session from start_index. Returns N (D x K weights after each close),
+    the list of decisions and per-session picks."""
+    keys = P["keys"]
+    D, K = sig["ed"].shape
+    ed, elig = sig["ed"], sig["elig"]
+    held = {}  # key index -> exit session index
+    N = np.zeros((D, K))
+    log_rows = []
+    order_name = np.argsort(np.array(keys))  # key-name order
+    name_rank = np.empty(K, dtype=int)
+    name_rank[order_name] = np.arange(K)
+    for d in range(start_index, D):
+        blocked = {j for j, ex in held.items() if ex > d}
+        cand = [j for j in np.nonzero(elig[d])[0] if j not in blocked]
+        cand.sort(key=lambda j: (ed[d, j], name_rank[j]))
+        today = cand[:picks]
+        renewed, sold, bought = [], [], []
+        for j, ex in list(held.items()):
+            if ex == d:
+                if j in today:
+                    held[j] = d + hold
+                    renewed.append(j)
+                else:
+                    del held[j]
+                    sold.append(j)
+        for j in today:
+            if j not in held:
+                held[j] = d + hold
+                bought.append(j)
+        assert len(held) <= MAXPOS
+        for j in held:
+            N[d, j] = WEIGHT
+        log_rows.append(dict(d=d, picks=[keys[j] for j in today], ed=[float(ed[d, j]) for j in today],
+                             renewed=[keys[j] for j in renewed], sold=[keys[j] for j in sold],
+                             bought=[keys[j] for j in bought], n_eligible=int(elig[d].sum()),
+                             n_cand=len(cand), n_held=len(held)))
+    return N, log_rows
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Scored slice: start flat (drop runs of weight that began before the scored start, until they end)
+# ----------------------------------------------------------------------------------------------------------------
+def runs_of(N):
+    """List of (k, start, end) with N[start..end, k] > 0 and N[start-1], N[end+1] == 0 (session indices)."""
+    D, K = N.shape
+    out = []
+    pos = N > 0
+    for k in range(K):
+        col = pos[:, k]
+        if not col.any():
+            continue
+        dcol = np.diff(np.r_[0, col.astype(int), 0])
+        starts = np.nonzero(dcol == 1)[0]
+        ends = np.nonzero(dcol == -1)[0] - 1
+        out += [(k, s, e) for s, e in zip(starts, ends)]
+    return out
+
+
+def scored_weights(N, i0):
+    """Zero everything before the scored start, and every run of weight bought before it (start s < i0) that is
+    still held at the first scored session (end e >= i0 - 1), until the run ends (renewals included)."""
+    Ns = N.copy()
+    Ns[:i0] = 0
+    dropped = []
+    for k, s, e in runs_of(N):
+        if s < i0 and e >= i0 - 1:
+            Ns[s : e + 1, k] = 0
+            dropped.append((k, s, e))
+    return Ns, dropped
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Costs
+# ----------------------------------------------------------------------------------------------------------------
+def load_spreads():
+    j = json.load(open(f"{INP}/half_spread_bps_stocks_round2.json"))["keys"]
+    return {k: {int(y): float(v) for y, v in d.get("rest", {}).items()} for k, d in j.items()}
+
+
+def half_spread_bp(spreads, key, year, open_price):
+    tab = spreads.get(key)
+    if tab:
+        ys = sorted(tab)
+        y = min(ys, key=lambda yy: (abs(yy - year), yy))  # nearest, earlier on a tie
+        return tab[y], f"rest[{y}]"
+    return 0.5 * 0.01 / open_price * 1e4, "half_cent_over_open"
+
+
+def side_cost(spreads, key, year, open_price, mult=1.0):
+    hs, src = half_spread_bp(spreads, key, year, open_price)
+    return (max(FLOOR_BP, hs) + EXTRA_BP) * 1e-4 * mult, src
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Daily returns, segment by segment (conventions-stocks 1.4, sections 4 and 6)
+# ----------------------------------------------------------------------------------------------------------------
+def rf_series(S):
+    r = pd.read_csv(f"{ROOT}/data/cache/daily/_IRX.csv.gz", parse_dates=["date"])
+    r = r[r.date <= LOCK].set_index("date").close.sort_index()
+    rf = r.reindex(r.index.union(S)).ffill().reindex(S) / 100.0
+    rf = rf.clip(lower=0).values
+    gap = np.r_[np.nan, (S.values[1:] - S.values[:-1]) / np.timedelta64(1, "D")]
+    rf_night = np.r_[np.nan, rf[:-1]] * gap / 360.0
+    return rf, rf_night
+
+
+def bar_fills(P, d, k):
+    """fill[d, b] for b = 0..nb-1 (30-minute bars): b=0 official open, b>=1 first trade in bar b, else the last
+    trade earlier in the day, else the first later trade; with no trade at all that day, the official open (P2)."""
+    nbd = P["nb"][d]
+    o30, c30 = P["o30"][d, :nbd, k], P["c30"][d, :nbd, k]
+    f = np.full(nbd, np.nan)
+    f[0] = P["O"][d, k]
+    anytrade = np.isfinite(o30).any()
+    for b in range(1, nbd):
+        if np.isfinite(o30[b]):
+            f[b] = o30[b]
+        else:
+            prev = [c30[x] for x in range(b - 1, -1, -1) if np.isfinite(c30[x])]
+            if prev:
+                f[b] = prev[0]
+            else:
+                nxt = [o30[x] for x in range(b + 1, nbd) if np.isfinite(o30[x])]
+                f[b] = nxt[0] if nxt else (f[0] if not anytrade else np.nan)
+    return f
+
+
+def daily_returns(P, Ns, i0, spreads, cost_mult=1.0, compounding="bars"):
+    S, keys, nb = P["S"], P["keys"], P["nb"]
+    O, C, SPL, DIV, SPIN, hb = P["O"], P["C"], P["SPL"], P["DIV"], P["SPIN"], P["has_bar"]
+    D, K = Ns.shape
+    rf, rf_night = rf_series(S)
+    out = []
+    issues = []
+    last_close = {}  # last available close per key (for a night after a gap)
+    for d in range(i0, D):
+        held = np.nonzero(Ns[d - 1] > 0)[0]
+        prev_w = Ns[d - 2] if d - 2 >= i0 else np.zeros(K)
+        cur_w = Ns[d - 1] if d - 1 >= i0 else np.zeros(K)
+        # cost of the transition at the close of d-1
+        cost = 0.0
+        for k in np.nonzero(np.abs(cur_w - prev_w) > 0)[0]:
+            sc, _ = side_cost(spreads, keys[k], S[d - 1].year, O[d - 1, k], cost_mult)
+            cost += abs(cur_w[k] - prev_w[k]) * sc
+        g_night = 0.0
+        gb = np.zeros(nb[d])
+        day_simple = 0.0
+        for k in held:
+            w = Ns[d - 1, k]
+            if not hb[d, k]:
+                issues.append((S[d].strftime("%Y-%m-%d"), keys[k], "no daily bar on a held day"))
+                continue
+            if hb[d - 1, k]:
+                pc = C[d - 1, k]
+            else:
+                # move across a gap counted in the first night after it (E1/E2)
+                j = d - 1
+                while j >= 0 and not hb[j, k]:
+                    j -= 1
+                pc = C[j, k]
+                issues.append((S[d].strftime("%Y-%m-%d"), keys[k], f"night across a gap from {S[j].date()}"))
+            nt = O[d, k] / ((pc - DIV[d, k] - SPIN[d, k]) / SPL[d, k]) - 1
+            g_night += w * (nt - rf_night[d])
+            f = bar_fills(P, d, k)
+            seg = np.r_[f[1:], C[d, k]] / f - 1
+            if not np.all(np.isfinite(seg)):
+                issues.append((S[d].strftime("%Y-%m-%d"), keys[k], "non-finite bar return"))
+                seg = np.where(np.isfinite(seg), seg, 0.0)
+            gb += w * seg
+            day_simple += w * (C[d, k] / O[d, k] - 1)
+        if compounding == "bars":
+            gross = (1 + g_night) * np.prod(1 + gb) - 1
+            net = (1 + g_night - cost) * np.prod(1 + gb) - 1
+        elif compounding == "night_day":
+            gross = (1 + g_night) * (1 + day_simple) - 1
+            net = (1 + g_night - cost) * (1 + day_simple) - 1
+        else:
+            raise ValueError(compounding)
+        out.append(dict(date=S[d], net=net, gross=gross, cost=cost, exposure=float(Ns[d - 1].sum()),
+                        n_held=len(held)))
+    return pd.DataFrame(out).set_index("date"), issues
+
+
+def nw_t(x):
+    x = np.asarray(x, dtype=float)
+    n = len(x)
+    L = int(math.floor(4 * (n / 100.0) ** (2.0 / 9.0)))
+    xc = x - x.mean()
+    s = xc @ xc / n
+    for l in range(1, L + 1):
+        s += 2 * (1 - l / (L + 1)) * (xc[l:] @ xc[:-l]) / n
+    return float(x.mean() / math.sqrt(s / n)), L
+
+
+def summarize(df, n_trades):
+    net, gross, cost = df.net.values, df.gross.values, df.cost.values
+    t, L = nw_t(net)
+    sd = net.std(ddof=1)
+    return dict(sessions=int(len(df)), first=str(df.index[0].date()), last=str(df.index[-1].date()),
+                trades=int(n_trades), mean_excess_annual=float(net.mean() * 252),
+                gross_mean_excess_annual=float(gross.mean() * 252), cost_annual=float(cost.mean() * 252),
+                vol_annual=float(sd * math.sqrt(252)), sharpe=float(net.mean() / sd * math.sqrt(252)),
+                sharpe_ddof0=float(net.mean() / net.std(ddof=0) * math.sqrt(252)), t_hac=t, nw_lags=L,
+                exposure=float(df.exposure.mean()), share_sessions_with_position=float((df.exposure > 0).mean()))
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Trade table (runs of non-zero weight in the scored slice)
+# ----------------------------------------------------------------------------------------------------------------
+def trade_table(P, Ns, i0, spreads, rf_night):
+    S, keys = P["S"], P["keys"]
+    O, C, SPL, DIV, SPIN = P["O"], P["C"], P["SPL"], P["DIV"], P["SPIN"]
+    D = len(S)
+    rows = []
+    for k, s, e in runs_of(Ns):
+        if s < i0:
+            continue
+        last_day = min(e + 1, D - 1)
+        g = 1.0
+        for d in range(s + 1, last_day + 1):
+            nt = O[d, k] / ((C[d - 1, k] - DIV[d, k] - SPIN[d, k]) / SPL[d, k]) - 1
+            g *= (1 + nt) * C[d, k] / O[d, k]
+        c_in, src_in = side_cost(spreads, keys[k], S[s].year, O[s, k])
+        sold = e + 1 <= D - 1
+        c_out, src_out = side_cost(spreads, keys[k], S[last_day].year, O[last_day, k])
+        rows.append(dict(key=keys[k], entry_day=str(S[s].date()), entry_close=float(C[s, k]),
+                         exit_day=str(S[last_day].date()) if sold else None,
+                         exit_close=float(C[last_day, k]), sessions_held=int(last_day - s),
+                         renewals=int((e - s + 1) // HOLD - 1) if sold else None,
+                         gross=float(g - 1), ret=float(g - 1 - c_in - c_out), cost_in_bp=c_in * 1e4,
+                         cost_out_bp=c_out * 1e4, cost_src=src_in,
+                         ended_by="rule" if sold else "end_of_panel"))
+    return pd.DataFrame(rows).sort_values(["entry_day", "key"]).reset_index(drop=True)
+
+
+# ----------------------------------------------------------------------------------------------------------------
+def build_all(fund_variant="official_open"):
+    P = build_panel()
+    S = P["S"]
+    night = stock_night(P)
+    r = (1 + night) * P["C"] / P["O"] - 1
+    rff = np.column_stack([(1 + P["funds"][f]["night"]) * P["funds"][f]["C"] / P["funds"][f]["O"] - 1
+                           for f in FUNDS])
+    sector, beta, sb = sector_and_beta(P, r, rff)
+    sig = signal(P, sector, beta, fund_variant=fund_variant)
+    i0 = int(np.nonzero((S == SCORE_START).values)[0][0])
+    return P, night, r, rff, sector, beta, sb, sig, i0
+
+
+def main():
+    t0 = time.time()
+    P, night, r, rff, sector, beta, sb, sig, i0 = build_all()
+    S, keys = P["S"], P["keys"]
+    spreads = load_spreads()
+    rf, rf_night = rf_series(S)
+    N, lg = run_rule(P, sig)
+    Ns, dropped = scored_weights(N, i0)
+    df, issues = daily_returns(P, Ns, i0, spreads)
+    tt = trade_table(P, Ns, i0, spreads, rf_night)
+    n_trades_all = len(tt)
+    n_trades_seg = int((tt.entry_day < str(S.iloc[-1].date())).sum())
+    base = summarize(df, n_trades_all)
+    base["trades_with_a_scored_segment"] = n_trades_seg
+    base["trades_bought_at_last_close"] = n_trades_all - n_trades_seg
+    base["renewals_in_scored_runs"] = int(np.nansum(tt.renewals.astype(float)))
+    base["dropped_history_runs"] = [(keys[k], str(S[s].date()), str(S[e].date())) for k, s, e in dropped]
+    base["data_issues_on_held_days"] = issues
+    res = dict(rule="D09", round="league-4 round 2", baseline=base)
+    # ---- sensitivities (interpretation choices) ----
+    sens = {}
+    df2, _ = daily_returns(P, Ns, i0, spreads, compounding="night_day")
+    sens["compounding_night_day_only"] = summarize(df2, n_trades_all)
+    df3, _ = daily_returns(P, Ns, i0, spreads, cost_mult=2.0)
+    sens["double_costs"] = summarize(df3, n_trades_all)
+    Nf, _ = run_rule(P, sig, start_index=i0)  # fresh book at the scored start (history ignored by the rule)
+    Nf[:i0] = 0
+    dff, _ = daily_returns(P, Nf, i0, spreads)
+    sens["fresh_state_at_scored_start"] = summarize(dff, len(trade_table(P, Nf, i0, spreads, rf_night)))
+    for fv in ("first_minute_open", "unscaled_bug"):
+        sigv = signal(P, sector, beta, fund_variant=fv)
+        Nv, _ = run_rule(P, sigv)
+        Nsv, _ = scored_weights(Nv, i0)
+        dfv, _ = daily_returns(P, Nsv, i0, spreads)
+        sens[f"fund_open_{fv}"] = summarize(dfv, len(trade_table(P, Nsv, i0, spreads, rf_night)))
+        sens[f"fund_open_{fv}"]["daily_corr_with_baseline"] = float(np.corrcoef(dfv.net, df.net)[0, 1])
+    res["sensitivities"] = sens
+    res["first_trades"] = tt.head(10).to_dict(orient="records")
+    # hand check (separate path through the raw files) of the first three trades and the first two held days
+    hc = hand_check(tt.head(3).to_dict(orient="records"), 3)
+    kidx = {k: i for i, k in enumerate(keys)}
+    for h in hc:
+        d = int(np.nonzero((S == pd.Timestamp(h["entry_day"])).values)[0][0])
+        j = kidx[h["key"]]
+        h["pipeline_ed"] = float(sig["ed"][d, j])
+        h["pipeline_beta"] = float(beta[d, j])
+        row = tt[(tt.key == h["key"]) & (tt.entry_day == h["entry_day"])].iloc[0]
+        h["pipeline_gross"] = float(row.gross)
+        h["pipeline_ret"] = float(row.ret)
+        el = np.nonzero(sig["elig"][d])[0]
+        lowest = sorted(el, key=lambda q: (sig["ed"][d, q], keys[q]))[:5]
+        h["lowest_ed_that_session"] = [(keys[q], float(sig["ed"][d, q]), bool(N[d - 1, q] > 0)) for q in lowest]
+    days = []
+    first_days = df.index[df.n_held > 0][:2]
+    for day in first_days:
+        dd = int(np.nonzero((S == day).values)[0][0])
+        held = [keys[k] for k in np.nonzero(Ns[dd - 1] > 0)[0]]
+        traded = [keys[k] for k in np.nonzero(np.abs(Ns[dd - 1] - Ns[dd - 2]) > 0)[0]]
+        h = hand_day(day, held, spreads, traded)
+        h["pipeline_net"] = float(df.loc[day, "net"])
+        days.append(h)
+    res["hand_check_trades"] = hc
+    res["hand_check_days"] = days
+    res["daily"] = {d.strftime("%Y-%m-%d"): [float(a), float(b), float(c)]
+                    for d, a, b, c in zip(df.index, df.net, df.gross, df.cost)}
+    res["daily_columns"] = ["net", "gross", "cost"]
+    res["seconds"] = round(time.time() - t0, 1)
+    with open(OUT_JSON, "w") as fh:
+        json.dump(res, fh, indent=1, default=str)
+    log("saved", OUT_JSON)
+    print(json.dumps({k: v for k, v in base.items() if k not in ("dropped_history_runs",)}, indent=1, default=str))
+    for k, v in sens.items():
+        print(k, {x: (round(y, 5) if isinstance(y, float) else y) for x, y in v.items()
+                  if x in ("mean_excess_annual", "gross_mean_excess_annual", "cost_annual", "trades", "t_hac",
+                           "sharpe", "daily_corr_with_baseline")})
+    return res
+
+
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Hand check of the first trades: a separate path that reads the raw files directly (no panel arrays)
+# ----------------------------------------------------------------------------------------------------------------
+def _raw_daily(key):
+    a = pd.read_csv(f"{ROOT}/data/cache/stocks/daily/{key}.csv.gz")
+    b = pd.read_csv(f"{ROOT}/data/cache/stocks/daily_all/{key}.csv.gz")
+    for x in (a, b):
+        x["date"] = pd.to_datetime(x.t, utc=True).dt.tz_convert(NY).dt.tz_localize(None).dt.normalize()
+    a = a[a.date <= LOCK].merge(b[b.date <= LOCK][["date", "c_all"]], on="date").set_index("date")
+    return a
+
+
+def _raw_bar_1530(key, day, early=False):
+    b = pd.read_csv(f"{ROOT}/data/cache/stocks/bars15/{key}/{day.year}.csv.gz")
+    t = pd.to_datetime(b.t, utc=True).dt.tz_convert(NY)
+    b = b[(t.dt.tz_localize(None).dt.normalize() == day).values]
+    t = t[(t.dt.tz_localize(None).dt.normalize() == day).values]
+    end = "12:30" if early else "15:30"
+    sel = ((t + pd.Timedelta(minutes=15)).dt.strftime("%H:%M") <= end).values & (t.dt.strftime("%H:%M") >= "09:30").values
+    return float(b[sel].c.iloc[-1]), str(t[sel].iloc[-1].strftime("%H:%M"))
+
+
+def _raw_fund(f):
+    d = pd.read_csv(f"{ROOT}/data/cache/daily/{f}.csv.gz", parse_dates=["date"])
+    return d[d.date <= LOCK].set_index("date")
+
+
+def _raw_fund_1530(f, day, early=False):
+    m = pd.read_csv(f"{ROOT}/data/cache/minute/{f}/{day.year}.csv.gz")
+    t = pd.to_datetime(m.t, utc=True).dt.tz_convert(NY)
+    keep = (t.dt.tz_localize(None).dt.normalize() == day).values
+    m, t = m[keep], t[keep]
+    end = "12:29" if early else "15:29"
+    sel = (t.dt.strftime("%H:%M") >= "09:30").values & (t.dt.strftime("%H:%M") <= end).values
+    first = m[(t.dt.strftime("%H:%M") >= "09:30").values].o.iloc[0]
+    return float(m[sel].c.iloc[-1]), float(first)
+
+
+def _hand_total_returns(a):
+    """close-to-close total returns from the raw daily file by the section 1a formulas (written out again)."""
+    c, cs, cd, ca, o = a.c.values, a.c_split.values, a.c_div.values, a.c_all.values, a.o.values
+    out = [np.nan]
+    for e in range(1, len(a)):
+        rs = (cs[e] / c[e]) / (cs[e - 1] / c[e - 1])
+        rv = (cd[e] / c[e]) / (cd[e - 1] / c[e - 1])
+        ra = (ca[e] / c[e]) / (ca[e - 1] / c[e - 1])
+        s = rs if abs(rs - 1) > 0.01 else 1.0
+        dv = round(c[e - 1] * (1 - 1 / rv), 4) if rv - 1 > max(2e-4, 0.03 / cd[e - 1]) else 0.0
+        x = ra / (rs * rv)
+        sv = c[e - 1] * (1 - 1 / x) if x - 1 > 0.005 else 0.0
+        night = o[e] / ((c[e - 1] - dv - sv) / s) - 1
+        out.append((1 + night) * c[e] / o[e] - 1)
+    return pd.Series(out, index=a.index)
+
+
+def _div_on(a, e):
+    i = a.index.get_loc(e)
+    c, cd = a.c.values, a.c_div.values
+    rv = (cd[i] / c[i]) / (cd[i - 1] / c[i - 1])
+    return round(c[i - 1] * (1 - 1 / rv), 4) if rv - 1 > max(2e-4, 0.03 / cd[i - 1]) else 0.0
+
+
+def hand_day(day, held_keys, spreads, prev_close_trades):
+    """One session's net excess return by hand: night (weight 1/20 each, minus cash accrual, minus the cost of the
+    trades at the previous close), then the 30-minute bars with constant weights, compounded."""
+    S, early, nb = load_calendar()
+    i = int(np.nonzero((S == day).values)[0][0])
+    pday = S.iloc[i - 1]
+    irx = pd.read_csv(f"{ROOT}/data/cache/daily/_IRX.csv.gz", parse_dates=["date"]).set_index("date").close
+    irx = irx[irx.index <= LOCK]
+    rf_prev = max(float(irx[irx.index <= pday].iloc[-1]) / 100, 0.0)
+    rfn = rf_prev * (day - pday).days / 360
+    cost = 0.0
+    for k in prev_close_trades:
+        a = _raw_daily(k)
+        cost += WEIGHT * side_cost(spreads, k, pday.year, float(a.loc[pday].o))[0]
+    g_night = 0.0
+    nbars = 7 if day in early else 13
+    gb = np.zeros(nbars)
+    for k in held_keys:
+        a = _raw_daily(k)
+        dv = _div_on(a, day)
+        nt = float(a.loc[day].o) / (float(a.loc[pday].c) - dv) - 1
+        g_night += WEIGHT * (nt - rfn)
+        b = pd.read_csv(f"{ROOT}/data/cache/stocks/bars15/{k}/{day.year}.csv.gz")
+        t = pd.to_datetime(b.t, utc=True).dt.tz_convert(NY)
+        b = b[(t.dt.tz_localize(None).dt.normalize() == day).values].copy()
+        t = t[(t.dt.tz_localize(None).dt.normalize() == day).values]
+        mins = (t.dt.hour * 60 + t.dt.minute).values - 570
+        b = b[(mins >= 0) & (mins < nbars * 30)]
+        mins = mins[(mins >= 0) & (mins < nbars * 30)]
+        fills = [float(a.loc[day].o)]
+        for bb in range(1, nbars):
+            inbar = b[(mins // 30) == bb]
+            fills.append(float(inbar.o.iloc[0]) if len(inbar) else float(b[(mins // 30) < bb].c.iloc[-1]))
+        fills.append(float(a.loc[day].c))
+        gb += WEIGHT * (np.array(fills[1:]) / np.array(fills[:-1]) - 1)
+    net = (1 + g_night - cost) * np.prod(1 + gb) - 1
+    return dict(day=str(day.date()), held=held_keys, rf_night=rfn, night_part=g_night, cost=cost,
+                bars_part=float(np.prod(1 + gb) - 1), net=float(net))
+
+
+def hand_check(trades, n=3):
+    S, early, nb = load_calendar()
+    spreads = load_spreads()
+    t2 = pd.read_csv(f"{ROOT}/data/reference/sp500/top200.csv")
+    checks = []
+    for tr in trades[:n]:
+        key, day = tr["key"], pd.Timestamp(tr["entry_day"])
+        i = int(np.nonzero((S == day).values)[0][0])
+        m0 = S[S.dt.strftime("%Y-%m") == day.strftime("%Y-%m")].iloc[0]
+        im0 = int(np.nonzero((S == m0).values)[0][0])
+        win = S.iloc[max(0, im0 - 120): im0]
+        a = _raw_daily(key)
+        rk = _hand_total_returns(a).reindex(win)
+        # in the month's top-200 list?
+        listed = key in set(t2[t2.month == day.strftime("%Y-%m")].key)
+        cors = {}
+        frets = {}
+        for f in FUNDS:
+            fd = _raw_fund(f)
+            fr = (fd.open / (fd.close.shift(1) - fd.dividend) * fd.close / fd.open).reindex(S) - 1
+            frets[f] = fr
+            ok = rk.notna() & fr.reindex(win).notna()
+            cors[f] = float(np.corrcoef(rk[ok], fr.reindex(win)[ok])[0, 1]) if ok.sum() >= 80 else np.nan
+        fund = max(FUNDS, key=lambda f: (cors[f], -FUNDS.index(f)))
+        ok = rk.notna() & frets[fund].reindex(win).notna()
+        beta = float(np.polyfit(frets[fund].reindex(win)[ok].values, rk[ok].values, 1)[0])
+        # formation: sessions d-4..d-1 open-to-close, today open to 15:30
+        prev = S.iloc[i - 4: i]
+        a_prev = [(float(a.loc[j].c), float(a.loc[j].o)) for j in prev]
+        p1530, bar = _raw_bar_1530(key, day, day in early)
+        Rd = (p1530 / float(a.loc[day].o)) * np.prod([c_ / o_ for c_, o_ in a_prev]) - 1
+        fd = _raw_fund(fund)
+        pf, firsto = _raw_fund_1530(fund, day, day in early)
+        scale = firsto / float(fd.loc[day].open)  # ~2 or ~1; snapped below
+        scale = 2.0 if abs(scale - 2) < 0.05 else 1.0
+        Rdf = (pf / (float(fd.loc[day].open) * scale)) * np.prod([float(fd.loc[j].close) / float(fd.loc[j].open)
+                                                                  for j in prev]) - 1
+        ed = Rd - beta * Rdf
+        # holding: close of entry to close of exit (10 sessions later), total return; costs both sides
+        ex = S.iloc[i + HOLD] if i + HOLD < len(S) else None
+        tr_rets = _hand_total_returns(a)
+        hold_days = S.iloc[i + 1: i + HOLD + 1]
+        gross = float(np.prod(1 + tr_rets.reindex(hold_days).values) - 1)
+        c_in, _ = side_cost(spreads, key, day.year, float(a.loc[day].o))
+        c_out, _ = side_cost(spreads, key, ex.year, float(a.loc[ex].o))
+        checks.append(dict(key=key, entry_day=str(day.date()), listed_in_top200=listed, sector_fund=fund,
+                           corr={f: round(v, 4) for f, v in cors.items()}, beta=beta,
+                           window=f"{win.iloc[0].date()}..{win.iloc[-1].date()} ({int(ok.sum())} sessions)",
+                           formation_sessions=[str(j.date()) for j in prev] + [f"{day.date()} to 15:30"],
+                           stock_open_close_prev=a_prev, stock_open=float(a.loc[day].o), stock_1530=p1530,
+                           last_bar_start=bar, Rd=Rd, fund_open_raw=float(fd.loc[day].open) * scale,
+                           fund_1530=pf, Rd_f=Rdf, ed=ed, entry_close=float(a.loc[day].c),
+                           exit_day=str(ex.date()), exit_close=float(a.loc[ex].c),
+                           dividend_days_in_hold=int(sum(1 for e in hold_days if _div_on(a, e) > 0)),
+                           gross_hold=gross, cost_in_bp=c_in * 1e4, cost_out_bp=c_out * 1e4,
+                           net_trade=gross - c_in - c_out))
+    return checks
+
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Comparison with the lab (run only after the own numbers above were saved) and two after-the-fact diagnostics
+# ----------------------------------------------------------------------------------------------------------------
+def _variant(P, sector, beta, i0, spreads, edit):
+    import copy
+    P2 = dict(P)
+    P2["funds"] = copy.deepcopy(P["funds"])
+    edit(P2)
+    sig = signal(P2, sector, beta)
+    N, _ = run_rule(P2, sig)
+    Ns, _ = scored_weights(N, i0)
+    df, _ = daily_returns(P2, Ns, i0, spreads)
+    rf, rf_night = rf_series(P2["S"])
+    tt = trade_table(P2, Ns, i0, spreads, rf_night)
+    out = summarize(df, int((tt.entry_day < str(P2["S"].iloc[-1].date())).sum()))
+    return out, df, tt
+
+
+def compare():
+    mine = json.load(open(OUT_JSON))
+    b = mine["baseline"]
+    lab = json.load(open(f"{ROOT}/research/reports/league-4/round2.json"))["rows"]["D09"]
+    ld = pd.read_csv(f"{ROOT}/research/reports/league-4/round2_daily.csv", index_col=0, parse_dates=True)
+    ld = ld[ld.index <= LOCK]["D09"]
+    md = pd.Series({pd.Timestamp(k): v[0] for k, v in mine["daily"].items()})
+    assert ld.index.equals(md.index)
+    rows = []
+    for f, tol in (("mean_excess_annual", "mean"), ("gross_mean_excess_annual", "mean"), ("cost_annual", "mean"),
+                   ("trades", "trades"), ("t_hac", "t"), ("sharpe", None), ("vol_annual", None), ("exposure", None)):
+        m = b["trades_with_a_scored_segment"] if f == "trades" else b[f]
+        l = lab[f]
+        if tol == "mean":
+            ok = abs(m - l) <= max(0.10 * abs(l), 0.0010)  # 10% relative or 0.10 points (0.0010) absolute
+        elif tol == "trades":
+            ok = abs(m - l) <= 0.02 * l
+        elif tol == "t":
+            ok = abs(m - l) <= 0.15
+        else:
+            ok = None
+        rows.append((f, m, l, m - l, ok))
+    print(f"{'field':26s} {'clean room':>20s} {'lab':>20s} {'diff':>10s}  within tolerance")
+    for f, m, l, d, ok in rows:
+        print(f"{f:26s} {m:20.15f} {l:20.15f} {d:10.2e}  {ok}")
+    diff = md - ld
+    print("daily: n", len(md), "corr %.15f" % np.corrcoef(md, ld)[0, 1], "max |diff| %.2e" % diff.abs().max())
+    print(diff.abs().sort_values(ascending=False).head(5).to_string())
+    print("lab by_year", lab["by_year"], "mine", {y: round(float(np.prod(1 + md[md.index.year == y]) - 1), 5)
+                                                 for y in (2020, 2021)})
+    # diagnostics after the comparison
+    P, night, r, rff, sector, beta, sb, sig, i0 = build_all()
+    spreads = load_spreads()
+    S = P["S"]
+
+    def all_times_two(P2):
+        for f in FUNDS:
+            # the brief's literal claim: every fund split 2-for-1 after 2021 (data say only five of the nine did)
+            P2["funds"][f]["scale"] = 2.0 * np.asarray(P2["funds"][f]["scale"]) / P2["funds"][f]["post_split"]
+
+    def xlb_0316_first_trade(P2):
+        i = int(np.nonzero((S == pd.Timestamp("2020-03-16")).values)[0][0])
+        fd = P2["funds"]["XLB"]
+        fd["O"] = np.array(fd["O"], dtype=float)
+        fd["O"][i] = fd["firsto"][i] / fd["scale"][i]
+
+    for name, ed in (("brief_reading_all_nine_funds_x2", all_times_two), ("XLB_open_2020-03-16_first_trade",
+                                                                          xlb_0316_first_trade)):
+        out, df, tt = _variant(P, sector, beta, i0, spreads, ed)
+        print(name, {k: (round(v, 4) if isinstance(v, float) else v) for k, v in out.items()
+                     if k in ("mean_excess_annual", "gross_mean_excess_annual", "cost_annual", "trades", "t_hac",
+                              "sharpe")}, "daily corr with baseline %.4f" % np.corrcoef(df.net, md)[0, 1])
+
+
+# ----------------------------------------------------------------------------------------------------------------
+if __name__ == "__main__":
+    if "--load-only" in sys.argv:
+        P = build_panel()
+        print(len(P["S"]), len(P["keys"]), P["U"].sum(axis=1)[-5:])
+    elif "--compare" in sys.argv:
+        compare()
+    else:
+        main()
