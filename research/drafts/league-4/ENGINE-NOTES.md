@@ -72,7 +72,8 @@ opening print is the only known trade). On a late open (bar 0 empty, later bars 
 take that first trade's open, as the page says.
 
 **P4. "Has a daily bar"** means `O[d, k] > 0`. A day with an open but no close uses the day's last trade as its close
-(`close_fill`), as the page says.
+(`close_fill`), as the page says. Since conventions 1.5 a daily bar with no volume is no daily bar: the builder leaves
+its `O` NaN (P17), so `has_daily()`, the engine, the twins and the costs all read it the same way.
 
 **P5. `rank`** is the month's rank for the whole month, also on days after the key's spell ended (U is 0 there). U
 is the month's list and the spell together.
@@ -107,9 +108,9 @@ first scored session.
 the 21 funds). Above 3 GiB the builder raises `PanelTooLarge`, which is both a `MemoryError` and a `ValueError`. A
 panel of all 459 keys from 2016-04 to 2026-11 needs about 1.2 GB with 30-minute bars and 2.1 GB with 15-minute bars.
 
-**P13. The bar cache** (`data/cache/stocks/bars<minutes>/<YEAR>.npz`) holds every key with a recorded 15-minute file
-that year and the 21 funds (from their one-minute files). Its hash covers the name, size and modification time of
-every input file. Only files recorded in `manifest15.json` count as stored, so a file still being downloaded is not
+**P13. The bar cache** (`data/cache/stocks/bars<minutes>/<YEAR>.npz`, version 2 since conventions 1.5; see P17) holds
+every key with a recorded 15-minute file that year and the 21 funds (from their one-minute files). Its hash covers the
+name, size and modification time of every input file. Only files recorded in `manifest15.json` count as stored, so a file still being downloaded is not
 read. A missing file of a year in a key's download plan raises `MissingStockData` unless `allow_missing=True`.
 
 **P14. The time of the night decision.** `N[d]` may use the bars that end at or before 15 minutes before the
@@ -139,6 +140,53 @@ real-estate spin-off, which Yahoo records as a split).
   their official prices). `tests/test_league4_build.py`: the residuals are centred on real data (D01's mean residual
   is 0.000 over the 71,499 eligible key-sessions of 2016-04 to 2017-09; over round 1 it was about -0.53 before the
   fix). Both tests fail with the old reading.
+
+**P16. A day whose bars stop early is missing for that key** (conventions 1.5, item 1; the round-2 audits found it).
+- **The rule.** A key-day with a daily bar and no bar with a trade in the last bar that ends by the 15:45 decision, or
+  in a later bar, has all its bars cleared: `o, h, l, c, vw` NaN, `v, n` 0. That bar is `close_bars() - 1`, which is
+  `n_bars - 2` on both grids: 15:00-15:30 on 30-minute bars, 15:30-15:45 on 15-minute bars (12:00-12:30 and
+  12:30-12:45 on an early close). So a 15-minute panel can flag a key-day that a 30-minute panel keeps (a last trade
+  between 15:00 and 15:30). Its daily `O`, `C` and `night` are unchanged, so the engine can still fill it at the open
+  and the close (P3: no bars at all means the official open).
+- **Where.** `bars_stop_early(panel)` after the panel is built from the cache, so the cached bars stay the files' bars.
+  A day with no bars at all meets the rule's words too; clearing changes nothing there, but it is counted, as the
+  audits count it. The years a key has no 15-minute file for (P2) are not counted.
+- **What the panel records.** `meta["bars_stopped_early"]`: `key_days`, `universe_key_days` (U = 1),
+  `universe_by_date`, `universe_cases` (when 50 or fewer), and `with_earlier_bars` (the key-days whose earlier bars
+  were removed).
+- **Counts on 30-minute panels** (each built over its own span, no history):
+
+  | Span | Key-days | In the universe | Universe sessions |
+  |---|---|---|---|
+  | 2016-01-04 to 2019-12-31 | 2 | 1 | VRTX on 2019-10-21 (bars end at 15:00) |
+  | 2020-2021 | 157 | 120 | 2021-10-25 (119), and RCL on 2020-03-13 (bars end at 15:00) |
+  | 2022-01-01 to 2026-11-27 | 216 | 155 | 2022-03-08 (130), 2022-01-26 (25) |
+
+  On 2021-10-25, 118 of the 119 had bars that stop early and one had none at all; on 2022-03-08, 104 and 26. RCL's
+  2020-03-13 is a case the coordinator's list did not name.
+
+**P17. A daily bar with no volume is no daily bar** (conventions 1.5, item 2).
+- **The rule.** A daily-file row with a price (`o` or `c` above 0) and no volume (`v` not above 0) is a placeholder:
+  its `O, H, L, C, V, VW` are NaN in the panel and its bars are cleared. So nothing can be bought or sold that day
+  (E1), a held weight is carried, and the move across the gap is counted in the first night after it (E2). A key with
+  five such sessions in a row has stopped trading (E3).
+- **Where.** `no_volume(frame)` in the builder, per key, before the arrays and the sector history are filled. The
+  corporate actions are still derived from the file as it is stored, so an event dated on a placeholder day stays on
+  that day, and E2 puts it on the new share basis across the gap. The `StockPanel` constructor does not apply the
+  rule: tests that build panels with it keep the page's defaults (`V` the sum of the bars' shares).
+- **What the panel records.** `meta["no_volume_days"]`, with the same fields and `with_bars` (placeholder days that had
+  bars with trades: 0 in every span).
+- **Counts on 30-minute panels:** 2016-2019: 835 key-days, none in the universe. 2020-2021: 107, one in the universe
+  (BIIB on 2020-11-06). 2022-2026-11-27: 664, three in the universe (INFO_20220301 on 2022-02-28, BIIB on
+  2023-06-09, ATVI_20231017 on 2023-10-13). The rest are trailing placeholders of keys outside the universe, such as
+  CHK_20180318 in 2020; they matter only to a holding kept after a key leaves.
+- **NaN volume.** No daily file has a priced row with no recorded volume; such a row would count as a placeholder.
+
+**The bar cache and 1.5.** The cached bars are the 15-minute files' bars, unchanged by 1.5, and both rules are applied
+to them each time a panel is built. `CACHE_VERSION` is 2, so every cache written before 1.5 was rebuilt once (about
+2 seconds a year). **Page looks wrong (small):** the page puts the 15-minute cache at `data/cache/stocks/bars15/`, which
+is also the folder of the 15-minute source files (`qlab.data.stocks.BARS15_DIR`). No 15-minute panel has been built, so
+nothing has been written there. Before one is, the cache could move to its own folder.
 
 ## E. The engine (`engine.py`, page sections 4 to 7)
 

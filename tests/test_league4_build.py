@@ -527,7 +527,9 @@ REFERENCES = {"sector_residual_reversal": lambda p, prm: _ref_residual(p, prm, t
 # =====================================================================================================================
 def test_the_registry_builds_every_run_of_the_slate():
     runs = _runs()
-    assert len(runs) == 22                              # 19 in round 1, and the second tries D06 to D08
+    tries = [r for r in runs if r["draft"] in {d["meta"]["id"] for d in _drafts() if d["meta"].get("second_try")}]
+    assert len(runs) - len(tries) == 19                 # round 1's runs
+    assert sorted(r["id"] for r in tries) == ["D06", "D07", "D08", "D09"]    # one run each, no neighbours
     assert sorted({r["strategy"] for r in runs}) == sorted(rules.REGISTRY)
     for run in runs:
         rule = rules.make(run["strategy"], run["params"])
@@ -548,7 +550,7 @@ def long_panel():
 
 @pytest.mark.parametrize("run_id", ["D01", "D01.n1", "D01.n2", "D01.n3", "D01.n4", "D02", "D02.n1", "D02.n2",
                                     "D02.n3", "D03", "D03.n1", "D03.n2", "D04", "D04.n1", "D04.n2", "D05", "D05.n1",
-                                    "D05.n2", "D05.n3", "D06", "D07"])
+                                    "D05.n2", "D05.n3", "D06", "D07", "D09"])
 def test_each_run_matches_the_slow_copy_of_its_draft(panel, run_id):
     run = [r for r in _runs() if r["id"] == run_id][0]
     rule = rules.make(run["strategy"], run["params"])

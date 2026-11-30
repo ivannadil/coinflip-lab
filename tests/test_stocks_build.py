@@ -1582,3 +1582,155 @@ def test_the_real_sector_funds_have_bars_on_the_scale_of_their_official_prices()
             assert np.nanmedian(gap) < 0.002 and np.nanmax(gap) < 0.02, name
     assert 45 < p.ref["XLU"].O[0] < 55                  # XLU traded near $49 on 2016-04-01, not near $24.70
     assert 20 < p.ref["XLF"].O[0] < 25                  # XLF before the real-estate spin-off of 2016-09-19 (1.231)
+
+
+# =====================================================================================================================
+# 11. conventions 1.5: bars that stop early, and daily bars with no volume (engine notes P16, P17)
+# =====================================================================================================================
+def test_a_daily_bar_with_a_price_but_no_volume_is_a_placeholder():
+    idx = pd.DatetimeIndex(["2024-03-04", "2024-03-05", "2024-03-06", "2024-03-07"])
+    frame = pd.DataFrame({"o": [10.0, 10.0, 10.0, np.nan], "c": [10.1, 10.0, 10.0, np.nan],
+                          "v": [5e5, 0.0, np.nan, 0.0]}, index=idx)
+    assert panel_mod.no_volume(frame).tolist() == [False, True, True, False]     # no price: already no daily bar
+    assert panel_mod.no_volume(frame.iloc[:0]).tolist() == []
+
+
+def _late_panel(bar_minutes, rows_by_key, days, has_daily=None):
+    """A panel whose key k has a trade in exactly the bars rows_by_key[k][d] of day d (a list of bar numbers)."""
+    B = 390 // bar_minutes
+    D, K = len(days), len(rows_by_key)
+    n_bars = np.array([(210 if cal.is_early_close(d) else 390) // bar_minutes for d in days])
+    o = np.full((D, B, K), np.nan)
+    for k, per_day in enumerate(rows_by_key):
+        for d, bars in enumerate(per_day):
+            o[d, bars, k] = 50.0
+    O = np.full((D, K), 50.0) if has_daily is None else np.where(has_daily, 50.0, np.nan)
+    v = np.where(np.isfinite(o), 100.0, 0.0)
+    return StockPanel(days, [f"K{k}" for k in range(K)], o, o, o, o, v, O, O.copy(), n_bars, bar_minutes=bar_minutes)
+
+
+def test_bars_that_stop_early_are_found_on_both_grids():
+    days = pd.DatetimeIndex(["2024-11-27", "2024-11-29"])                # a full session, then a 13:00 close
+    assert not cal.is_early_close(days[0]) and cal.is_early_close(days[1])
+    keys = [[list(range(0, 11)), list(range(0, 5))],                    # stops at 15:00 / 12:00: early on both days
+            [list(range(0, 12)), list(range(0, 6))],                    # a trade in bar n_bars - 2: not early
+            [[12], [6]],                                                # only the last bar: not early
+            [[], []]]                                                   # a daily bar and no bars at all
+    p = _late_panel(30, keys, days)
+    assert p.close_bars().tolist() == [12, 6]
+    np.testing.assert_array_equal(panel_mod.bars_stop_early(p), [[True, False, False, True], [True, False, False, True]])
+    no_daily = _late_panel(30, keys, days, has_daily=np.zeros((2, 4), dtype=bool))
+    assert not panel_mod.bars_stop_early(no_daily).any()                 # no daily bar: the rule is not needed
+    # 15-minute bars: the last bar that ends by 15:45 is 15:30-15:45 (bar 24 of 26; bar 12 of 14 on an early close)
+    p15 = _late_panel(15, [[list(range(0, 24)), list(range(0, 12))], [list(range(0, 25)), list(range(0, 13))]], days)
+    assert p15.close_bars().tolist() == [25, 13]
+    np.testing.assert_array_equal(panel_mod.bars_stop_early(p15), [[True, False], [True, False]])
+
+
+def test_clearing_a_key_day_empties_every_bar_field():
+    days = _days(2)
+    p = _late_panel(30, [[list(range(0, 5)), list(range(0, 13))], [list(range(0, 13)), list(range(0, 13))]], days)
+    p.n[:] = np.where(np.isfinite(p.o), 3.0, 0.0)
+    mask = np.array([[True, False], [False, False]])
+    assert panel_mod._clear_bars(p, mask) == 1
+    for name in ("o", "h", "l", "c", "vw"):
+        assert np.isnan(getattr(p, name)[0, :, 0]).all()
+    assert (p.v[0, :, 0] == 0).all() and (p.n[0, :, 0] == 0).all()
+    assert np.isfinite(p.o[1, :, 0]).all() and np.isfinite(p.o[0, :, 1]).all() and p.O[0, 0] == 50.0
+
+
+def _week_rows():
+    """Fake 15-minute rows for AAPL, 2024-03-04 to 03-08: Monday normal, Tuesday's bars stop at 11:00, Wednesday
+    without bars (its daily bar is made a no-volume placeholder), Thursday and Friday normal."""
+    rows = [r for r in AAPL_ROWS if r[0].startswith("2024-03-04")]
+    rows += [("2024-03-05 09:30", 170.0, 171.0, 169.5, 170.5, 900, 20, 170.2),
+             ("2024-03-05 10:45", 170.5, 170.9, 170.1, 170.6, 300, 9, 170.5)]
+    for day in ("2024-03-07", "2024-03-08"):
+        rows += [(f"{day} 09:30", 170.0, 171.0, 169.0, 170.4, 800, 20, 170.1),
+                 (f"{day} 15:30", 170.4, 170.8, 170.2, 170.6, 500, 12, 170.5)]
+    return rows
+
+
+def test_a_built_panel_applies_both_rules_and_a_held_position_takes_the_gap(fake_store, monkeypatch):
+    _need_daily("AAPL")
+    if not actions.all_adjusted_path("AAPL").exists():
+        pytest.skip("the AAPL c_all file is not stored")
+    fake_store("AAPL", 2024, _week_rows())
+    real = stocks.load_daily
+
+    def placeholder(key):
+        frame = real(key).copy()
+        if key == "AAPL":
+            frame.loc[pd.Timestamp("2024-03-06"), "v"] = 0.0          # a halt day's placeholder bar
+        return frame
+    monkeypatch.setattr(stocks, "load_daily", placeholder)
+    p = panel_mod.build_stock_panel("2024-03-04", "2024-03-08", keys=["AAPL"], allow_missing=True)
+    daily = real("AAPL").reindex(p.days)
+    assert p.meta["conventions"] == "1.5"
+    # Wednesday: no daily bar at all, so nothing can be traded and nothing is valued at the placeholder
+    assert np.isnan(p.O[2, 0]) and np.isnan(p.C[2, 0]) and not p.has_daily()[2, 0]
+    assert np.isnan(p.night[3, 0]) and np.isnan(p.o[2, :, 0]).all()
+    assert p.meta["no_volume_days"]["universe_cases"] == [["AAPL", "2024-03-06"]]
+    assert p.meta["no_volume_days"]["key_days"] == 1 and p.meta["no_volume_days"]["universe_key_days"] == 1
+    # Tuesday: the bars stop at 11:00, so all of them are missing; the daily open and close stay
+    assert np.isnan(p.o[1, :, 0]).all() and (p.v[1, :, 0] == 0).all() and (p.n[1, :, 0] == 0).all()
+    assert p.O[1, 0] == daily["o"].iloc[1] and p.C[1, 0] == daily["c"].iloc[1]
+    assert p.meta["bars_stopped_early"]["universe_cases"] == [["AAPL", "2024-03-05"]]
+    assert p.meta["bars_stopped_early"]["with_earlier_bars"] == 1
+    for d in (0, 3, 4):                                                  # the normal days keep their bars
+        assert np.isfinite(p.o[d, :, 0]).any()
+    # bought at Tuesday's close, to be sold at Wednesday's close: the halt carries it to Thursday's open
+    W, N = np.zeros(p.o.shape), np.zeros(p.O.shape)
+    N[1, 0] = 0.5
+    W[2, :, 0] = 0.5
+    res = run(W, N, p)
+    assert len(res.trades) == 1
+    t = res.trades.iloc[0]
+    assert t.entry_day == p.days[1] and t.exit_day == p.days[3] and t.exit_at == 0
+    expected = daily["o"].iloc[3] / daily["c"].iloc[1] - 1                # the move across the gap, at the next open
+    assert abs(t.gross - expected) < 1e-12
+    # on the halt day the held half earns nothing (not the placeholder's move): before the entry's cost, which is
+    # booked that day, its excess is minus the night's rf
+    assert abs(float(res.daily_excess.iloc[2] + res.daily_cost.iloc[2]) + 0.5 * engine.rf_night(p)[2]) < 1e-15
+
+
+def _real_panel_or_skip(*args, **kwargs):
+    try:
+        return panel_mod.build_stock_panel(*args, **kwargs)
+    except (panel_mod.MissingStockData, FileNotFoundError, OSError) as exc:
+        pytest.skip(f"the files for this real case are not stored: {exc}")
+
+
+def test_the_real_2021_10_25_bars_that_stop_early():
+    """119 universe keys whose 15-minute bars end in the morning on 2021-10-25 although their daily bars are normal."""
+    if not (stocks.MANIFEST15.exists() and stocks.TOP_FILE.exists()):
+        pytest.skip("the 15-minute files or the top-200 table are not stored")
+    p = _real_panel_or_skip("2021-10-25", "2021-10-26")
+    record = p.meta["bars_stopped_early"]
+    assert record["universe_by_date"] == {"2021-10-25": 119}
+    d = 0
+    hit = [k for k, j in record["universe_cases"] if j == "2021-10-25"] if "universe_cases" in record else None
+    traded = np.isfinite(p.o[d]).any(axis=0)
+    inside = p.U[d] == 1
+    assert int((inside & p.has_daily()[d] & ~traded).sum()) == 119       # none of their bars is left
+    assert np.isfinite(p.O[d][inside]).all() and np.isfinite(p.C[d][inside]).all()   # the daily bars stay
+    assert traded[p.keys.index("AAPL")]                                  # AAPL's bars that day are complete
+    assert hit is None or len(hit) == 119
+
+
+def test_the_real_biib_halt_on_2020_11_06():
+    """BIIB was halted on 2020-11-06 (an FDA advisory committee); Alpaca stores a zero-volume placeholder bar at the
+    previous close. A holding is carried over the halt and takes the gap at the next open (2020-11-09)."""
+    if not (stocks.DAILY_DIR / "BIIB.csv.gz").exists():
+        pytest.skip("the BIIB daily file is not stored")
+    p = _real_panel_or_skip("2020-11-02", "2020-11-13", keys=["BIIB"])
+    d = p.days.get_loc(pd.Timestamp("2020-11-06"))
+    assert not p.has_daily()[d, 0] and np.isnan(p.O[d, 0]) and np.isnan(p.night[d + 1, 0])
+    assert p.meta["no_volume_days"]["universe_cases"] == [["BIIB", "2020-11-06"]]
+    W, N = np.zeros(p.o.shape), np.zeros(p.O.shape)
+    N[d - 1, 0] = 0.5                                                    # bought at the close of 2020-11-05
+    W[d, :, 0] = 0.5                                                     # to be sold at the close of 2020-11-06
+    res = run(W, N, p)
+    t = res.trades.iloc[0]
+    assert t.exit_day == p.days[d + 1] and t.exit_at == 0                # sold at the open of 2020-11-09
+    assert abs(t.gross - (p.O[d + 1, 0] / p.C[d - 1, 0] - 1)) < 1e-12 and t.gross < -0.25

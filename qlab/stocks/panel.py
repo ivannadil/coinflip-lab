@@ -29,6 +29,14 @@ data/cache/stocks/bars<bar_minutes>/<YEAR>.npz together with the funds' bars (fr
 lists of keys and funds, and a hash of every input file; a cache whose inputs changed is rebuilt. A missing input
 file raises a clear error unless the caller passes allow_missing=True; the panel's `meta` then lists what was
 missing. A missing c_all file never quietly means "no spin-offs".
+
+Conventions 1.5 (two data defects the round-2 audits found), applied by build_stock_panel():
+- a daily bar with no volume (Alpaca's placeholder bars on halt days and after some delistings) is no daily bar: its
+  O, H, L, C, V and VW are NaN and its bars hold nothing, so the engine cannot trade the key that day and carries a
+  held weight to the next real session (`no_volume_days`);
+- a key-day with a daily bar whose bars stop early (none with a trade in the last bar that ends by the 15:45
+  decision, or later) has all its bars treated as missing; its daily bar stays (`bars_stop_early`).
+Both counts are in the panel's meta.
 """
 from __future__ import annotations
 
@@ -63,7 +71,10 @@ READ_AHEAD = {"exdate": 5, "added": 2, "removed": 2}                    # sessio
 SECTOR_WINDOW = 120              # sessions of returns behind each month's sector
 SECTOR_MIN_COMMON = 80           # sessions in common needed for a sector
 MAX_PANEL_BYTES = 3 * 2 ** 30    # the builder refuses a panel that would need more
-CACHE_VERSION = 1
+CACHE_VERSION = 2                # 2: conventions 1.5 (the cached bars are unchanged; the 1.5 rules are applied
+                                 # to them when a panel is built, and every cache written before 1.5 is rebuilt)
+CONVENTIONS = "1.5"              # the version of research/CONVENTIONS-STOCKS.md the builder implements
+DAILY_COLUMNS = ("o", "h", "l", "c", "v", "vw")                          # a daily file's bar
 
 
 class PanelTooLarge(MemoryError, ValueError):
@@ -107,6 +118,42 @@ def _check_fund_scale(name: str, fund: "FundRef", n_bars: np.ndarray) -> None:
         if len(gap) and float(np.median(gap)) > FUND_SCALE_TOLERANCE:
             raise FundScaleError(f"fund {name}: the bars are {float(np.median(gap)):.1%} away from the official {what} "
                                  f"in the median session; the daily file and the bars are on different price scales")
+
+
+def no_volume(frame: pd.DataFrame) -> pd.Series:
+    """Rows of a daily file with a price but no volume (conventions 1.5, item 2). Alpaca stores such placeholder bars
+    on halt days and after some delistings; they count as no daily bar."""
+    if frame.empty:
+        return pd.Series(False, index=frame.index, dtype=bool)
+    priced = frame["o"].gt(0) | frame["c"].gt(0)
+    return priced & ~frame["v"].gt(0)                                   # zero, or no volume recorded at all
+
+
+def bars_stop_early(panel: "StockPanel") -> np.ndarray:
+    """D x K (conventions 1.5, item 1): the key has a daily bar but no bar with a trade in the last bar that ends by
+    the decision (`close_bars() - 1`: bar n_bars - 2 on both grids, 15:00-15:30 on 30-minute bars and 15:30-15:45 on
+    15-minute bars) or in a later bar. That includes a day with no bars at all, for which clearing changes nothing."""
+    inside = ~panel._outside()
+    traded = (np.isfinite(panel.o) | np.isfinite(panel.c)) & inside[:, :, None]
+    late = np.arange(panel.B)[None, :] >= (panel.close_bars() - 1)[:, None]
+    late_trade = (traded & late[:, :, None]).any(axis=1)
+    return panel.has_daily() & ~late_trade
+
+
+def _clear_bars(panel: "StockPanel", mask: np.ndarray) -> int:
+    """Make every bar of the key-days in mask (D x K) hold nothing: prices NaN, shares and trades 0. Returns how many
+    of those key-days had a bar with a trade."""
+    if not mask.any():
+        return 0
+    had = int((mask & (np.isfinite(panel.o) | np.isfinite(panel.c)).any(axis=1)).sum())
+    every = np.broadcast_to(mask[:, None, :], panel.o.shape)
+    for name in BAR_FIELDS:
+        arr = getattr(panel, name)
+        if not arr.flags.writeable:
+            arr = arr.copy()
+        arr[every] = 0.0 if name in BAR_COUNT_FIELDS else np.nan
+        setattr(panel, name, arr)
+    return had
 
 
 # ====================================================================================================== FundRef
@@ -285,7 +332,8 @@ class StockPanel:
         return np.clip(decision // self.bar_minutes, 0, self.n_bars)
 
     def has_daily(self) -> np.ndarray:
-        """D x K, True where the key has a daily bar (an official open) that day."""
+        """D x K, True where the key has a daily bar (an official open) that day. A daily bar with no volume is no
+        daily bar (conventions 1.5): build_stock_panel() leaves its O NaN."""
         return self.O > 0
 
     # ------------------------------------------------------------------ the engine's helpers
@@ -658,6 +706,7 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
     split_full, div_full, spin_full = np.ones((len(full), K)), np.zeros((len(full), K)), np.zeros((len(full), K))
     first_night = np.full(K, np.nan)
     spin_checked = True
+    quiet_days: dict[int, np.ndarray] = {}        # key column -> panel sessions whose daily bar had no volume
     for j, k in enumerate(keys):
         path = stocks.DAILY_DIR / f"{k}.csv.gz"
         if not path.exists():
@@ -672,6 +721,13 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
             lack(f"the c_all file of {k} ({actions.all_adjusted_path(k)}), needed for its spin-offs")
             events = actions.corporate_actions(k, require_spin_offs=False, daily=frame)
             spin_checked = False
+        quiet = no_volume(frame)                  # 1.5: a daily bar with no volume is no daily bar (the corporate
+        if quiet.any():                           # actions above are read from the file as it is stored)
+            frame = frame.copy()
+            frame.loc[quiet, list(DAILY_COLUMNS)] = np.nan
+            inside = frame.index[quiet.to_numpy()].intersection(days)
+            if len(inside):
+                quiet_days[j] = days.get_indexer(inside)
         f = frame.reindex(days)
         for target, name in ((O, "o"), (H, "h"), (L, "l"), (C, "c"), (V, "v"), (VW, "vw")):
             target[:, j] = f[name].to_numpy(dtype=float)
@@ -698,6 +754,7 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
     years_needed = {k: set(plan.loc[k, "years"]) if k in plan.index else set() for k in keys}
     key_col = {k: j for j, k in enumerate(keys)}
     day_secs = days.as_unit("s").asi8
+    with_file = np.zeros((D, K), dtype=bool)      # the key has a 15-minute file for that session's year
     for year in sorted(set(days.year)):
         data = load_year_bars(int(year), bar_minutes)
         rows_panel = np.flatnonzero(days.year == year)
@@ -712,6 +769,7 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
             for f in BAR_FIELDS:
                 block = data["k_" + f][rows_cache][:, :, src]
                 bar[f][np.ix_(rows_panel, np.arange(B), dst)] = block
+            with_file[np.ix_(rows_panel, dst)] = True
         fund_have = data["funds"].tolist()
         for fi, fund in enumerate(FUNDS):
             if fund not in fund_have:
@@ -760,13 +818,36 @@ def build_stock_panel(start, end, bar_minutes: int = 30, keys=None, history_from
                        dividend=dividend, spin_value=spin, U=U, rank=rank, sector=sector, ref=ref, known=known, aux=aux)
     night0 = np.where(np.isfinite(first_night), first_night, np.nan)
     panel.night[0] = night0
+    # conventions 1.5: a day without a daily bar holds no bars either; a day whose bars stop early holds none
+    quiet = np.zeros((D, K), dtype=bool)
+    for j, rows in quiet_days.items():
+        quiet[rows, j] = True
+    quiet_with_bars = _clear_bars(panel, quiet)
+    stopped = bars_stop_early(panel)
+    cut = _clear_bars(panel, stopped)                   # key-days whose earlier bars were removed
+    counted = stopped & with_file                       # not the years a key has no 15-minute file for (P2)
+    inside_u = panel.U == 1
     panel.meta = {"start": str(pd.Timestamp(start).date()), "history_from": str(first.date()),
                   "end": str(days[-1].date()), "bar_minutes": bar_minutes, "missing": missing,
                   "spin_offs_checked": spin_checked and not any("c_all" in m for m in missing),
-                  "corrections_sha": actions.corrections_sha(),
+                  "corrections_sha": actions.corrections_sha(), "conventions": CONVENTIONS,
+                  "no_volume_days": _day_counts(quiet, inside_u, days, keys, extra={"with_bars": quiet_with_bars}),
+                  "bars_stopped_early": _day_counts(counted, inside_u, days, keys, extra={"with_earlier_bars": cut}),
                   "source": "15-minute bars (qlab.data.stocks.load_bars15); daily files; c_all files; "
                             "data/reference/sp500/action_corrections.csv"}
     return panel
+
+
+def _day_counts(mask: np.ndarray, universe: np.ndarray, days, keys, extra: dict | None = None) -> dict:
+    """The meta record of a conventions-1.5 rule: key-days in all and inside the universe (U = 1), the sessions with
+    one inside the universe and how many there, and each universe key-day when there are few."""
+    inside = mask & universe
+    out = {"key_days": int(mask.sum()), "universe_key_days": int(inside.sum()),
+           "universe_by_date": {str(days[d].date()): int(inside[d].sum()) for d in np.flatnonzero(inside.any(axis=1))}}
+    if inside.sum() <= 50:
+        out["universe_cases"] = [[keys[k], str(days[d].date())] for d, k in zip(*np.nonzero(inside))]
+    out.update(extra or {})
+    return out
 
 
 def _sectors(days, full, C_full, split_full, div_full, spin_full, fund_returns) -> np.ndarray:
