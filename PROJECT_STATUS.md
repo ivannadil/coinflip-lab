@@ -182,27 +182,27 @@ all rejected. Best: H035, the SPY/IEF vote, +8.58% a year, t 3.31, but no better
 alpha. Clean-room checks of H030 and H035 match. Next, per the owner: the stock scanner (league 4), which needs his
 yes on two downloads and on short selling.
 
-## League 4, the stock scanner (2026-11-29 evening): round 1 ran, no finalist
+## League 4, the stock scanner (2026-11-29 night): the final; no rule passed; D09 runs as an UNPROVEN shadow bot
 
-On the owner's "Let's do the top 200 only" and "Stay buy-only" (`research/drafts/league-4/APPROVED.md`): the monthly
-top 200 S&P 500 members by dollar volume (459 stocks from 2016-04), Alpaca 15-minute bars, measured stock spreads,
-a corrections table for corporate actions Alpaca's adjusted closes miss, the stock engine `qlab/stocks/`
-(`research/CONVENTIONS-STOCKS.md` 1.2, volatility-matched stock-swap twins), five literature notes, five drafts
-D01-D05 (19 runs) coded and independently tested, and `qlab league4 1|2`. Round 1 (2016-04 to 2019-12): no finalist.
-Every baseline failed its coin-flip test (D01 +18.0% a year after costs, twin p 0.130; D05 +16.8%, 0.172; D03 +6.0%,
-0.192; D02 +2.7%, 0.226; D04 -19.3%, 0.421); SPA p 0.047 against cash. One real edge: D04.n1 (overnight winners over a
-year, held overnight) beat its twins with p 0.002 before and after costs, but lost 8.2% a year to the opening-auction
-charge. Notes: `research/reports/league-4/round1-notes.md`. The 15-minute bars for 2020-2021 and the spread samples are
-in; 2022 onward and the one-minute history are still downloading (`var/logs/stocks-queue.log`).
+On the owner's "top 200 only", "Stay buy-only", "Yes, both", "Same as the close", "Require it in the final" and the
+fallback "still upload the closest possible bot" (all quoted in `research/drafts/league-4/APPROVED.md`): five drafts
+(D01-D05) on 2016-19, second tries D06-D09 on 2020-21, and the held-back final on 2022-01-03 to 2026-11-27, opened once
+per rule. Bugs found and fixed with re-runs: the fund-scale panel bug (P15), Alpaca outages and placeholder bars
+(conventions 1.5, 1.6), missed corporate actions (`data/reference/sp500/action_corrections.csv`). Three independent
+clean-room audits matched D06, D08 and D09 exactly. **The final: none passed** (`research/reports/league-4/final.md`):
+D06 -0.4% a year after costs (twins p 0.002 for the third time; costs 18.9%), D08 +4.0% (p 0.391), D09 +16.0% (p 0.078,
+t 1.44 against its 3.0). By the pre-registered fallback, **D09 runs as the daily shadow bot, labelled UNPROVEN**
+(`docs/STOCK-BOT.md`, `config/stockbot.yaml`, `qlab/stockbot/`); the red-team memo (`D09-red-team.md`) rates it
+weakened, close to broken as a profit claim (about 60-80% of its return is a 1.3 beta), and sets its stop rules.
 
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
-0. **League 4's second tries.** Each draft may return once with one big change, judged on 2020-2021 and then 2022
-   onward only. The strongest candidate (overnight winners over a year) depends on what an opening-auction order
-   really costs; measuring it from quotes near 09:30 and applying it to every open trade is a change of conventions
-   after a result, so it needs the owner's yes. ("Top 200 only" and "Stay buy-only" are recorded.)
+0. **The stock bot (shadow, UNPROVEN) from Monday 2026-11-30.** It decides at 15:47 New York (12:47 Pacific) and posts to
+   Discord at about 06:50, 12:47 and 13:20 Pacific. Keep the Mac awake through 13:45 Pacific. Moving it to paper needs
+   ten clean sessions and your yes; its stop rules can suspend it. Two things are yours: the S&P 500 member list ends
+   2026-08-18 (refreshing it is a download, your call), and whether to keep running an unproven rule at all.
 1. **Keep the Mac awake at the decision times.** Plugged in, lid open, Claude app running. The window that
    matters most is 12:20 to 12:45 Pacific on trading days (09:20 to 09:45 on an early-close day such as
    11-27); the pre-open window is 05:30 to 06:18. A missed window is logged and skipped. A bot needs at
