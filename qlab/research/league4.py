@@ -70,7 +70,7 @@ def read_drafts(folder=DRAFTS, pattern: str = PATTERN) -> list[dict]:
     return out
 
 
-def data_fingerprint(keys, first_day: str, last_day: str, spreads: Path | None = None) -> str:
+def data_fingerprint(keys, first_day: str, last_day: str, spreads: Path | None = None, funds=None) -> str:
     """Short hash of every file a run read: 15-minute bars by key and year, daily and adjusted-all files, the top
     200 table, the corrections table and the measured spreads."""
     m15 = json.loads(stockdata.MANIFEST15.read_text()) if stockdata.MANIFEST15.exists() else {}
@@ -82,6 +82,9 @@ def data_fingerprint(keys, first_day: str, last_day: str, spreads: Path | None =
     parts.append("top:" + hashlib.sha256(stockdata.TOP_FILE.read_bytes()).hexdigest())
     for extra in (CORRECTIONS, spreads or stockdata.SPREAD_SUMMARY):   # corporate-action corrections; measured spreads
         parts.append(f"{extra.name}:" + (hashlib.sha256(extra.read_bytes()).hexdigest() if extra.exists() else "-"))
+    if funds:
+        from .league import minute_fingerprint
+        parts.append("funds:" + minute_fingerprint(sorted(funds), first_day, last_day))
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:12]
 
 
@@ -89,6 +92,26 @@ def _corrections_committed() -> None:
     """The corrections table changes returns, so a run refuses an uncommitted or edited table."""
     if not cards.is_committed(CORRECTIONS) or cards._git("status", "--porcelain", "--", str(CORRECTIONS.relative_to(config.ROOT))):
         raise LeagueError(f"{CORRECTIONS.name} has uncommitted changes: commit it before a run")
+
+
+def start_flat(W, N, panel, a: int):
+    """Positions open when the scored stretch begins (bought in the history before it) are left out of the stretch
+    until they would have been sold, so every round starts flat (APPROVED.md, the panel-bug section, item 3).
+    Returns W, N and the number of keys dropped."""
+    from ..stocks.engine import from_slots, make_grid, to_slots
+    if a <= 0:
+        return W, N, 0
+    g = make_grid(panel)
+    T = to_slots(W, N, g)
+    s0 = int(g.day_start[a])                     # the night before the first scored session (history's last decision)
+    carried = np.flatnonzero(T[s0] > 0)
+    for k in carried:
+        s = s0 + 1                               # the scored stretch's own slots: bar 0 of its first session onward
+        while s <= g.S and T[s, k] > 0:
+            T[s, k] = 0.0
+            s += 1
+    W2, N2 = from_slots(T, g)
+    return W2, N2, int(len(carried))
 
 
 def run_scored(strategy, twin_kind: str, panel, scored_from: str, costs, n_twins: int = 500, seed: int = 3,
@@ -103,6 +126,7 @@ def run_scored(strategy, twin_kind: str, panel, scored_from: str, costs, n_twins
     if a >= len(panel.days):
         raise LeagueError(f"no sessions from {scored_from} in the panel")
     W, N = strategy.weights(panel.for_rules())
+    W, N, dropped = start_flat(W, N, panel, a)
     scored = panel.slice_days(a, len(panel.days))
     Ws, Ns = W[a:], N[a:]
     res = run(Ws, Ns, scored, costs)
@@ -112,12 +136,13 @@ def run_scored(strategy, twin_kind: str, panel, scored_from: str, costs, n_twins
 
         def null(_scored_view, rng):
             w, n = strategy.null_weights(view, rng)
+            w, n, _ = start_flat(w, n, panel, a)
             return w[a:], n[a:]
         kwargs["null_weights"] = null
     out = {"metrics": summarize(res), "daily": res.daily_excess,
            "mean_at_double_cost": float(run(Ws, Ns, scored, costs.scaled(2.0)).daily_excess.mean() * TRADING_DAYS),
            "twins": twin_test(Ws, Ns, scored, costs, n=n_twins, seed=seed, **kwargs),
-           "history_sessions": a, "scored_sessions": int(len(scored.days))}
+           "history_sessions": a, "scored_sessions": int(len(scored.days)), "dropped_at_start": dropped}
     if check_leak:
         out["leak"] = leak.check(strategy, panel)
     return out
@@ -205,9 +230,11 @@ def run_round(number: int, n_twins: int = 500, n_boot: int = 2000, verbose: bool
             e = run_scored(strategy, run["null"], panel, scored_from, costs, n_twins=n_twins)
             saved = _clean({**_row(run, e), "params": strategy.params, "bar_minutes": bm,
                             "card_sha": run["card_sha"], "code_sha": code_sha,
-                            "data_fingerprint": data_fingerprint(panel.keys, HISTORY_FROM, end, snapshot),
+                            "data_fingerprint": data_fingerprint(panel.keys, HISTORY_FROM, end, snapshot,
+                                                                 funds=list(panel.ref)),
                             "open_cost_rule": costs.open_rule,
                             "history_sessions": e["history_sessions"], "scored_sessions": e["scored_sessions"],
+                            "dropped_at_start": e.get("dropped_at_start", 0),
                             "seconds": round(time.time() - t0, 1),
                             "daily": [[str(pd.Timestamp(d).date()), float(v)] for d, v in e["daily"].items()]})
             tmp = part.with_suffix(".tmp")

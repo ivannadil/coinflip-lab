@@ -44,3 +44,24 @@ def test_finalist_conditions():
     assert league4.failed_conditions({**good, "twin_applicable": False}, 1) == ["beat its coin-flip twins"]
     assert league4.failed_conditions({**good, "look_ahead_ok": None}, 1) == ["look-ahead test"]
     assert league4.failed_conditions({**good, "mean_excess_annual": 0.0}, 2) == ["made money after costs"]
+
+
+def test_start_flat_drops_positions_carried_into_the_scored_stretch_until_they_end():
+    import numpy as np
+    from qlab.stocks.panel import StockPanel
+    D, B, K = 6, 13, 3
+    days = __import__("pandas").bdate_range("2021-03-01", periods=D)
+    px = np.full((D, B, K), 100.0)
+    O = np.full((D, K), 100.0)
+    p = StockPanel(days, ["A", "B", "C"], px, px, px, px, np.ones((D, B, K)), O, O, np.full(D, 13))
+    W = np.zeros((D, B, K)); N = np.zeros((D, K))
+    # key 0: bought at the close of day 1, held through day 3's close (sold there); key 1: bought at day 3's close
+    N[1, 0] = 0.5; W[2, :, 0] = 0.5; N[2, 0] = 0.5; W[3, :, 0] = 0.5
+    N[3, 1] = 0.5; W[4, :, 1] = 0.5
+    W2, N2, dropped = league4.start_flat(W, N, p, 2)       # the scored stretch starts on day 2
+    assert dropped == 1
+    assert W2[2:, :, 0].sum() == 0 and N2[2:, 0].sum() == 0  # the carried position is gone until it ended
+    assert N2[1, 0] == 0.5                                  # the history before is untouched
+    assert N2[3, 1] == 0.5 and W2[4, :, 1].sum() > 0        # a position bought inside the stretch is kept
+    W3, N3, d3 = league4.start_flat(W, N, p, 0)
+    assert d3 == 0 and (W3 == W).all() and (N3 == N).all()
