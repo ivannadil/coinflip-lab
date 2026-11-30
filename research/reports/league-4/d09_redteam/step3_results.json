@@ -1,0 +1,103 @@
+{
+ "note": "PAPER research, pre-lockbox twin series (2016-04 .. 2021-12).",
+ "round1": {
+  "10": {
+   "share_rule_ahead": 0.5585341880341881,
+   "p05_rule_minus_twin": -0.02398304603986932,
+   "p01_rule_minus_twin": -0.03853583690363056
+  },
+  "21": {
+   "share_rule_ahead": 0.5843610810810811,
+   "p05_rule_minus_twin": -0.03245435833962345,
+   "p01_rule_minus_twin": -0.04973392676959199
+  },
+  "60": {
+   "share_rule_ahead": 0.6502234762979684,
+   "p05_rule_minus_twin": -0.04969623435421392,
+   "p01_rule_minus_twin": -0.07556351241741298
+  },
+  "126": {
+   "share_rule_ahead": 0.7135,
+   "p05_rule_minus_twin": -0.06356184345876828,
+   "p01_rule_minus_twin": -0.09945011193642318
+  },
+  "252": {
+   "share_rule_ahead": 0.7370086455331412,
+   "p05_rule_minus_twin": -0.06540062819044018,
+   "p01_rule_minus_twin": -0.10577048028277047
+  }
+ },
+ "round2": {
+  "10": {
+   "share_rule_ahead": 0.5583185483870968,
+   "p05_rule_minus_twin": -0.036027976635721735,
+   "p01_rule_minus_twin": -0.07069400275326834
+  },
+  "21": {
+   "share_rule_ahead": 0.5841567010309279,
+   "p05_rule_minus_twin": -0.04730884666979925,
+   "p01_rule_minus_twin": -0.08700232141425576
+  },
+  "60": {
+   "share_rule_ahead": 0.6547578475336323,
+   "p05_rule_minus_twin": -0.060478371578212495,
+   "p01_rule_minus_twin": -0.09659568096007008
+  },
+  "126": {
+   "share_rule_ahead": 0.7774,
+   "p05_rule_minus_twin": -0.05295958095770264,
+   "p01_rule_minus_twin": -0.08930966663738406
+  },
+  "252": {
+   "share_rule_ahead": 0.8878740157480315,
+   "p05_rule_minus_twin": -0.03751364148220859,
+   "p01_rule_minus_twin": -0.09999471808253238
+  }
+ },
+ "pooled": {
+  "10": {
+   "share_rule_ahead": 0.558459497206704,
+   "p05_rule_minus_twin": -0.027879934407894196,
+   "p01_rule_minus_twin": -0.050082941143797445
+  },
+  "21": {
+   "share_rule_ahead": 0.584290780141844,
+   "p05_rule_minus_twin": -0.037489276480037415,
+   "p01_rule_minus_twin": -0.06269794406510955
+  },
+  "60": {
+   "share_rule_ahead": 0.6517417417417417,
+   "p05_rule_minus_twin": -0.05314405093959855,
+   "p01_rule_minus_twin": -0.0830525157121597
+  },
+  "126": {
+   "share_rule_ahead": 0.733735,
+   "p05_rule_minus_twin": -0.06053729995245414,
+   "p01_rule_minus_twin": -0.09689538804893838
+  },
+  "252": {
+   "share_rule_ahead": 0.7774303797468355,
+   "p05_rule_minus_twin": -0.06104996433886752,
+   "p01_rule_minus_twin": -0.10466221414053364
+  }
+ },
+ "selection": {
+  "P(best of 19 no-edge runs has p <= 0.016)": 0.2639507573138551,
+  "P(two of 19 no-edge runs have p <= 0.016)": 0.036553430305127366,
+  "P(p2 <= 0.034 and p3 <= 0.078 | no edge), one pre-chosen rule": 0.0026520000000000003,
+  "same, best of 4 second tries in round 2": 0.010565875933702618,
+  "same with round 2 judged on alpha (p 0.060), best of 4": 0.018588995133212993,
+  "naive chain, all three periods": 0.0006999974083963437,
+  "Fisher, round 2 and final": 0.018384834080058404,
+  "Fisher, round 2 (alpha) and final": 0.029785659551166084
+ },
+ "detection": {
+  "edge_per_year": 0.047700000000000006,
+  "noise_one_twin_per_sqrt_year": 0.07341639961211278,
+  "noise_rule_vs_one_control": 0.10382646803205274,
+  "P(rule ahead of control) after 10 sessions if the edge is real": 0.5364597914828464,
+  "after 252 sessions": 0.6770338579506099,
+  "years for t = 2 against one control": 18.951316911709483,
+  "years for t = 2 against 500 twins": 9.47565845585474
+ }
+}
