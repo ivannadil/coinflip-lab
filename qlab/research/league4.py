@@ -115,9 +115,15 @@ def start_flat(W, N, panel, a: int):
 
 
 def run_scored(strategy, twin_kind: str, panel, scored_from: str, costs, n_twins: int = 500, seed: int = 3,
-               check_leak: bool = True) -> dict:
+               check_leak: bool = True, twin_vol_history: bool = True) -> dict:
     """One entrant on one stretch: the rule sees the whole panel; returns, costs, the double-cost run and the twins
-    use the scored sessions alone. The look-ahead test runs on the whole panel."""
+    use the scored sessions alone. The look-ahead test runs on the whole panel.
+
+    twin_vol_history (conventions 1.7, from 2026-11-30): the twins' volatility quintiles are measured on the whole
+    panel and then cut to the scored sessions, so the first sessions of a stretch are matched like the rest. League
+    4's rounds and final (conventions 1.6 and before) measured them on the scored slice alone, which left about its
+    first 40 sessions unmatched: a small bias in the rules' favour, recorded in research/bank (B008); pass False to
+    reproduce them."""
     from ..stocks import leak
     from ..stocks.engine import run
     from ..stocks.metrics import summarize
@@ -139,6 +145,9 @@ def run_scored(strategy, twin_kind: str, panel, scored_from: str, costs, n_twins
             w, n, _ = start_flat(w, n, panel, a)
             return w[a:], n[a:]
         kwargs["null_weights"] = null
+    if twin_vol_history and twin_kind != "custom":
+        from ..stocks.twins import vol_quintiles
+        kwargs["quintiles"] = vol_quintiles(panel)[a:]
     out = {"metrics": summarize(res), "daily": res.daily_excess,
            "mean_at_double_cost": float(run(Ws, Ns, scored, costs.scaled(2.0)).daily_excess.mean() * TRADING_DAYS),
            "twins": twin_test(Ws, Ns, scored, costs, n=n_twins, seed=seed, **kwargs),
@@ -227,7 +236,10 @@ def run_round(number: int, n_twins: int = 500, n_boot: int = 2000, verbose: bool
                 panels.clear()                       # one panel in memory at a time
                 panels[bm] = build_stock_panel(scored_from, end, bar_minutes=bm, history_from=HISTORY_FROM)
             panel = panels[bm]
-            e = run_scored(strategy, run["null"], panel, scored_from, costs, n_twins=n_twins)
+            # conventions 1.6, as published: the twins' quintiles from the scored slice (1.7's fix, B008, is for
+            # new leagues; league 4's rounds and its once-only final are never re-scored with it)
+            e = run_scored(strategy, run["null"], panel, scored_from, costs, n_twins=n_twins,
+                           twin_vol_history=False)
             saved = _clean({**_row(run, e), "params": strategy.params, "bar_minutes": bm,
                             "card_sha": run["card_sha"], "code_sha": code_sha,
                             "data_fingerprint": data_fingerprint(panel.keys, HISTORY_FROM, end, snapshot,
@@ -355,7 +367,10 @@ def run_final(n_twins: int = 500, n_boot: int = 2000, verbose: bool = True) -> d
             if panel is None:
                 panel = build_stock_panel(scored_from, end, bar_minutes=30, history_from=HISTORY_FROM)
             strategy = stock_rules.make(run["strategy"], run["params"])
-            e = run_scored(strategy, run["null"], panel, scored_from, costs, n_twins=n_twins)
+            # conventions 1.6, as published: the twins' quintiles from the scored slice (1.7's fix, B008, is for
+            # new leagues; league 4's rounds and its once-only final are never re-scored with it)
+            e = run_scored(strategy, run["null"], panel, scored_from, costs, n_twins=n_twins,
+                           twin_vol_history=False)
             saved = _clean({**_row(run, e), "params": strategy.params, "bar_minutes": strategy.bar_minutes,
                             "card_sha": run["card_sha"], "code_sha": code_sha, "open_cost_rule": costs.open_rule,
                             "data_fingerprint": data_fingerprint(panel.keys, HISTORY_FROM, end, snapshot, funds=list(panel.ref)),

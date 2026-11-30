@@ -376,6 +376,11 @@ def main(argv: list[str] | None = None) -> int:
         stockbot_cli.register(sub)
     except Exception as exc:  # noqa: BLE001
         _stockbot_unavailable(exc)
+    try:  # the improvement bank (research/bank): like the stock bot, never allowed to stop other commands
+        from .research import bank as bank_mod
+        bank_mod.register(sub)
+    except Exception as exc:  # noqa: BLE001
+        print(f"qlab bank is unavailable ({type(exc).__name__}: {str(exc)[:200]}); the other commands are not affected")
 
     args = ap.parse_args(argv)
     args.process_started = _STARTED

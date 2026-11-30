@@ -107,3 +107,35 @@ def close_book(session: str, per_rule: dict, rules) -> tuple[str, str, str]:
 
 def alert(severity: str, what: str, body: str, rules) -> tuple[str, str, str]:
     return severity, f"{PREFIX}: {what}", _with_labels([body], rules)
+
+
+def weekly(session: str, summary: dict, rules) -> tuple[str, str, str]:
+    """The week's summary, on its last session: each rule against its coin-flip control and 500 random twins, the
+    self-checks, the clean-session count and any stop-rule warnings."""
+    lines = []
+    for r in rules:
+        x = (summary.get("rules") or {}).get(r.id)
+        if not x:
+            continue
+        lines.append(f"{r.title}, {x['sessions']} session(s) since the start:")
+        lines.append(f"  the bot {x['growth']:+.2%} (equity {_money(x['equity'])}); its coin-flip control "
+                     f"{x['control_growth']:+.2%}")
+        tw = x.get("twins") or {}
+        if tw.get("p_value") is not None and tw.get("applicable", True) and tw.get("percentile") == tw.get("percentile"):
+            lines.append(f"  against {500} random twins with the same trades: it did better than {tw['percentile']:.0f}% "
+                         f"of them (p = {tw['p_value']:.2f}). Proof needs 95% or more, held for years: at the backtest's "
+                         "edge, telling skill from luck takes about nine years of live data, so this is for watching.")
+        elif tw.get("error"):
+            lines.append(f"  the test against 500 random twins could not run this week ({tw['error'][:80]})")
+        else:
+            lines.append("  the test against 500 random twins starts once the bot has traded")
+        for w in x.get("stop") or []:
+            lines.append(f"  stop-rule warning: {w}")
+    c = summary.get("clean") or {}
+    lines.append(f"Self-checks this week: {summary.get('checks_matched', 0)} of {summary.get('checks', 0)} matched a replay "
+                 f"on the stored data. Clean sessions in a row: {c.get('clean_in_a_row', 0)} (ten are needed before "
+                 "paper).")
+    if summary.get("suspended"):
+        s_ = summary["suspended"]
+        lines.append(f"SUSPENDED since {s_['session']}: {s_['why']}. Exits only until the owner restarts it.")
+    return "INFO", f"{PREFIX}: the week to {session}", _with_labels(lines, rules)

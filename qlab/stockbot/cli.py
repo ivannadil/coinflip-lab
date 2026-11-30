@@ -1,7 +1,8 @@
-"""`qlab stockbot status|replay|run-phase|promote-to-paper` (docs/STOCK-BOT.md section 9). Paper only."""
+"""`qlab stockbot status|replay|run-phase|tick|resume|promote-to-paper` (docs/STOCK-BOT.md section 9). Paper only."""
 from __future__ import annotations
 
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -24,9 +25,37 @@ class PrintNotifier:
         return {"delivered": False}
 
 
+def _clone_tree(src: Path, dst: Path) -> None:
+    """A private copy of the bot's cache for a dry run: APFS clones (instant, no space) where the disk allows,
+    else an ordinary copy. Nothing a dry run writes reaches the live files."""
+    if not src.exists():
+        return
+    try:
+        subprocess.run(["cp", "-cR", str(src), str(dst)], check=True, capture_output=True, timeout=600)
+    except Exception:  # noqa: BLE001 - not APFS, or no `cp -c`: copy
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(src, dst)
+
+
+def dry_run_root(paths) -> Path:
+    """A temporary bot folder with copies of the live ledger, cache and live ranking table."""
+    tmp = Path(tempfile.mkdtemp(prefix="stockbot-dry-"))
+    if paths.state_db.exists():
+        shutil.copy2(paths.state_db, tmp / "state.db")
+    if paths.top200_live.exists():
+        shutil.copy2(paths.top200_live, tmp / "top200_live.csv")
+    _clone_tree(paths.cache, tmp / "cache")
+    return tmp
+
+
 def cmd_stockbot(args) -> int:
     from .bot import BotPaths, ReplayProvider, StockBot, format_status, promotion_check, replay
     from .config import load
+    from .runner import Busy, bot_lock
+    if args.action == "tick":                 # the stock bot's own run (the fund tick starts it)
+        from .runner import run
+        res = run()
+        return 0 if not res.get("error") else 1
     cfg = load()
     if args.action == "status":
         bot = StockBot(cfg, BotPaths.live(), PrintNotifier())
@@ -62,53 +91,71 @@ def cmd_stockbot(args) -> int:
         if phase not in clock.PHASES:
             print(f"usage: qlab stockbot run-phase {{{','.join(clock.PHASES)}}} [--dry-run]")
             return 2
-        from ..live.paths import Paths
-        from ..live.tick import TickBusy, _lock
         now = clock.as_ny(None)
         today = now.tz_localize(None).normalize()
         if not cal.is_session(today):
             print(f"{today.date()} is not a session")
             return 2
-        paths = BotPaths.live()
+        why = clock.window_check(today, phase, now)
+        if why and not args.dry_run:
+            print(f"refused: {why}. The bot runs each phase on its own at its time; `--dry-run` shows what it would do "
+                  "now on a copy, sending nothing.")
+            return 1
+        live = BotPaths.live()
+        root = dry_run_root(live) if args.dry_run else live.root
         if args.dry_run:
-            tmp = Path(tempfile.mkdtemp(prefix="stockbot-dry-"))
-            if paths.state_db.exists():
-                shutil.copy2(paths.state_db, tmp / "state.db")
-            if paths.cache.exists():
-                (tmp / "cache").symlink_to(paths.cache, target_is_directory=True)
-            paths = BotPaths(tmp)
+            if why:
+                print(f"note: {why}; this dry run shows what the phase would do now, not what the bot will do")
             notifier = PrintNotifier()
         else:
-            from ..notify.discord import Notifier
-            lp = Paths.live()
-            notifier = Notifier(lp, enabled=True)
+            from .runner import live_notifier
+            notifier = live_notifier()
         try:
-            with _lock(Paths.live()):
-                bot = StockBot(cfg, paths, notifier)
+            with bot_lock(root):
+                bot = StockBot(cfg, BotPaths(root), notifier)
+                bot.live_clock = (lambda: clock.as_ny(None))
                 try:
                     print(bot.run_phase(today, phase, now))
                 finally:
                     bot.close()
-        except TickBusy:
-            print("a tick is running; try again in a minute")
+        except Busy:
+            print("a stock-bot run is going; try again in a minute")
             return 1
+        finally:
+            if args.dry_run:
+                shutil.rmtree(root, ignore_errors=True)
         return 0
     if args.action == "resume":
-        bot = StockBot(cfg, BotPaths.live(), PrintNotifier())
         try:
-            s = bot.ledger.get_flag("suspended")
-            if not s:
-                print("the bot is not suspended")
-                return 0
-            if not args.owner_yes:
-                print(f"suspended since {s['session']} ({s['why']}); refused: pass --owner-yes only when the owner "
-                      "has said to restart it")
-                return 1
-            bot.ledger.set_flag("suspended", None)
-            bot.ledger.set_flag("resumed", {"after": s, "at": str(clock.as_ny(None))})
-            print(f"resumed (it was suspended since {s['session']}); new entries start again at the next decision")
-        finally:
-            bot.close()
+            with bot_lock(BotPaths.live().root):
+                bot = StockBot(cfg, BotPaths.live(), PrintNotifier())
+                try:
+                    s = bot.ledger.get_flag("suspended")
+                    if not s:
+                        print("the bot is not suspended")
+                        return 0
+                    if not args.owner_yes:
+                        print(f"suspended since {s['session']} ({s['why']}); refused: pass --owner-yes only when the "
+                              "owner has said to restart it")
+                        return 1
+                    base = None
+                    for r in cfg.rules:
+                        m = bot.ledger.last_mark(r.id, "rule")
+                        if m and (base is None or m["session"] > base):
+                            base = m["session"]
+                    bot.ledger.set_flag("suspended", None)
+                    # the stop rules start again from here: a fall that led to the suspension does not suspend again
+                    bot.ledger.set_flag("resumed", {"after": s, "at": str(clock.as_ny(None)), "base_session": base})
+                    for r in cfg.rules:
+                        for kind in ("flag", "review", "beta"):
+                            bot.ledger.set_flag(f"stop_active:{r.id}:{kind}", {})
+                    print(f"resumed (it was suspended since {s['session']}); new entries start again at the next "
+                          f"decision, and the stop rules count from {base or 'the start'}")
+                finally:
+                    bot.close()
+        except Busy:
+            print("a stock-bot run is going; try again in a minute")
+            return 1
         return 0
     if args.action == "promote-to-paper":
         bot = StockBot(cfg, BotPaths.live(), PrintNotifier())
@@ -123,9 +170,10 @@ def cmd_stockbot(args) -> int:
 
 def register(sub) -> None:
     sb = sub.add_parser("stockbot", help="league 4's daily stock bot (shadow: decisions and would-be fills, no orders)")
-    sb.add_argument("action", choices=["status", "replay", "run-phase", "resume", "promote-to-paper"])
+    sb.add_argument("action", choices=["status", "replay", "run-phase", "tick", "resume", "promote-to-paper"])
     sb.add_argument("arg", nargs="?", help="a date for replay (YYYY-MM-DD), a phase for run-phase")
-    sb.add_argument("--dry-run", action="store_true", help="run-phase: on a copy of the ledger, printing messages")
+    sb.add_argument("--dry-run", action="store_true", help="run-phase: on a copy of the ledger and cache, printing "
+                                                           "messages, at any time")
     sb.add_argument("--owner-yes", action="store_true",
                     help="resume, promote-to-paper: only when the owner has said so")
     sb.set_defaults(fn=cmd_stockbot)

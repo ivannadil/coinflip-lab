@@ -916,16 +916,18 @@ STOCK_BOT = None            # tests replace it with a callable (now, notifier) -
 
 
 def _stock_bot(rt: Runtime, now: pd.Timestamp, out: dict) -> None:
-    """League 4's stock bot (qlab/stockbot, docs/STOCK-BOT.md): whatever phase of it is due. Wrapped: a failure there
-    is logged and alerted (at most once a day) and never stops or fails the fund bots' tick."""
+    """League 4's stock bot (qlab/stockbot, docs/STOCK-BOT.md): when a phase of it is due, start its own run
+    (qlab.stockbot.runner: a separate process with its own lock and time budget) and return at once, so the stock
+    bot can never hold up the fund bots. Wrapped: a failure here is logged and alerted (at most once a day) and never
+    stops or fails the fund bots' tick."""
     if rt.paths.sandbox and STOCK_BOT is None:
         return                      # replays and tests of the fund tick never touch the stock bot's ledger
     try:
         if STOCK_BOT is not None:
             res = STOCK_BOT(now, rt.notifier)
         else:
-            from ..stockbot.bot import tick_hook
-            res = tick_hook(now, rt.notifier, live_clock=rt.live_clock)   # a live tick: the time is read again
+            from ..stockbot.runner import launch
+            res = launch(now, rt.notifier)
         out["stockbot"] = res
     except Exception as exc:  # noqa: BLE001 - the stock bot must never take the fund tick down
         rt.log.exception("stock bot failed")

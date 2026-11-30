@@ -11,6 +11,7 @@ reason in the ledger. A missed DECIDE is skipped, never chased; the bookkeeping 
 """
 from __future__ import annotations
 
+import json
 import logging
 import traceback
 from dataclasses import dataclass
@@ -38,6 +39,16 @@ RETRY_AFTER = pd.Timedelta(minutes=20)  # a bookkeeping phase that failed is tri
 # 2016-2026 history: (sessions run up to, flag at a fall from the peak of, suspend at a fall of)
 STOP_BANDS = ((10, 0.10, 0.16), (21, 0.14, 0.20), (60, 0.22, 0.37), (126, 0.31, 0.45), (None, 0.42, 0.45))
 LOSS_10_FLAG, LOSS_10_SUSPEND, LOSS_60_FLAG = 0.115, 0.171, 0.215
+# rule C, against the coin-flip control: the rule's growth over the control's over the last n sessions, flagged below
+# the 5th percentile and put to the owner below the 1st (red-team step 3, pooled 2016-2021 twin series)
+VS_CONTROL = {60: (-0.0531, -0.0831), 126: (-0.0605, -0.0969), 252: (-0.0610, -0.1047)}
+# rule D, against 1.27 x SPY (the rule's beta, red-team step 0): the 252-session growth of the rule's excess return
+# minus 1.27 x SPY's, put to the owner below its 5th percentile; never a suspension (calm bull years do this)
+BETA_BENCH, VS_BETA_252 = 1.2722339992176148, -0.1269628002203791
+# rule F, the card's retire conditions the bot can measure
+RETIRE_NO_SECTOR = 40                   # more of the day's universe than this without a sector
+RETIRE_COST_TRADES, RETIRE_COST_RATIO = 100, 1.5   # the quoted cost over the last 100 trades against the model's
+LIVE_TWINS = 500                        # the weekly live test against random same-volatility twins
 # the rules whose decision reads today's night or the ex-date flags ahead, so they need the declared corporate
 # actions; D09 (trading_hours_residual_reversal) reads neither
 NEEDS_DECLARED_ACTIONS = {"night_winners_night_only", "predicted_dividend_run_up", "dividend_run_up",
@@ -136,6 +147,22 @@ class ReplayProvider:
 
     def problems(self, bot, session) -> list[str]:
         return []
+
+    def check_panel(self, bot, session) -> tuple[panel_mod.StockPanel, dict]:
+        """A replay's decision already came from the stored data: the self-check rebuilds the same panel."""
+        p, rep = self.decision_panel(bot, session, None)
+        return p, {**rep, "source": "research panel, as at 15:47 (replay)"}
+
+    def half_spreads(self, bot, session, keys) -> dict:
+        return {}
+
+    def twins_panel(self, bot, history_from, session) -> panel_mod.StockPanel:
+        """The panel for the weekly live twins test: from `history_from` to `session`, nothing after it."""
+        T = pd.Timestamp(session).normalize()
+        if self.research is None:
+            return panel_mod.build_stock_panel(history_from, T, history_from=history_from)
+        R = self.research
+        return R.slice_days(int(np.searchsorted(R.days, pd.Timestamp(history_from))), int(R.days.get_loc(T)) + 1)
 
 
 def decision_mask(p: panel_mod.StockPanel, d: int) -> None:
@@ -253,6 +280,11 @@ class AlpacaProvider:
             if any(i["kind"] == "spin_off" and pd.Timestamp(i["date"]).normalize() == T
                    for i in declared.get(ticker.get(k, k), [])):
                 unknown.add(k)
+        bot.cache.store_live_bars(T, {**bars, **fbars})
+        bot.cache.store_decision_inputs(T, {"opens": opens, "fund_opens": fopens, "declared": declared,
+                                            "unknown": sorted(unknown), "open_from_first_bar": sorted(first_bar),
+                                            "bars_until": str(until), "keys": keys,
+                                            "keys_with_bars": sorted(bars), "funds_with_bars": sorted(fbars)})
         source = self._source(bot, session=T, opens=opens, bars=bars, fund_opens=fopens, fund_bars=fbars,
                               declared=declared, unknown=unknown)
         p = panel_mod.build_stock_panel(T, _future_end(T), history_from=HISTORY_FROM, source=source, decision_day=T)
@@ -260,9 +292,11 @@ class AlpacaProvider:
                    "action_errors": action_errors, "keys_asked": len(keys), "unknown_actions": len(unknown),
                    "open_from_first_bar": sorted(first_bar)}
 
-    def store_session(self, bot, session, keys, funds, with_adjusted: bool = True, now=None) -> list[str]:
+    def store_session(self, bot, session, keys, funds, with_adjusted: bool = True, now=None,
+                      with_bars: bool = True) -> list[str]:
         """Download and store one complete session (and the daily rows since OVERLAP_FROM) for keys and funds,
-        asking for nothing newer than the delayed feed serves at `now`; many tickers a request."""
+        asking for nothing newer than the delayed feed serves at `now`; many tickers a request. Without `with_bars`
+        only the daily rows (the members outside the universe: next month's ranking needs their dollar volume)."""
         T = pd.Timestamp(session).normalize()
         cap = None if now is None else pd.Timestamp(now) - feed.FEED_DELAY
         errors = []
@@ -279,9 +313,11 @@ class AlpacaProvider:
             for adj in adjustments:
                 got[adj], failed = feed.daily_rows_many(names, asof, start, T, adj, get=self.get, now=now)
                 bad |= set(failed)
-            b, failed = feed.multi_bars(names, asof, "15Min", cal.session_open(T), cal.session_close(T), get=self.get,
-                                        not_after=cap)
-            bad |= set(failed)
+            b = {}
+            if with_bars:
+                b, failed = feed.multi_bars(names, asof, "15Min", cal.session_open(T), cal.session_close(T),
+                                            get=self.get, not_after=cap)
+                bad |= set(failed)
             for k, t in pairs:
                 if t in bad:
                     errors.append(f"{k}: a multi-symbol request failed after retries")
@@ -289,7 +325,8 @@ class AlpacaProvider:
                 raw = got["raw"][t]
                 bot.cache.store_daily(k, raw, got.get("split", got["raw"])[t], got.get("dividend", got["raw"])[t],
                                       got.get("all", got["raw"])[t])
-                bot.cache.store_bars(k, feed.regular_session(b[t]))
+                if with_bars:
+                    bot.cache.store_bars(k, feed.regular_session(b[t]))
         if funds:
             b, failed = feed.multi_bars(list(funds), None, "15Min", cal.session_open(T), cal.session_close(T),
                                         get=self.get, not_after=cap)
@@ -317,8 +354,10 @@ class AlpacaProvider:
         members = set(stocks.members_on(T))
         wanted = bot.universe_keys(T) | bot.universe_keys(nxt) | bot.held_keys()
         errors = self.store_session(bot, T, sorted(wanted), list(panel_mod.FUNDS), now=now)
-        # the other members only rank next month: a failure there is reported, it does not hold the bot back
-        member_errors = self.store_session(bot, T, sorted(members - wanted), [], with_adjusted=False, now=now)
+        # the other members only rank next month (their raw daily rows, no 15-minute bars): a failure there is
+        # reported, it does not hold the bot back
+        member_errors = self.store_session(bot, T, sorted(members - wanted), [], with_adjusted=False, now=now,
+                                           with_bars=False)
         if nxt.to_period("M") != T.to_period("M") and not errors:
             universe.ensure_month(str(nxt.to_period("M")), bot.cache, bot.paths.top200_live)
             bot._top = None
@@ -330,19 +369,55 @@ class AlpacaProvider:
                 "member_errors": len(member_errors)}
 
 
+    def check_panel(self, bot, session) -> tuple[panel_mod.StockPanel, dict]:
+        """The decision panel rebuilt after REFRESH from what the bot stored: today's complete 15-minute bars (the
+        panel builder hides everything after the bar that ends at 15:30, exactly as at 15:47), the opens and the
+        declared corporate actions the decision read. A difference from the live decision is a difference in the
+        data between 15:47 and the evening (late or corrected bars), or a bug."""
+        T = pd.Timestamp(session).normalize()
+        inputs = bot.cache.decision_inputs(T)
+        if inputs is None:
+            raise feed.FeedError(f"the decision's inputs of {_day(T)} were not stored")
+        source = self._source(bot, session=T, opens=inputs.get("opens") or {}, fund_opens=inputs.get("fund_opens") or {},
+                              declared=inputs.get("declared") or {}, unknown=set(inputs.get("unknown") or []))
+        p = panel_mod.build_stock_panel(T, _future_end(T), history_from=HISTORY_FROM, source=source, decision_day=T)
+        return p, {"source": "the bot's stored data, as at 15:47", "inputs": inputs}
+
+    def twins_panel(self, bot, history_from, session) -> panel_mod.StockPanel:
+        """The panel for the weekly live twins test: from `history_from` to `session`, from the research caches and
+        the bot's cache."""
+        T = pd.Timestamp(session).normalize()
+        return panel_mod.build_stock_panel(history_from, T, history_from=history_from, source=self._source(bot))
+
+    def half_spreads(self, bot, session, keys) -> dict:
+        """key -> the quoted half-spread (bps) at 15:30 (12:30 on an early close) of `session`, where Alpaca has one."""
+        T = pd.Timestamp(session).normalize()
+        moment = cal.session_close(T) - pd.Timedelta(minutes=30)
+        asof, ticker = self._asof(), self._ticker()
+        out = {}
+        for k in sorted(keys):
+            v = feed.half_spread_bps(ticker.get(k, k), feed._asof_or_none(asof.get(k)), T, moment, get=self.get)
+            if v is not None and np.isfinite(v):
+                out[k] = float(v)
+        return out
+
+
 # ====================================================================================================== the bot
 class StockBot:
-    def __init__(self, cfg: BotConfig, paths: BotPaths, notifier, provider=None, costs: StockCostModel | None = None):
+    def __init__(self, cfg: BotConfig, paths: BotPaths, notifier, provider=None, costs: StockCostModel | None = None,
+                 readonly: bool = False):
         self.cfg = cfg
         self.paths = paths
         self.notifier = notifier
         self.provider = provider or AlpacaProvider()
-        self.ledger = Ledger(paths.state_db)
+        self.ledger = Ledger(paths.state_db, readonly=readonly)
         self.cache = feed.BotCache(paths.cache)
         self._costs = costs
         self._top = None
         self._ticker = None
         self.live_clock = None          # a callable on a live run: the time is read again before each step
+        self.digest = None              # a list while run_due collects an earlier session's messages
+        self.catching_up = False
 
     def time_now(self, fallback) -> pd.Timestamp:
         """The real time on a live run; `fallback` (the phase's moment) on a replay or in a test."""
@@ -398,70 +473,153 @@ class StockBot:
         return float(m["equity"]) if m else self.start_equity(r)
 
     def previous_targets(self, session, rule_id: str, book: str) -> dict:
+        """The holdings going into `session`: the previous session's targets. If the previous session has no decision
+        on record (a hole the catch-up has not filled), those of the last session that has one, so the book is
+        never lost."""
         prev = cal.previous_session(pd.Timestamp(session))
+        if self.ledger.phase(prev, "DECIDE") is None:
+            last = self.ledger.last_decided_before(session)
+            if last is not None:
+                return self.ledger.targets(last, rule_id, book)
         return self.ledger.targets(prev, rule_id, book)
+
+    def _deliver(self, session, sev: str, title: str, text: str) -> None:
+        if self.digest is not None and getattr(self, "catching_up", False):
+            self.digest.append((_day(session), sev, title, text))       # an earlier session: in the summary
+        else:
+            self.notifier.send(sev, title, text)
 
     def alert(self, session, cause: str, severity: str, what: str, body: str) -> None:
         sev, title, text = messages.alert(severity, what, body, self.cfg.rules)
         if self.ledger.alert_once(session, cause, sev, title, text):
             log.warning("%s %s | %s", sev, title, body)
-            self.notifier.send(sev, title, text)
+            self._deliver(session, sev, title, text)
 
     def post(self, session, phase: str, slot: str, message) -> None:
         if message is None:
             return
         sev, title, text = message
         if self.ledger.message_once(session, phase, slot, title, text):
-            self.notifier.send(sev, title, text)
+            self._deliver(session, sev, title, text)
 
     # ---------------------------------------------------------------- the day
-    def run_due(self, now, live_clock=None) -> dict:
-        """Run whatever is due now (the tick calls this every few minutes). Never raises for a phase's failure.
-        With `live_clock` (a live run) the time is read again before each phase."""
-        out = {"ran": [], "skipped": [], "failed": [], "idle": not self.cfg.rules}
+    def _first_session(self, now) -> pd.Timestamp:
+        first = self.ledger.get_flag("first_session")
+        if first is None:                       # the bot's first run: nothing before today is caught up or skipped
+            return clock.as_ny(now).tz_localize(None).normalize()
+        return pd.Timestamp(first)
+
+    def plan(self, now, live: bool = False, deadline_passed: bool = False) -> list[tuple[pd.Timestamp, str, str]]:
+        """What run_due would do now, in its order, without doing it: (session, phase, "run" or "skip").
+
+        Every session from the first one the bot has not finished is looked at, however long the Mac slept (catch-up
+        is not limited to a few sessions: a session left out would lose the book's holdings). The order:
+          1. the missed decisions of earlier sessions, skipped and their holdings carried (cheap, no data needed);
+          2. today's decision, when its window is open: it never waits behind older bookkeeping;
+          3. the bookkeeping phases, oldest session first, unless a fund order window or the run-up to the decision
+             is on (clock.quiet, on a live run), a failed phase was tried in the last 20 minutes, or the run's time
+             is used up."""
+        now = clock.as_ny(now)
+        start = self._first_session(now)
+        final = self.ledger.final_phases()
+
+        def status(s, phase):
+            if pd.Timestamp(s) < start:
+                return "DONE"
+            return "DONE" if phase in final.get(_day(s), set()) else self.ledger.phase_status(s, phase)
+
+        sessions = [s for s in clock.sessions_since(start, now) if set(clock.PHASES) - final.get(_day(s), set())]
+        due = clock.due(now, status, sessions=sessions)
+        today = now.tz_localize(None).normalize()
+        skips = [x for x in due if x[2] == "skip"]
+        decide = [x for x in due if x[1] == "DECIDE" and x[2] == "run" and x[0] == today]
+        rest = []
+        if not deadline_passed and not (live and clock.quiet(now)):
+            for s, phase, action in due:
+                if phase not in clock.BOOKKEEPING:
+                    continue
+                p = self.ledger.phase(s, phase)
+                if p and p["status"] == "RETRY" and p["at"]:
+                    last = pd.Timestamp(p["at"])
+                    last = last.tz_localize("UTC") if last.tzinfo is None else last
+                    if now.tz_convert("UTC") - last < RETRY_AFTER:
+                        continue                # tried a little while ago: not again on every tick
+                rest.append((s, phase, action))
+        return skips + decide + rest
+
+    def run_due(self, now, live_clock=None, deadline: float | None = None) -> dict:
+        """Run whatever is due now (the stock bot's own process calls this every few minutes; see plan() for the
+        order). Never raises for a phase's failure. With `live_clock` (a live run) the time is read again before each
+        phase; with `deadline` (time.monotonic()) no bookkeeping phase starts after it. Messages and alerts of
+        earlier sessions (a catch-up after a sleep) go out as one summary instead of one message each."""
+        import time as _time
+        out = {"ran": [], "skipped": [], "failed": [], "deferred": [], "idle": not self.cfg.rules}
         if not self.cfg.rules:
             return out
         self.live_clock = live_clock
         now = clock.as_ny(live_clock() if live_clock is not None else now)
-        first = self.ledger.get_flag("first_session")
-        if first is None:                       # the bot's first run: nothing before today is caught up or skipped
-            first = f"{now.tz_localize(None):%Y-%m-%d}"
-            self.ledger.set_flag("first_session", first)
-        start = pd.Timestamp(first)
-
-        def status(s, phase):
-            return "DONE" if pd.Timestamp(s) < start else self.ledger.phase_status(s, phase)
-
-        for s, phase, action in clock.due(now, status):
-            name = f"{_day(s)}:{phase}"
-            if action == "skip":
-                self.skip_decide(s)
-                out["skipped"].append(name)
-                continue
-            p = self.ledger.phase(s, phase)
-            if p and p["status"] == "RETRY" and phase in clock.BOOKKEEPING and p["at"]:
-                last = pd.Timestamp(p["at"])
-                last = last.tz_localize("UTC") if last.tzinfo is None else last
-                if now.tz_convert("UTC") - last < RETRY_AFTER:
-                    continue                    # tried a little while ago: not again on every tick
-            try:
-                res = self.run_phase(s, phase, self.time_now(now))
-            except Exception as exc:  # noqa: BLE001 - one failed phase must not stop the others
-                log.exception("%s failed", name)
-                self.ledger.set_phase(s, phase, "RETRY", {"error": f"{type(exc).__name__}: {exc}"[:500]})
-                self.alert(s, f"error:{phase}", "ERROR", f"{phase} raised {type(exc).__name__}",
-                           f"{exc}"[:400] + " It is tried again on the next run.")
-                out["failed"].append(name)
-                continue
-            (out["ran"] if res.get("status") == "DONE" else out["failed"]).append(name)
+        if self.ledger.get_flag("first_session") is None:
+            self.ledger.set_flag("first_session", f"{now.tz_localize(None):%Y-%m-%d}")
+        today = now.tz_localize(None).normalize()
+        self.digest = []
+        try:
+            for s, phase, action in self.plan(now, live=live_clock is not None):
+                name = f"{_day(s)}:{phase}"
+                t = self.time_now(now)
+                if phase in clock.BOOKKEEPING:
+                    if deadline is not None and _time.monotonic() > deadline:
+                        out["deferred"].append(name)
+                        continue
+                    why = clock.quiet(t) if live_clock is not None else None
+                    if why:
+                        out["deferred"].append(name)
+                        continue
+                self.catching_up = s < today
+                if action == "skip":
+                    self.skip_decide(s)
+                    out["skipped"].append(name)
+                    continue
+                try:
+                    res = self.run_phase(s, phase, t)
+                except Exception as exc:  # noqa: BLE001 - one failed phase must not stop the others
+                    log.exception("%s failed", name)
+                    self.ledger.set_phase(s, phase, "RETRY", {"error": f"{type(exc).__name__}: {exc}"[:500]})
+                    self.alert(s, f"error:{phase}", "ERROR", f"{phase} raised {type(exc).__name__}",
+                               f"{exc}"[:400] + " It is tried again on the next run.")
+                    self.ledger.incident(s, f"error:{phase}", f"{phase} raised {type(exc).__name__}",
+                                         {"error": f"{exc}"[:500]})
+                    out["failed"].append(name)
+                    continue
+                (out["ran"] if res.get("status") == "DONE" else out["failed"]).append(name)
+        finally:
+            self.catching_up = False
+            self._send_digest(today)
         return out
+
+    def _send_digest(self, today) -> None:
+        """One message for everything an earlier session's phases would have posted (a catch-up)."""
+        lines, self.digest = self.digest or [], None
+        if not lines:
+            return
+        sessions = sorted({ln[0] for ln in lines})
+        body = [f"The bot caught up {len(sessions)} earlier session(s) ({sessions[0]} to {sessions[-1]}) that ran "
+                "while the Mac was asleep or the bot could not run. In brief:"]
+        for day, severity, title, _text in lines[:30]:
+            body.append(f"- {day}: {title.replace(messages.PREFIX + ': ', '')}" + (f" [{severity}]" if severity != "INFO" else ""))
+        if len(lines) > 30:
+            body.append(f"- and {len(lines) - 30} more; `qlab stockbot status` lists them")
+        sev = "WARNING" if any(ln[1] != "INFO" for ln in lines) else "INFO"
+        title = f"{messages.PREFIX}: caught up {len(sessions)} session(s)"
+        if self.ledger.message_once(today, "DIGEST", f"{sessions[0]}..{sessions[-1]}", title, "\n".join(body)):
+            self.notifier.send(*messages.alert(sev, f"caught up {len(sessions)} session(s)", "\n".join(body),
+                                               self.cfg.rules))
 
     def run_phase(self, session, phase: str, now=None) -> dict:
         s = pd.Timestamp(session).normalize()
         if self.ledger.phase_status(s, phase) in ("DONE", "SKIPPED"):
             return {"status": "DONE", "note": "already done"}
         fn = {"OPEN_BOOK": self.open_book, "DECIDE": self.decide, "CLOSE_BOOK": self.close_book,
-              "REFRESH": self.refresh}[phase]
+              "REFRESH": self.refresh, "CHECK": self.check}[phase]
         return fn(s, clock.as_ny(now) if now is not None else clock.times(s)[phase])
 
     # ---------------------------------------------------------------- OPEN_BOOK
@@ -550,7 +708,12 @@ class StockBot:
         never bought later, and the session is not clean."""
         if self.ledger.phase_status(T, "DECIDE") in ("DONE", "SKIPPED"):
             return
-        why = why or "no run happened between 15:47 and 15:58 New York time (12:47 and 12:58 on an early close)"
+        if why is None:
+            p = self.ledger.phase(T, "DECIDE")
+            err = json.loads(p["detail"] or "{}").get("error") if p else None
+            why = (f"the decision ran but raised an error ({str(err)[:160]}) and no later run inside the window "
+                   "succeeded") if err else \
+                "no run happened between 15:47 and 15:58 New York time (12:47 and 12:58 on an early close)"
         self._carry(T, "DECIDE", "SKIPPED", {"why": why})
         self.ledger.set_session(T, False, ["the decision was skipped: " + why])
         self.alert(T, "skip:DECIDE", "WARNING", f"DECIDE missed on {_day(T)}",
@@ -602,6 +765,10 @@ class StockBot:
             return {"status": "DONE", "fail_closed": why}
         d = int(panel.days.get_loc(T))
         reasons += self._data_problems(panel, d, report)
+        nosector = int(((panel.U[d] == 1) & (panel.sector[d] < 0)).sum())
+        if nosector > RETIRE_NO_SECTOR:
+            self._retire(T, f"{nosector} of today's {int((panel.U[d] == 1).sum())} universe stocks have no sector (the "
+                            f"card retires the rule above {RETIRE_NO_SECTOR})")
         fail_closed = "; ".join(reasons) if reasons else None
         suspended = self.ledger.get_flag("suspended")
         no_entries = fail_closed or (f"the bot is suspended by its stop rules since {suspended['session']} "
@@ -646,7 +813,10 @@ class StockBot:
                         before_ex = bool(ex is not None and d + 1 < ex.shape[0] and ex[d + 1, j] == 1)
                         why = messages.sell_reason(r.strategy, before_ex)
                     elif self._rule_held_since(N, panel, j, entry, d):
-                        why = "due out at an earlier decision that was missed; sold at this one"
+                        why = ("due out at an earlier decision that was missed; sold at this one"
+                               if self._missed_since(entry, T) else
+                               "today's data shows the rule left it at an earlier close (the live data then "
+                               "differed); sold now")
                     elif len(cal.sessions(entry, T)) - 1 >= self.hold_sessions(r):
                         why = f"its {self.hold_sessions(r)} sessions are up"
                     else:
@@ -711,7 +881,10 @@ class StockBot:
                     cdec.append((twin, "buy", targets[k][0], f"stands in for {self.ticker(k)}"))
                 self.ledger.put_targets(con, T, r.id, "control", ctl)
                 self.ledger.put_decisions(con, T, "DECIDE", r.id, "control", cdec)
-                out[r.id] = {"held": len(targets), "buys": len(buys), "sells": len(sells)}
+                own = {keys[j]: round(float(after[j]), 12) for j in np.flatnonzero(after > 0)}
+                opened = sorted(keys[j] for j in np.flatnonzero((after > 0) & (before <= 0)))
+                out[r.id] = {"held": len(targets), "buys": len(buys), "sells": len(sells), "book": own,
+                             "entries": opened}
                 pending.append((r, buys, sells, len(targets)))
             self.ledger.set_phase(T, "DECIDE", "DONE", {"fail_closed": fail_closed, "suspended": bool(suspended),
                                                          "open_from_first_bar": sorted(fallback),
@@ -732,6 +905,14 @@ class StockBot:
             why.append("bought a stock the rule held before today: " + ", ".join(chased))
         self.ledger.set_session(T, not why, why)
         return {"status": "DONE", "fail_closed": fail_closed, **out}
+
+    def _missed_since(self, entry, T) -> bool:
+        """Whether a decision after the entry session and before T was skipped (no run inside its window)."""
+        after = cal.next_session(pd.Timestamp(entry))
+        prev = cal.previous_session(pd.Timestamp(T))
+        if after > prev:
+            return False
+        return any(st == "SKIPPED" for st, _ in self.ledger.decide_statuses(after, prev).values())
 
     @staticmethod
     def _rule_held_since(N, panel, j: int, entry: str, d: int) -> bool:
@@ -804,16 +985,24 @@ class StockBot:
             for day in cal.sessions(_window_start(T), T):
                 keys |= set(self.ledger.targets(day, r.id, book))
             keys |= set(self.previous_targets(_window_start(T), r.id, book))
+        cash = self.cash_night(T)
         if not keys:
+            summary = {}
             with self.ledger.tx() as con:
                 for r, book in self.books():
-                    eq = self.equity_before(r, book, T)
-                    self.ledger.put_mark(con, T, r.id, book, eq, 0.0, 0.0, 0.0, 0)
-                self.ledger.set_phase(T, "CLOSE_BOOK", "DONE", {"held": 0}, con=con)
-            self.post(T, "CLOSE_BOOK", "close", messages.close_book(_day(T), {r.id: {
-                "bought": [], "sold": [], "pnl": 0.0, "ret": 0.0, "equity": self.equity_before(r, "rule", T),
-                "control_pnl": 0.0, "control_ret": 0.0, "control_equity": self.equity_before(r, "control", T),
-                "held": []} for r in self.cfg.rules}, self.cfg.rules))
+                    c = self._cash(r, book, T, cash)
+                    eq0 = self.equity_before(r, book, T)
+                    eq = eq0 * (1.0 + c)
+                    self.ledger.put_mark(con, T, r.id, book, eq, 0.0, eq0 * c, 0.0, 0, c)
+                    x = summary.setdefault(r.id, {"bought": [], "sold": [], "held": []})
+                    if book == "rule":
+                        x.update({"pnl": eq0 * c, "ret": c, "equity": eq})
+                    else:
+                        x.update({"control_pnl": eq0 * c, "control_ret": c, "control_equity": eq})
+                self.ledger.set_phase(T, "CLOSE_BOOK", "DONE", {"held": 0, "cash": cash}, con=con)
+            self.post(T, "CLOSE_BOOK", "close", messages.close_book(_day(T), summary, self.cfg.rules))
+            for r in self.cfg.rules:
+                self.apply_stop_rules(r, T)
             return {"status": "DONE", "held": 0}
         panel = self.provider.close_panel(self, T, keys, now)
         if pd.Timestamp(T) not in panel.days:
@@ -831,8 +1020,9 @@ class StockBot:
                 ret = float(res.daily_excess.iloc[d])
                 cost = float(res.daily_cost.iloc[d])
                 eq0 = self.equity_before(r, book, T)
-                pnl = eq0 * ret
-                eq = eq0 * (1.0 + ret)
+                c = self._cash(r, book, T, cash)
+                pnl = eq0 * (ret + c)                         # the book's return over cash, plus the cash rate
+                eq = eq0 * (1.0 + ret + c)
                 last = int(panel.n_bars[d]) - 1
                 fills, bought, sold = [], [], []
                 pos = self.ledger.positions(r.id, book)
@@ -866,57 +1056,128 @@ class StockBot:
                         pos.pop(k, None)
                 self.ledger.put_fills(con, T, "CLOSE_BOOK", r.id, book, fills)
                 self.ledger.set_positions(con, r.id, book, pos)
-                self.ledger.put_mark(con, T, r.id, book, eq, ret, pnl, cost, len(pos))
+                self.ledger.put_mark(con, T, r.id, book, eq, ret, pnl, cost, len(pos), c)
                 x = summary.setdefault(r.id, {})
                 if book == "rule":
-                    x.update({"bought": sorted(bought), "sold": sorted(sold), "pnl": pnl, "ret": ret, "equity": eq,
-                              "held": sorted(self.ticker(k) for k in pos)})
+                    x.update({"bought": sorted(bought), "sold": sorted(sold), "pnl": pnl, "ret": ret + c,
+                              "equity": eq, "held": sorted(self.ticker(k) for k in pos)})
                 else:
-                    x.update({"control_pnl": pnl, "control_ret": ret, "control_equity": eq})
-            self.ledger.set_phase(T, "CLOSE_BOOK", "DONE", {"rules": len(self.cfg.rules)}, con=con)
+                    x.update({"control_pnl": pnl, "control_ret": ret + c, "control_equity": eq})
+            self.ledger.set_phase(T, "CLOSE_BOOK", "DONE", {"rules": len(self.cfg.rules), "cash": cash}, con=con)
         self.post(T, "CLOSE_BOOK", "close", messages.close_book(_day(T), summary, self.cfg.rules))
         for r in self.cfg.rules:
             self.apply_stop_rules(r, T)
         return {"status": "DONE", **{k: {"ret": v["ret"]} for k, v in summary.items()}}
 
+    # ---------------------------------------------------------------- the cash rate
+    def cash_night(self, T) -> float:
+        """The cash rate's accrual over the night into session T, exactly as the engine subtracts it (engine.rf_night):
+        the pretend account earns it on all its capital (the engine's returns are in excess of it). A book earns it
+        only once it has a mark before T (see _cash): the account opens at its first close."""
+        T = pd.Timestamp(T).normalize()
+        prev = cal.previous_session(T)
+        days = pd.DatetimeIndex([prev, T])
+        view = type("Days", (), {"days": days, "aux": panel_mod._aux(days)})()
+        return float(engine.rf_night(view)[1])
+
+    def _cash(self, r, book: str, T, cash: float) -> float:
+        """The night's cash accrual for one book: nothing before its first mark (the account opens at that close)."""
+        return cash if self.ledger.last_mark(r.id, book, before=T) is not None else 0.0
+
     # ---------------------------------------------------------------- stop rules
+    def _series(self, r, book: str, T) -> list[dict]:
+        """The book's marks up to T since the bot started, or since the owner last restarted it (`resume`)."""
+        marks = self.ledger.marks_of(r.id, book, until=T)
+        base = (self.ledger.get_flag("resumed") or {}).get("base_session")
+        return [m for m in marks if base is None or m["session"] > base]
+
     def stop_state(self, r, T) -> dict:
-        """The shadow book's fall from its peak and its 10- and 60-session losses, against the memo's thresholds."""
-        marks = self.ledger.marks_of(r.id, "rule", until=T)
-        eq = [self.start_equity(r)] + [float(m["equity"]) for m in marks]
+        """The stop rules of the red-team memo (research/reports/league-4/D09-red-team.md, section 12) on the rule's
+        net return in excess of cash, the series they were measured on. A: the fall from the peak, by age; B: the
+        10- and 60-session losses; C: the rule against its coin-flip control over 60, 126 and 252 sessions.
+        `flags` warn, `review` asks the owner whether to suspend, `suspend` stops new entries."""
+        marks = self._series(r, "rule", T)
+        rets = np.array([float(m["ret"]) for m in marks])
+        w = np.concatenate([[1.0], np.cumprod(1.0 + rets)])
         n = len(marks)
-        peak = max(eq)
-        fall = 1.0 - eq[-1] / peak if peak > 0 else 0.0
+        peak = float(w.max())
+        fall = 1.0 - w[-1] / peak if peak > 0 else 0.0
         band = next(b for b in STOP_BANDS if b[0] is None or n <= b[0])
-        loss10 = 1.0 - eq[-1] / eq[max(0, len(eq) - 1 - 10)]
-        loss60 = 1.0 - eq[-1] / eq[max(0, len(eq) - 1 - 60)]
+        loss10 = 1.0 - w[-1] / w[max(0, len(w) - 1 - 10)]
+        loss60 = 1.0 - w[-1] / w[max(0, len(w) - 1 - 60)]
         label = f"sessions {n}" if band[0] is None else f"sessions 1 to {band[0]}" if band is STOP_BANDS[0] else \
             f"sessions up to {band[0]}"
-        flags, suspend = [], []
+        flags, review, suspend = {}, {}, {}
         if fall >= band[1]:
-            flags.append(f"its book is {fall:.1%} below its peak (the flag is at {band[1]:.0%} for {label})")
+            flags["A"] = f"its book is {fall:.1%} below its peak (the flag is at {band[1]:.0%} for {label})"
         if fall >= band[2]:
-            suspend.append(f"its book is {fall:.1%} below its peak (the stop is at {band[2]:.0%} for {label})")
+            suspend["A"] = f"its book is {fall:.1%} below its peak (the stop is at {band[2]:.0%} for {label})"
         if loss10 > LOSS_10_FLAG:
-            flags.append(f"it lost {loss10:.1%} over ten sessions (the flag is at {LOSS_10_FLAG:.1%})")
+            flags["B10"] = f"it lost {loss10:.1%} over ten sessions (the flag is at {LOSS_10_FLAG:.1%})"
         if loss10 > LOSS_10_SUSPEND:
-            suspend.append(f"it lost {loss10:.1%} over ten sessions (the stop is at {LOSS_10_SUSPEND:.1%})")
+            suspend["B10"] = f"it lost {loss10:.1%} over ten sessions (the stop is at {LOSS_10_SUSPEND:.1%})"
         if loss60 > LOSS_60_FLAG:
-            flags.append(f"it lost {loss60:.1%} over sixty sessions (the flag is at {LOSS_60_FLAG:.1%})")
-        return {"sessions": n, "fall": fall, "loss10": loss10, "loss60": loss60, "flags": flags, "suspend": suspend}
+            flags["B60"] = f"it lost {loss60:.1%} over sixty sessions (the flag is at {LOSS_60_FLAG:.1%})"
+        vs = {}
+        ctl = {m["session"]: float(m["ret"]) for m in self._series(r, "control", T)}
+        paired = [(float(m["ret"]), ctl[m["session"]]) for m in marks if m["session"] in ctl]
+        if paired:
+            diff = np.log1p(np.array([a for a, _ in paired])) - np.log1p(np.array([b for _, b in paired]))
+            for h, (flag_at, review_at) in VS_CONTROL.items():
+                if len(diff) < h:
+                    continue
+                gap = float(np.expm1(diff[-h:].sum()))
+                vs[h] = gap
+                if gap < review_at:
+                    review[f"C{h}"] = (f"over the last {h} sessions it trails its coin-flip control by {-gap:.1%} (the "
+                                       f"owner decides on a suspension beyond {-review_at:.1%})")
+                elif gap < flag_at:
+                    flags[f"C{h}"] = (f"over the last {h} sessions it trails its coin-flip control by {-gap:.1%} (the "
+                                      f"flag is at {-flag_at:.1%})")
+        return {"sessions": n, "fall": fall, "loss10": loss10, "loss60": loss60, "vs_control": vs,
+                "flags": flags, "review": review, "suspend": suspend}
+
+    def _new_causes(self, r, kind: str, causes: dict, T) -> dict:
+        """The causes that were not active at the last check (alerts go out when a condition starts, not every day)."""
+        name = f"stop_active:{r.id}:{kind}"
+        before = self.ledger.get_flag(name) or {}
+        now_active = {c: before.get(c, _day(T)) for c in causes}
+        self.ledger.set_flag(name, now_active)
+        return {c: why for c, why in causes.items() if c not in before}
 
     def apply_stop_rules(self, r, T) -> dict:
         st = self.stop_state(r, T)
         if st["suspend"] and not self.ledger.get_flag("suspended"):
-            why = "; ".join(st["suspend"])
+            why = "; ".join(st["suspend"].values())
             self.ledger.set_flag("suspended", {"session": _day(T), "rule": r.id, "why": why})
             self.alert(T, f"stop:suspend:{r.id}", "ERROR", f"{r.id} suspended by its stop rules",
                        f"{why}. From the next decision on it makes no new entries and only sells, until the owner "
                        "restarts it (`qlab stockbot resume --owner-yes`).")
-        elif st["flags"]:
+            self.ledger.incident(T, f"stop:suspend:{r.id}", f"{r.id} suspended by its stop rules", {"why": why})
+        review = self._new_causes(r, "review", st["review"], T)
+        if review:
+            self.alert(T, f"stop:review:{r.id}", "ERROR", f"{r.id}: the owner's review is needed",
+                       "; ".join(review.values()) + ". The bot keeps running in shadow; the owner decides whether to "
+                       "suspend it.")
+            self.ledger.incident(T, f"stop:review:{r.id}", f"{r.id}: a stop rule asks for the owner's review", review)
+        flags = self._new_causes(r, "flag", st["flags"], T)
+        if flags:
             self.alert(T, f"stop:flag:{r.id}", "WARNING", f"{r.id}: a stop-rule warning",
-                       "; ".join(st["flags"]) + ". The bot keeps running in shadow; this asks for the owner's review.")
+                       "; ".join(flags.values()) + ". The bot keeps running in shadow; this asks for the owner's "
+                       "review.")
+            self.ledger.incident(T, f"stop:flag:{r.id}", f"{r.id}: a stop-rule warning", flags)
         return st
+
+    def _retire(self, T, why: str) -> None:
+        """Stop rule F: one of the card's retire conditions. The bot stops new entries (as a suspension) and the owner
+        decides whether the rule is retired."""
+        if not self.ledger.get_flag("suspended"):
+            self.ledger.set_flag("suspended", {"session": _day(T), "rule": ",".join(r.id for r in self.cfg.rules),
+                                               "why": "retire condition: " + why})
+        self.alert(T, "stop:retire", "ERROR", "a retire condition was met",
+                   f"{why}. The bot makes no new entries and only sells until the owner decides whether the rule is "
+                   "retired (`qlab stockbot resume --owner-yes` restarts it).")
+        self.ledger.incident(T, "stop:retire", "a retire condition was met", {"why": why})
 
     # ---------------------------------------------------------------- REFRESH
     def refresh(self, T, now) -> dict:
@@ -934,6 +1195,286 @@ class StockBot:
         self.ledger.set_phase(T, "REFRESH", "DONE", res)
         return {"status": "DONE", **res}
 
+    # ---------------------------------------------------------------- CHECK (the nightly self-check)
+    def check(self, T, now) -> dict:
+        """After REFRESH: rebuild the decision from the stored data as it stood at 15:47 and compare it with what the
+        bot decided live (stop rule E, L6); then the slower stop rules (D against 1.27 x SPY, F's cost check) and, on
+        the week's last session, the live test against 500 coin-flip twins and the week's summary. A difference is
+        alerted, recorded for the improvement bank, and the session is not clean."""
+        if not self.cfg.rules:
+            self.ledger.set_phase(T, "CHECK", "DONE", {"rules": 0})
+            return {"status": "DONE"}
+        for phase in ("DECIDE", "CLOSE_BOOK", "REFRESH"):
+            if self.ledger.phase_status(T, phase) not in ("DONE", "SKIPPED"):
+                return {"status": "RETRY", "why": f"{phase} of {_day(T)} is not done yet"}
+        result = self._compare_with_replay(T)
+        if result["differences"] and result.get("explained"):
+            # stop rule E: a difference that the data explain (bars revised after 15:47) is a known live-data
+            # difference: recorded for the bank's watch lane, the session stays clean
+            self.ledger.incident(T, "check:data_revised", "the live decision differed from a replay because the "
+                                 "data were revised after 15:47", result)
+        elif result["differences"]:
+            self._not_clean(T, "the decision differed from a replay on the stored data: " +
+                            "; ".join(result["differences"])[:300])
+            self.alert(T, "check:mismatch", "WARNING", f"self-check: the decision of {_day(T)} differed from a replay",
+                       "; ".join(result["differences"])[:600] + ". The data the decision read were not revised "
+                       "afterwards (or were not kept), so this may be a bug. Recorded for the improvement bank "
+                       "(`qlab bank incidents`); the session does not count as clean.")
+            self.ledger.incident(T, "check:mismatch", "the live decision differed from a replay on the stored data",
+                                 result)
+        extra = {}
+        for r in self.cfg.rules:
+            try:
+                extra[f"{r.id}:beta"] = self._vs_beta_bench(r, T)
+            except Exception as exc:  # noqa: BLE001 - a slower stop rule must not hold the check back
+                extra[f"{r.id}:beta"] = {"error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+            try:
+                extra[f"{r.id}:costs"] = self._cost_check(r, T)
+            except Exception as exc:  # noqa: BLE001
+                extra[f"{r.id}:costs"] = {"error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+        weekly = None
+        if self._week_ends(T):
+            weekly = {}
+            for r in self.cfg.rules:
+                try:
+                    weekly[r.id] = self.live_twins(r, T)
+                except Exception as exc:  # noqa: BLE001
+                    weekly[r.id] = {"error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+                    log.exception("live twins of %s failed", r.id)
+            self.post(T, "CHECK", "week", messages.weekly(_day(T), self._week_summary(T, weekly, not result["differences"]),
+                                                          self.cfg.rules))
+        self.ledger.set_phase(T, "CHECK", "DONE", {**result, **extra, "weekly": weekly})
+        return {"status": "DONE", "match": not result["differences"], "compared": result["compared"]}
+
+    def _not_clean(self, T, why: str) -> None:
+        rec = self.ledger.session_record(T) or {"why": []}
+        self.ledger.set_session(T, False, list(rec["why"]) + [why])
+
+    def _compare_with_replay(self, T) -> dict:
+        p = self.ledger.phase(T, "DECIDE")
+        det = json.loads(p["detail"] or "{}") if p else {}
+        out = {"compared": False, "differences": [], "notes": [], "open_gaps": []}
+        if p is None or p["status"] != "DONE" or det.get("skipped") or \
+                not any(isinstance(det.get(r.id), dict) for r in self.cfg.rules):
+            out["notes"].append("no decision was made live (skipped, or its panel could not be built), so there is "
+                                "nothing to compare")
+            return out
+        if det.get("fail_closed"):
+            out["notes"].append("the decision failed closed (no new entries): its exits are compared")
+        legacy = not any(isinstance(det.get(r.id), dict) and "book" in det[r.id] for r in self.cfg.rules)
+        if legacy and not self.provider.replay and self.cache.decision_inputs(T) is None:
+            # a decision made before the self-check existed (2026-11-30): its opens were stored, its picks are in the
+            # decisions table; compare those
+            self.cache.store_decision_inputs(T, {"opens": {k: v for k, v in self.cache.opens(T).items()
+                                                          if k not in panel_mod.FUNDS},
+                                                 "fund_opens": {k: v for k, v in self.cache.opens(T).items()
+                                                                if k in panel_mod.FUNDS},
+                                                 "declared": {}, "unknown": [], "rebuilt": True})
+            out["notes"].append("the decision ran before the self-check existed: its picks are compared, from its "
+                                "stored opens")
+        try:
+            panel, rep = self.provider.check_panel(self, T)
+        except Exception as exc:  # noqa: BLE001 - a self-check that cannot run is itself a finding
+            out["differences"].append(f"the replay could not be built ({type(exc).__name__}: {str(exc)[:160]})")
+            return out
+        d = int(panel.days.get_loc(pd.Timestamp(T)))
+        last = int(panel_mod.decision_bars(panel.n_bars[d:d + 1], panel.bar_minutes)[0]) - 1
+        keys = list(panel.keys)
+        for r in self.cfg.rules:
+            W, N = rule_classes.make(r.strategy, r.params).weights(panel.for_rules())
+            after, before = N[d], W[d, last]
+            book = {keys[j]: round(float(after[j]), 12) for j in np.flatnonzero(after > 0)}
+            opened = sorted(keys[j] for j in np.flatnonzero((after > 0) & (before <= 0)))
+            live = det.get(r.id) if isinstance(det.get(r.id), dict) else {}
+            if "book" in live:
+                live_book = {k: float(v) for k, v in live["book"].items()}
+                if set(live_book) != set(book):
+                    gone, new = sorted(set(live_book) - set(book)), sorted(set(book) - set(live_book))
+                    out["differences"].append(f"{r.id}: the rule's book for the night differs (live only: "
+                                              f"{', '.join(map(self.ticker, gone)) or 'none'}; replay only: "
+                                              f"{', '.join(map(self.ticker, new)) or 'none'})")
+                elif any(abs(live_book[k] - book[k]) > 1e-9 for k in book):
+                    out["differences"].append(f"{r.id}: the rule's weights for the night differ")
+                live_opened = sorted(live.get("entries") or [])
+            else:
+                live_opened = sorted(x["key"] for x in self.ledger.decisions(T, r.id)
+                                     if x["book"] == "rule" and x["action"] in ("buy", "dropped")
+                                     and not str(x["key"]).startswith("("))
+            if live_opened != opened:
+                out["differences"].append(f"{r.id}: the picks differ (live {', '.join(map(self.ticker, live_opened)) or 'none'};"
+                                          f" replay {', '.join(map(self.ticker, opened)) or 'none'})")
+        out["compared"] = True
+        revised = self._revised_bars(T, rep.get("inputs") or {})
+        if revised is not None:
+            out["bars_revised"] = revised
+        if out["differences"] and revised:
+            # a known live-data difference (red-team memo L6): the bars the decision read were revised afterwards
+            out["explained"] = (f"the 15-minute bars of {len(revised)} name(s) were revised after 15:47 "
+                                f"({', '.join(map(self.ticker, revised[:8]))}{' and more' if len(revised) > 8 else ''})")
+        # today's opens as the decision read them against the official opens stored by REFRESH (information: a known
+        # live-data difference, not a mismatch by itself)
+        inputs = rep.get("inputs") or {}
+        for k, o in sorted((inputs.get("opens") or {}).items()):
+            daily = self.cache.daily(k)
+            if daily is None or pd.Timestamp(T) not in daily.index:
+                continue
+            official = float(daily.loc[pd.Timestamp(T), "o"])
+            if official > 0 and abs(float(o) / official - 1.0) > 1e-4:
+                out["open_gaps"].append({"key": k, "live": float(o), "official": official})
+        if out["open_gaps"]:
+            out["notes"].append(f"{len(out['open_gaps'])} open(s) read live differ from the official open by more "
+                                "than 1 bp")
+        return out
+
+    def _revised_bars(self, T, inputs: dict) -> list[str] | None:
+        """The names whose 15-minute bars to 15:30, as the decision read them, differ from the bars REFRESH stored
+        that evening (None when the decision's bars were not kept: a replay, or a decision before 2026-12-01)."""
+        live = self.cache.live_bars(T) if not self.provider.replay else None
+        if live is None or not len(live):
+            return None
+        names = sorted(set(live["name"]))
+        stored = self.cache.stored_day_bars(T, names)
+        cut = cal.session_close(pd.Timestamp(T)) - pd.Timedelta(minutes=30)
+        out = []
+        for name, a in live.groupby("name"):
+            b = stored.get(name)
+            if b is None:
+                out.append(name)
+                continue
+            tb = pd.to_datetime(b["t"], utc=True, format="ISO8601").dt.tz_convert(feed.NY)
+            b = b[(tb < cut).to_numpy()]
+            x = a.set_index(pd.to_datetime(a["t"], utc=True, format="ISO8601"))[["o", "h", "l", "c", "v"]].sort_index()
+            y = b.set_index(pd.to_datetime(b["t"], utc=True, format="ISO8601"))[["o", "h", "l", "c", "v"]].sort_index()
+            if not x.index.equals(y.index) or not np.allclose(x.to_numpy(float), y.to_numpy(float), rtol=1e-9,
+                                                               atol=0.0, equal_nan=True):
+                out.append(name)
+        return out
+
+    def _vs_beta_bench(self, r, T) -> dict:
+        """Stop rule D: the rule's 252-session growth over 1.27 x SPY (both in excess of cash), from SPY's daily file
+        (the fund tick refreshes it before each open, so it runs a session behind). A review, never a suspension."""
+        marks = self._series(r, "rule", T)
+        if len(marks) < 252:
+            return {"sessions": len(marks), "needs": 252}
+        from ..data import store
+        spy = store.load("SPY")
+        fac = spy["adj_close"] / spy["close"]
+        ao, ac = spy["open"] * fac, spy["adj_close"]
+        night, day = ao / ac.shift(1) - 1.0, ac / ao - 1.0
+        days = pd.DatetimeIndex([pd.Timestamp(m["session"]) for m in marks])
+        rfn = engine.rf_night(type("Days", (), {"days": days, "aux": panel_mod._aux(days)})())
+        spy_x = ((1.0 + night.reindex(days).to_numpy() - rfn) * (1.0 + day.reindex(days).to_numpy()) - 1.0)
+        rule_x = np.array([float(m["ret"]) for m in marks])
+        ok = np.isfinite(spy_x)
+        rel = rule_x[ok] - BETA_BENCH * spy_x[ok]
+        if len(rel) < 252:
+            return {"sessions": int(len(rel)), "needs": 252}
+        gap = float(np.expm1(np.log1p(rel[-252:]).sum()))
+        out = {"gap_252": gap, "review_below": VS_BETA_252}
+        if gap < VS_BETA_252:
+            new = self._new_causes(r, "beta", {"D": "x"}, T)
+            if new:
+                self.alert(T, f"stop:beta:{r.id}", "WARNING", f"{r.id}: behind 1.27 x SPY",
+                           f"Over the last 252 sessions it trails 1.27 times the S&P 500 fund by {-gap:.1%} (the "
+                           f"review is at {-VS_BETA_252:.1%}). This happened in 2017, 2021 and 2024 in calm bull markets; "
+                           "the owner reviews, nothing is suspended.")
+                self.ledger.incident(T, f"stop:beta:{r.id}", f"{r.id} trails 1.27 x SPY", out)
+        else:
+            self._new_causes(r, "beta", {}, T)
+        return out
+
+    def _cost_check(self, r, T) -> dict:
+        """Stop rule F's cost condition: the quoted half-spread at 15:30 of every stock the rule traded today, against
+        the cost model's half-spread for it (max(floor, the key's measured `rest` half-spread)); over the last 100
+        trades, a quoted cost above 1.5 times the model's is a retire condition. Shadow fills cost nothing real: the
+        quote is the closest live measure there is."""
+        traded = sorted({f["key"] for f in self.ledger.fills(T) if f["rule"] == r.id and f["book"] == "rule"})
+        rows = []
+        if traded:
+            measured = self.provider.half_spreads(self, T, traded)
+            sides = {(f["key"], f["side"]) for f in self.ledger.fills(T) if f["rule"] == r.id and f["book"] == "rule"}
+            for k, side in sorted(sides):
+                if k in measured:
+                    rows.append((r.id, "rule", k, side, measured[k], self._model_half_bps(k, T)))
+        if rows:
+            with self.ledger.tx() as con:
+                self.ledger.put_costs(con, T, r.id, rows)
+        hist = self.ledger.costs_of(r.id)[-RETIRE_COST_TRADES:]
+        out = {"today": len(rows), "trades": len(hist)}
+        if len(hist) >= RETIRE_COST_TRADES:
+            ratio = float(np.mean([h["measured_half_bps"] for h in hist]) /
+                          max(np.mean([h["model_half_bps"] for h in hist]), 1e-9))
+            out["ratio"] = ratio
+            if ratio > RETIRE_COST_RATIO:
+                self._retire(T, f"over the last {RETIRE_COST_TRADES} trades the quoted half-spread at 15:30 was "
+                                f"{ratio:.2f} times the cost model's (the card retires the rule above "
+                                f"{RETIRE_COST_RATIO:.1f})")
+        return out
+
+    def _model_half_bps(self, key: str, T) -> float:
+        from ..stocks.costs import _nearest
+        c = self.costs
+        measured = c._measured_years(key)
+        rests = {y: v[1] for y, v in (measured or {}).items() if v[1] is not None}
+        half = rests[_nearest(rests, int(pd.Timestamp(T).year))] if rests else float("nan")
+        return float(max(c.floor_bps, half)) if np.isfinite(half) else float(c.floor_bps)
+
+    @staticmethod
+    def _week_ends(T) -> bool:
+        """Whether T is the last session of its week (the weekly summary goes out then)."""
+        nxt = pd.Timestamp(cal.next_session(pd.Timestamp(T)))
+        return nxt.isocalendar()[:2] != pd.Timestamp(T).isocalendar()[:2]
+
+    def live_twins(self, r, T) -> dict:
+        """The rule's live record against 500 coin-flip twins: the same trades, at the same times and sizes, each in a
+        random stock of the same volatility quintile (qlab.stocks.twins.twin_test, as in the league). The twins'
+        volatility is measured with the history before the bot's first session."""
+        from ..stocks import twins
+        first = pd.Timestamp(self.ledger.get_flag("first_session") or _day(T))
+        sessions = cal.sessions(first, pd.Timestamp(T))
+        out = {"sessions": int(len(sessions)), "first": _day(first)}
+        if len(sessions) < 2 or not self.ledger.marks_of(r.id, "rule", until=T):
+            return {**out, "note": "too early"}
+        history = cal.sessions(first - pd.Timedelta(days=200), first)[-(twins.VOL_WINDOW + 25):][0]
+        panel = self.provider.twins_panel(self, history, T)
+        a = int(np.searchsorted(panel.days, first))
+        W, N = self._window_weights(panel, r.id, "rule")
+        q = twins.vol_quintiles(panel)
+        scored = panel.slice_days(a, len(panel.days))
+        res = twins.twin_test(W[a:], N[a:], scored, self.costs, n=LIVE_TWINS, seed=3, quintiles=q[a:])
+        rule_growth = float(np.prod([1.0 + float(m["ret"]) + float(m.get("cash") or 0.0)
+                                     for m in self.ledger.marks_of(r.id, "rule", until=T)]) - 1.0)
+        out.update({"rule_annual": res.get("actual_annual"), "twins_mean_annual": res.get("twin_mean_annual"),
+                    "p_value": res.get("p_value"), "percentile": res.get("percentile"),
+                    "applicable": bool(res.get("applicable", True)), "rule_growth": rule_growth})
+        self.ledger.set_flag(f"live_twins:{r.id}", {**out, "session": _day(T)})
+        return out
+
+    def _week_summary(self, T, weekly: dict, matched_today: bool = True) -> dict:
+        week = [s for s in cal.sessions(pd.Timestamp(T) - pd.Timedelta(days=7), pd.Timestamp(T))
+                if s.isocalendar()[:2] == pd.Timestamp(T).isocalendar()[:2]]
+        checks = []
+        for s in week:
+            ph = self.ledger.phase(s, "CHECK")
+            det = json.loads(ph["detail"] or "{}") if ph else {}
+            if s == pd.Timestamp(T):
+                continue
+            checks.append(bool(ph and ph["status"] == "DONE" and not det.get("differences")))
+        out = {"week": [_day(s) for s in week], "clean": self.ledger.clean_counts(),
+               "suspended": self.ledger.get_flag("suspended"), "rules": {}}
+        for r in self.cfg.rules:
+            marks = self.ledger.marks_of(r.id, "rule", until=T)
+            ctl = self.ledger.marks_of(r.id, "control", until=T)
+            grow = lambda ms: float(np.prod([1.0 + float(m["ret"]) + float(m.get("cash") or 0.0) for m in ms]) - 1.0)  # noqa: E731
+            st = self.stop_state(r, T)
+            out["rules"][r.id] = {"growth": grow(marks), "control_growth": grow(ctl), "sessions": len(marks),
+                                  "equity": float(marks[-1]["equity"]) if marks else self.start_equity(r),
+                                  "twins": weekly.get(r.id) or {},
+                                  "stop": sorted(list(st["flags"].values()) + list(st["review"].values()))}
+        out["checks_matched"] = sum(checks) + int(bool(matched_today))
+        out["checks"] = len(checks) + 1
+        return out
+
     # ---------------------------------------------------------------- reports
     def status(self) -> dict:
         rows = []
@@ -943,12 +1484,27 @@ class StockBot:
                 m = self.ledger.last_mark(r.id, book)
                 rows.append({"rule": r.title, "book": book, "positions": len(self.ledger.positions(r.id, book)),
                              "equity": m["equity"] if m else self.start_equity(r), "last_mark": m["session"] if m else None})
+        checks = []
+        for ph in self.ledger.phases(60):
+            if ph["phase"] == "CHECK" and ph["status"] == "DONE":
+                det = json.loads(ph["detail"] or "{}")
+                checks.append({"session": ph["session"], "compared": det.get("compared"),
+                               "differences": det.get("differences") or [], "notes": det.get("notes") or []})
+        stops = {}
+        last = {r.id: self.ledger.last_mark(r.id, "rule") for r in self.cfg.rules}
+        for r in self.cfg.rules:
+            if last[r.id]:
+                st = self.stop_state(r, last[r.id]["session"])
+                stops[r.id] = sorted(list(st["flags"].values()) + list(st["review"].values()))
         return {"stage": self.cfg.stage, "capital": self.cfg.capital,
                 "rules": [{"id": r.id, "title": r.title, "strategy": r.strategy, "capital_fraction": r.capital_fraction,
                            "proven": r.proven, "failed_conditions": list(r.failed_conditions),
                            "fingerprint": fingerprints[r.id]} for r in self.cfg.rules],
                 "books": rows, "phases": self.ledger.phases(12), "alerts": self.ledger.alerts(10),
-                "clean": self.ledger.clean_counts(), "suspended": self.ledger.get_flag("suspended")}
+                "clean": self.ledger.clean_counts(), "suspended": self.ledger.get_flag("suspended"),
+                "checks": checks[:5], "stops": stops,
+                "live_twins": {r.id: self.ledger.get_flag(f"live_twins:{r.id}") for r in self.cfg.rules},
+                "incidents": len(self.ledger.incidents())}
 
 
 def format_status(st: dict) -> str:
@@ -968,6 +1524,21 @@ def format_status(st: dict) -> str:
     for b in st["books"]:
         lines.append(f"  {b['rule']} [{b['book']}]: {b['positions']} positions, equity ${b['equity']:,.2f} "
                      f"(last mark {b['last_mark']})")
+    for rid, warn in (st.get("stops") or {}).items():
+        for w in warn:
+            lines.append(f"  stop-rule warning, {rid}: {w}")
+    for rid, tw in (st.get("live_twins") or {}).items():
+        if tw and tw.get("p_value") is not None:
+            lines.append(f"  live test of {rid} against 500 coin-flip twins ({tw['session']}, {tw['sessions']} sessions): "
+                         f"better than {tw['percentile']:.0f}% of them, p = {tw['p_value']:.2f}")
+    if st.get("checks"):
+        lines.append("Self-checks (the decision against a replay on the stored data):")
+        for c in st["checks"]:
+            verdict = "differed: " + "; ".join(c["differences"])[:160] if c["differences"] else \
+                ("matched" if c["compared"] else "nothing to compare")
+            lines.append(f"  {c['session']}: {verdict}")
+    if st.get("incidents"):
+        lines.append(f"Incidents recorded for the improvement bank: {st['incidents']} (`qlab bank incidents`)")
     if st["phases"]:
         lines.append("Last phases:")
         lines += [f"  {p['session']} {p['phase']}: {p['status']}" for p in st["phases"]]
@@ -983,16 +1554,17 @@ def live_bot(notifier, cfg: BotConfig | None = None) -> StockBot:
     return StockBot(cfg or load(), BotPaths.live(), notifier, AlpacaProvider())
 
 
-def tick_hook(now, notifier, live_clock=None) -> dict:
-    """Called by the fund tick (qlab/live/tick.py) every run, inside its lock; the tick wraps the call so a failure
-    here never stops the fund bots. On a live tick `live_clock` reads the real time before each phase."""
+def tick_hook(now, notifier, live_clock=None, deadline: float | None = None, root: Path | None = None) -> dict:
+    """Whatever phase is due (the stock bot's own run, qlab.stockbot.runner.run, calls this under the bot's lock and
+    time budget). On a live run `live_clock` reads the real time before each phase; no bookkeeping phase starts after
+    `deadline` (time.monotonic())."""
     from .config import load
     cfg = load()
     if not cfg.rules:
         return {"idle": True}
-    bot = StockBot(cfg, BotPaths.live(), notifier, AlpacaProvider())
+    bot = StockBot(cfg, BotPaths(Path(root)) if root is not None else BotPaths.live(), notifier, AlpacaProvider())
     try:
-        return bot.run_due(now, live_clock=live_clock)
+        return bot.run_due(now, live_clock=live_clock, deadline=deadline)
     finally:
         bot.close()
 

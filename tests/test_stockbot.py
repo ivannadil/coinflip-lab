@@ -10,6 +10,8 @@ research panel with every trade that opened before 2026-07-01 removed, and the r
 """
 from __future__ import annotations
 
+import json
+import os
 import shutil
 from pathlib import Path
 
@@ -82,12 +84,14 @@ def replayed(research, costs, tmp_path_factory):
     note = FakeNotifier()
     bot = sb.StockBot(cfg, sb.BotPaths(root), note, sb.ReplayProvider(research), costs=costs)
     sessions = cal.sessions(FIRST, LAST)
+    twins_live, sb.LIVE_TWINS = sb.LIVE_TWINS, 40          # the weekly live twins test, smaller in the replay
     try:
         for T in sessions:
             for phase in clock.PHASES:
                 res = bot.run_phase(T, phase, clock.times(T)[phase] + pd.Timedelta(minutes=1))
                 assert res.get("status") == "DONE", (T, phase, res)
     finally:
+        sb.LIVE_TWINS = twins_live
         bot.close()
     ref = {}
     for r in cfg.rules:
@@ -355,11 +359,11 @@ def _ny(text):
 
 def test_phase_times_on_full_and_early_close_days_and_across_daylight_saving():
     t = clock.times("2026-11-25")
-    assert [t[p].strftime("%H:%M") for p in ("OPEN_BOOK", "DECIDE", "DECIDE_LAST", "CLOSE_BOOK", "REFRESH")] == \
-        ["09:50", "15:47", "15:58", "16:20", "16:40"]
+    assert [t[p].strftime("%H:%M") for p in ("OPEN_BOOK", "DECIDE", "DECIDE_LAST", "CLOSE_BOOK", "REFRESH", "CHECK")] == \
+        ["09:50", "15:47", "15:58", "16:20", "16:40", "16:50"]
     e = clock.times("2026-11-27")                                          # the day after Thanksgiving: 13:00 close
-    assert [e[p].strftime("%H:%M") for p in ("OPEN_BOOK", "DECIDE", "DECIDE_LAST", "CLOSE_BOOK", "REFRESH")] == \
-        ["09:50", "12:47", "12:58", "13:20", "13:40"]
+    assert [e[p].strftime("%H:%M") for p in ("OPEN_BOOK", "DECIDE", "DECIDE_LAST", "CLOSE_BOOK", "REFRESH", "CHECK")] == \
+        ["09:50", "12:47", "12:58", "13:20", "13:40", "13:50"]
     # New York time, whatever the offset to UTC: before and after the clocks change
     assert clock.times("2026-10-30")["DECIDE"].tz_convert("UTC").strftime("%H:%M") == "19:47"
     assert clock.times("2026-11-02")["DECIDE"].tz_convert("UTC").strftime("%H:%M") == "20:47"
@@ -381,7 +385,8 @@ def test_what_is_due_and_what_is_skipped():
     asleep = clock.due(_ny("2026-11-27 09:55"),
                        lambda s, p: "DONE" if s < pd.Timestamp("2026-11-25") or (s == pd.Timestamp("2026-11-25") and p in ("OPEN_BOOK", "DECIDE")) else None)
     assert [(f"{s:%Y-%m-%d}", p, a) for s, p, a in asleep] == [
-        ("2026-11-25", "CLOSE_BOOK", "run"), ("2026-11-25", "REFRESH", "run"), ("2026-11-27", "OPEN_BOOK", "run")]
+        ("2026-11-25", "CLOSE_BOOK", "run"), ("2026-11-25", "REFRESH", "run"), ("2026-11-25", "CHECK", "run"),
+        ("2026-11-27", "OPEN_BOOK", "run")]
     # a session after a holiday: Monday 2026-09-07 is Labor Day, Tuesday's previous session is Friday 09-04
     after = clock.due(_ny("2026-09-08 09:51"), lambda s, p: "DONE" if s < pd.Timestamp("2026-09-04") else None)
     assert [(f"{s:%Y-%m-%d}", p, a) for s, p, a in after][:4] == [
@@ -489,7 +494,8 @@ def test_status_and_promotion_with_an_empty_configuration(tmp_path, capsys):
     try:
         text = sb.format_status(bot.status())
         assert "stage SHADOW (PAPER: no orders)" in text and "No rules configured" in text
-        assert bot.run_due(_ny("2026-11-25 15:50")) == {"ran": [], "skipped": [], "failed": [], "idle": True}
+        assert bot.run_due(_ny("2026-11-25 15:50")) == {"ran": [], "skipped": [], "failed": [], "deferred": [],
+                                                         "idle": True}
         ok, why = sb.promotion_check(bot, owner_yes=True)
         assert not ok and why.startswith("refused")
     finally:
@@ -519,6 +525,7 @@ class FakeAlpaca:
         self.now = None
         self.paths = []
         self.no_open = set()              # tickers whose daily bar in progress has no open yet
+        self.calls = []
         t = stocks.spells()
         self.keys = set(t["key"])
         self._daily, self._bars, self._events = {}, {}, {}
@@ -544,6 +551,7 @@ class FakeAlpaca:
     def __call__(self, path, params, session=None):
         assert minute._PATH.fullmatch(path), path
         self.paths.append(path)
+        self.calls.append((path, dict(params)))
         if path == "/v1/corporate-actions":
             return self.actions(params)
         if path == "/v2/stocks/bars":                     # the multi-symbol form: {"bars": {symbol: [bars]}}
@@ -688,9 +696,22 @@ def test_the_live_path_from_alpacas_answers_and_the_bots_cache_gives_the_researc
             assert live2.O[d, j] == live2.o[d, 0, j] and live2.O[d, j] > 0
         assert bot._data_problems(live2, d, report2) == []
         fake.no_open = set()
+        # the nightly self-check: after REFRESH has stored the day, the decision panel rebuilt from the bot's own files
+        # (today's complete bars, cut at 15:30 by the panel builder) gives every rule the live decision's book
+        fake.now = clock.times(T)["REFRESH"] + pd.Timedelta(minutes=1)
+        res = bot.provider.refresh(bot, T, fake.now)
+        assert res["error_count"] == 0, res
+        again, rep = bot.provider.check_panel(bot, T)
+        assert sorted(rep["inputs"]["open_from_first_bar"]) == some
+        for r in cfg.rules:
+            _, N1 = rules.make(r.strategy, r.params).weights(live2.for_rules())
+            _, N2 = rules.make(r.strategy, r.params).weights(again.for_rules())
+            a = pd.Series(N1[d], index=live2.keys)
+            b = pd.Series(N2[again.days.get_loc(T)], index=again.keys)
+            assert a[a > 0].sort_index().equals(b[b > 0].sort_index()), r.id
         assert all(p in ("/v2/stocks/bars", "/v1/corporate-actions") or (p.startswith("/v2/stocks/") and
                                                                           p.endswith("/bars")) for p in fake.paths)
-        assert len(fake.paths) < 70                                   # two refreshes and two decisions in all
+        assert len(fake.paths) < 90                                   # three refreshes and two decisions in all
     finally:
         bot.close()
 
@@ -768,6 +789,15 @@ def test_a_missed_decision_is_skipped_its_picks_are_never_bought_and_its_exits_g
         bot.close()
 
 
+def _marks_from_equity(bot, r, days, equity, book="rule"):
+    """Marks whose net returns (the series the stop rules read) take the book along `equity` from 10,000."""
+    prev = 10000.0
+    with bot.ledger.tx() as con:
+        for T, eq in zip(days, equity):
+            bot.ledger.put_mark(con, T, r.id, book, eq, eq / prev - 1.0, eq - prev, 0.0, 20)
+            prev = eq
+
+
 def test_the_stop_rules_flag_and_suspend_and_a_suspended_bot_only_sells(research, costs, tmp_path, ten_days):
     shutil.copy(Path(ten_days) / "state.db", tmp_path / "state.db")
     note = FakeNotifier()
@@ -777,16 +807,14 @@ def test_the_stop_rules_flag_and_suspend_and_a_suspended_bot_only_sells(research
     try:
         days = cal.sessions("2026-11-05", "2026-11-18")
         assert bot.stop_state(r, days[-1])["sessions"] == 10
-        with bot.ledger.tx() as con:                       # make the book fall 12% from its peak by the tenth session
-            for i, T in enumerate(days):
-                eq = 10000.0 * (1.0 + 0.01 * i) if i < 9 else 10800.0 * 0.88
-                bot.ledger.put_mark(con, T, r.id, "rule", eq, 0.0, 0.0, 0.0, 20)
+        # make the book fall 12% from its peak by the tenth session
+        _marks_from_equity(bot, r, days, [10000.0 * (1.0 + 0.01 * i) if i < 9 else 10800.0 * 0.88 for i in range(10)])
         st = bot.stop_state(r, days[-1])
         assert st["flags"] and not st["suspend"] and abs(st["fall"] - 0.12) < 1e-9
         bot.apply_stop_rules(r, days[-1])
         assert not bot.ledger.get_flag("suspended") and any("stop-rule warning" in m[1] for m in note.sent)
-        with bot.ledger.tx() as con:                       # 17% below its peak within ten sessions: suspend
-            bot.ledger.put_mark(con, days[-1], r.id, "rule", 10800.0 * 0.83, 0.0, 0.0, 0.0, 20)
+        # 17% below its peak within ten sessions: suspend
+        _marks_from_equity(bot, r, days, [10000.0 * (1.0 + 0.01 * i) if i < 9 else 10800.0 * 0.83 for i in range(10)])
         st = bot.apply_stop_rules(r, days[-1])
         assert st["suspend"] and bot.ledger.get_flag("suspended")["rule"] == "D09"
         assert any("suspended by its stop rules" in m[1] for m in note.sent)
@@ -804,14 +832,13 @@ def test_the_stop_rules_flag_and_suspend_and_a_suspended_bot_only_sells(research
                       sb.ReplayProvider(research), costs=costs)
     try:
         days = cal.sessions("2026-05-01", "2026-11-18")
-        with bot.ledger.tx() as con:
-            for i, T in enumerate(days):                  # flat, then a 21% fall on the last session (130 and more)
-                eq = 10000.0 if i < len(days) - 1 else 7900.0
-                bot.ledger.put_mark(con, T, r.id, "rule", eq, 0.0, 0.0, 0.0, 20)
+        # flat, then a 21% fall on the last session (130 sessions and more)
+        _marks_from_equity(bot, r, days, [10000.0 if i < len(days) - 1 else 7900.0 for i in range(len(days))])
         st = bot.stop_state(r, days[-1])
         assert st["sessions"] > 126 and st["suspend"]
-        assert any("ten sessions" in x for x in st["suspend"]) and not any("peak" in x for x in st["suspend"])
-        assert any("peak" in x for x in st["flags"]) is False                # 21% is under the 42% flag at this age
+        assert any("ten sessions" in x for x in st["suspend"].values()) and \
+            not any("peak" in x for x in st["suspend"].values())
+        assert any("peak" in x for x in st["flags"].values()) is False        # 21% is under the 42% flag at this age
     finally:
         bot.close()
 
@@ -966,3 +993,459 @@ def test_the_bots_own_files_are_written_whole(tmp_path):
     cache.store_opens("2026-11-30", {"MSFT": 410.0})
     assert cache.opens("2026-11-30") == {"AAPL": 190.5, "MSFT": 410.0}
     assert not list((tmp_path / "today").glob("*.tmp"))
+
+
+# =====================================================================================================================
+# the fixes of 2026-11-30 (the independent review's findings 2, 3, 8, 10-13 and the red team's stop rules C-F)
+# =====================================================================================================================
+@pytest.fixture(scope="module")
+def october(research, costs, tmp_path_factory):
+    """A D09 ledger that ran normally from 2026-10-15 to 10-29 (eleven sessions)."""
+    root = tmp_path_factory.mktemp("october")
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(root), FakeNotifier(), sb.ReplayProvider(research),
+                      costs=costs)
+    try:
+        bot.ledger.set_flag("first_session", "2026-10-15")
+        _run_days(bot, cal.sessions("2026-10-15", "2026-10-29"))
+    finally:
+        bot.close()
+    return root
+
+
+def test_a_long_sleep_is_caught_up_in_full_the_book_is_kept_and_one_summary_is_sent(research, costs, tmp_path,
+                                                                                     october):
+    """Review finding 3: after more than five missed sessions the oldest were never processed and an 18-position book
+    went to 0. Now every session since the last finished one is caught up, in order, and the messages of the earlier
+    sessions go out as one summary."""
+    shutil.copy(Path(october) / "state.db", tmp_path / "state.db")
+    note = FakeNotifier()
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), note, sb.ReplayProvider(research),
+                      costs=costs)
+    try:
+        held = {k: v for k, v in bot.ledger.targets("2026-10-29", "D09", "rule").items() if v[1] > 0}
+        assert len(held) >= 15
+        missed = cal.sessions("2026-10-30", "2026-11-09")               # seven sessions, none of them run
+        assert len(missed) == 7
+        out = bot.run_due(_ny("2026-11-10 10:00"))
+        assert [x for x in out["skipped"]] == [f"{s:%Y-%m-%d}:DECIDE" for s in missed]
+        for s in missed:
+            assert bot.ledger.phase_status(s, "CLOSE_BOOK") == "DONE" and bot.ledger.phase_status(s, "CHECK") == "DONE"
+            assert bot.ledger.mark(s, "D09", "rule") is not None
+            t = bot.ledger.targets(s, "D09", "rule")
+            assert set(t) == set(held)                               # carried: no decision, so no trade at all
+        assert bot.ledger.phase_status("2026-11-10", "OPEN_BOOK") == "DONE"
+        assert len(bot.ledger.positions("D09", "rule")) == len(held)
+        digests = [m for m in note.sent if "caught up 7 session(s)" in m[1]]
+        assert len(digests) == 1 and len(note.sent) <= 3                 # not one message per phase
+        assert "2026-10-30" in digests[0][2] and "DECIDE missed" in digests[0][2]
+        # the decision of 11-10 sells what was due out while the bot slept, and says so
+        _run_days(bot, ["2026-11-10"])
+        sells = [x for x in bot.ledger.decisions("2026-11-10", "D09") if x["book"] == "rule" and x["action"] == "sell"]
+        assert sells and all("missed" in x["reason"] or "sessions are up" in x["reason"] or "holding period" in x["reason"]
+                             for x in sells)
+    finally:
+        bot.close()
+
+
+def test_todays_decision_comes_before_older_bookkeeping_and_quiet_windows_hold_bookkeeping(research, costs, tmp_path,
+                                                                                           october):
+    shutil.copy(Path(october) / "state.db", tmp_path / "state.db")
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), FakeNotifier(),
+                      sb.ReplayProvider(research), costs=costs)
+    try:
+        S = pd.Timestamp("2026-10-30")
+        for phase in ("OPEN_BOOK", "DECIDE", "CLOSE_BOOK"):
+            bot.run_phase("2026-10-29", phase, clock.times("2026-10-29")[phase])
+        bot.ledger.set_phase("2026-10-29", "REFRESH", "RETRY", {"error": "Alpaca answered HTTP 500"})
+        bot.ledger.con.execute("UPDATE phases SET at='2026-10-29T12:00:00+00:00' WHERE phase='REFRESH'")
+        bot.ledger.con.commit()
+        bot.run_phase(S, "OPEN_BOOK", clock.times(S)["OPEN_BOOK"])
+        at = clock.times(S)["DECIDE"] + pd.Timedelta(minutes=1)
+        plan = [(f"{s:%Y-%m-%d}", p, a) for s, p, a in bot.plan(at)]
+        assert plan[0] == ("2026-10-30", "DECIDE", "run")                 # first, not behind yesterday's REFRESH
+        assert ("2026-10-29", "REFRESH", "run") in plan
+        live = [(f"{s:%Y-%m-%d}", p, a) for s, p, a in bot.plan(at, live=True)]
+        assert live == [("2026-10-30", "DECIDE", "run")]                  # 15:48: the run-up to the decision is quiet
+        assert clock.quiet(at) and clock.quiet(_ny("2026-10-30 15:25")) and clock.quiet(_ny("2026-10-30 08:45"))
+        assert clock.quiet(_ny("2026-10-30 10:30")) is None and clock.quiet(_ny("2026-10-30 16:45")) is None
+        # a run whose time is used up starts no bookkeeping, but still skips a missed decision
+        out = bot.run_due(clock.times(S)["CHECK"] + pd.Timedelta(hours=1), deadline=0.0)
+        assert out["deferred"] and not out["ran"]
+    finally:
+        bot.close()
+
+
+def test_a_decision_that_raised_is_skipped_with_the_real_reason(research, costs, tmp_path):
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), FakeNotifier(),
+                      sb.ReplayProvider(research), costs=costs)
+    try:
+        T = pd.Timestamp("2026-11-18")
+        bot.ledger.set_phase(T, "DECIDE", "RETRY", {"error": "ValueError: the panel ends too soon"})
+        bot.skip_decide(T)
+        why = json.loads(bot.ledger.phase(T, "DECIDE")["detail"])["why"]
+        assert "raised an error" in why and "ValueError" in why and "No run happened" not in why
+        other = pd.Timestamp("2026-11-19")
+        bot.skip_decide(other)
+        assert "no run happened" in json.loads(bot.ledger.phase(other, "DECIDE")["detail"])["why"]
+    finally:
+        bot.close()
+
+
+def test_a_sale_says_missed_only_when_a_decision_was_missed(research, costs, tmp_path):
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), FakeNotifier(),
+                      sb.ReplayProvider(research), costs=costs)
+    try:
+        for day in ("2026-11-10", "2026-11-11", "2026-11-12"):
+            bot.ledger.set_phase(day, "DECIDE", "DONE", {})
+        assert not bot._missed_since("2026-11-10", "2026-11-13")
+        bot.ledger.set_phase("2026-11-12", "DECIDE", "SKIPPED", {"why": "asleep"})
+        assert bot._missed_since("2026-11-10", "2026-11-13")
+        assert not bot._missed_since("2026-11-12", "2026-11-13")          # nothing between the entry and today
+    finally:
+        bot.close()
+
+
+def test_run_phase_refuses_outside_its_window_and_a_dry_run_never_touches_the_live_files(tmp_path, monkeypatch,
+                                                                                         capsys):
+    from types import SimpleNamespace
+    from qlab.stockbot import cli as sbcli
+    live = tmp_path / "live"
+    (live / "cache" / "today").mkdir(parents=True)
+    (live / "cache" / "today" / "2026-11-25.json").write_text('{"AAPL": 1.0}')
+    from qlab.stockbot.ledger import Ledger
+    Ledger(live / "state.db").close()
+    before = {p: p.read_bytes() for p in live.rglob("*") if p.is_file()}
+    monkeypatch.setattr(sb.BotPaths, "live", classmethod(lambda cls: cls(live)))
+    monkeypatch.setattr(clock, "as_ny", lambda now=None: _ny("2026-11-25 10:00") if now is None else
+                        (pd.Timestamp(now).tz_convert(clock.NY) if pd.Timestamp(now).tzinfo else
+                         pd.Timestamp(now).tz_localize(clock.NY)))
+    monkeypatch.setattr("qlab.stockbot.config.load", lambda *a, **k: _config(("D09",), unproven=()))
+    args = SimpleNamespace(action="run-phase", arg="DECIDE", dry_run=False, owner_yes=False)
+    assert sbcli.cmd_stockbot(args) == 1
+    assert "refused" in capsys.readouterr().out
+    args = SimpleNamespace(action="run-phase", arg="CLOSE_BOOK", dry_run=False, owner_yes=False)
+    assert sbcli.cmd_stockbot(args) == 1                                 # 10:00: the close is not booked yet
+    seen = {}
+
+    def fake_run_phase(self, session, phase, now=None):                 # what a dry run's phase writes stays in its copy
+        seen["root"] = self.paths.root
+        self.cache.store_opens(session, {"MSFT": 2.0})
+        self.ledger.set_phase(session, phase, "DONE", {})
+        return {"status": "DONE"}
+    monkeypatch.setattr(sb.StockBot, "run_phase", fake_run_phase)
+    args = SimpleNamespace(action="run-phase", arg="DECIDE", dry_run=True, owner_yes=False)
+    assert sbcli.cmd_stockbot(args) == 0
+    assert seen["root"] != live and not Path(seen["root"]).exists()      # a copy, removed afterwards
+    after = {p: p.read_bytes() for p in live.rglob("*") if p.is_file() and p.name != "lock"}
+    assert after == {p: b for p, b in before.items() if p.name != "lock"}
+
+
+def test_the_stock_bot_has_its_own_lock_and_a_stuck_run_is_killed_only_if_it_is_one(tmp_path, monkeypatch):
+    import fcntl
+    import time as _time
+    from qlab.stockbot import runner
+    with runner.bot_lock(tmp_path):
+        h = runner.holder(tmp_path)
+        assert h["pid"] == os.getpid()
+        with pytest.raises(runner.Busy):
+            with runner.bot_lock(tmp_path):
+                pass
+    assert runner.holder(tmp_path) is None
+    # the fund tick's side: nothing due, nothing started; something due, one run started and the tick returns
+    started = []
+    monkeypatch.setattr(runner, "pending", lambda now, root=None: [])
+    assert runner.launch(_ny("2026-11-25 10:00"), root=tmp_path, spawn=lambda: started.append(1)) == {"idle": True}
+    monkeypatch.setattr(runner, "pending", lambda now, root=None: [(pd.Timestamp("2026-11-25"), "OPEN_BOOK", "run")])
+    out = runner.launch(_ny("2026-11-25 10:00"), root=tmp_path, spawn=lambda: type("P", (), {"pid": 7})())
+    assert out["started"] == 7 and out["due"] == ["2026-11-25:OPEN_BOOK"]
+    # a run holding the lock for 40 minutes: killed only when the process really is a stock-bot run
+    fh = open(runner.lock_path(tmp_path), "a+")
+    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    fh.seek(0)
+    fh.truncate()
+    fh.write(json.dumps({"pid": 99999999, "started": _time.time() - 2400}))
+    fh.flush()
+    killed = []
+    monkeypatch.setattr(runner.os, "kill", lambda pid, sig: killed.append(pid))
+    out = runner.launch(_ny("2026-11-25 10:00"), root=tmp_path, spawn=lambda: started.append(1))
+    assert out.get("busy") and not killed                              # not a stock-bot process: left alone
+    monkeypatch.setattr(runner, "_is_stockbot_run", lambda pid: True)
+    note = FakeNotifier()
+    monkeypatch.setattr("qlab.stockbot.config.load", lambda *a, **k: _config(("D09",), unproven=()))
+    out = runner.launch(_ny("2026-11-25 10:00"), notifier=note, root=tmp_path, spawn=lambda: started.append(1))
+    assert out["killed"] == 99999999 and killed == [99999999]
+    assert sum("stuck run" in m[1] for m in note.sent) == 1
+    fcntl.flock(fh, fcntl.LOCK_UN)
+    fh.close()
+    assert not started
+
+
+def test_a_run_over_its_time_budget_is_stopped_and_alerted_once(tmp_path, monkeypatch):
+    import time as _time
+    from qlab.stockbot import runner
+    monkeypatch.setattr("qlab.stockbot.config.load", lambda *a, **k: _config(("D09",), unproven=()))
+    note = FakeNotifier()
+
+    def slow(now, notifier, live_clock=None, deadline=None, root=None):
+        _time.sleep(3)
+        return {"ran": ["never"]}
+    t0 = _time.monotonic()
+    out = runner.run(notifier=note, root=tmp_path, hook=slow, hard_budget=0.3)
+    assert out == {"over_budget": True} and _time.monotonic() - t0 < 2.5
+    assert sum("time budget" in m[1] for m in note.sent) == 1
+    runner.run(notifier=note, root=tmp_path, hook=slow, hard_budget=0.3)
+    assert sum("time budget" in m[1] for m in note.sent) == 1          # once a day
+    from qlab.stockbot.ledger import Ledger
+    led = Ledger(tmp_path / "state.db")
+    try:
+        assert any(i["cause"] == "runner:over_budget" for i in led.incidents())
+    finally:
+        led.close()
+
+    def broken(now, notifier, live_clock=None, deadline=None, root=None):
+        raise KeyError("boom")
+    assert runner.run(notifier=note, root=tmp_path, hook=broken)["error"].startswith("KeyError")
+    assert sum("raised KeyError" in m[1] for m in note.sent) == 1
+
+
+def test_the_fund_tick_only_starts_the_stock_bots_own_run(monkeypatch):
+    import logging
+    from types import SimpleNamespace
+    from qlab.live import tick as tick_mod
+    from qlab.stockbot import runner
+    calls = []
+    monkeypatch.setattr(runner, "launch", lambda now, notifier=None: calls.append(now) or {"started": 42})
+    rt = SimpleNamespace(paths=SimpleNamespace(sandbox=False), notifier=FakeNotifier(), log=logging.getLogger("t"))
+    out = {}
+    tick_mod._stock_bot(rt, _ny("2026-11-25 15:48"), out)
+    assert out["stockbot"] == {"started": 42} and len(calls) == 1
+
+
+def test_the_nightly_self_check_matches_the_replays_and_finds_a_live_decision_that_differs(replayed, research, costs,
+                                                                                           tmp_path, ten_days):
+    led = _ledger(replayed)
+    try:
+        for T in replayed["sessions"]:
+            det = json.loads(led.phase(T, "CHECK")["detail"])
+            assert led.phase_status(T, "CHECK") == "DONE" and det["compared"] and det["differences"] == [], T
+    finally:
+        led.close()
+    shutil.copy(Path(ten_days) / "state.db", tmp_path / "state.db")
+    note = FakeNotifier()
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), note, sb.ReplayProvider(research),
+                      costs=costs)
+    try:
+        T = pd.Timestamp("2026-11-18")
+        p = bot.ledger.phase(T, "DECIDE")
+        det = json.loads(p["detail"])
+        det["D09"]["book"]["ZZZ_19990101"] = 0.05                          # the live decision held one more stock
+        bot.ledger.set_phase(T, "DECIDE", "DONE", det)
+        bot.ledger.con.execute("DELETE FROM phases WHERE session=? AND phase='CHECK'", (f"{T:%Y-%m-%d}",))
+        bot.ledger.con.commit()
+        res = bot.run_phase(T, "CHECK", clock.times(T)["CHECK"])
+        assert res["status"] == "DONE" and res["match"] is False
+        assert any("self-check" in m[1] for m in note.sent)
+        assert bot.ledger.session_record(T)["clean"] is False
+        assert any(i["cause"] == "check:mismatch" for i in bot.ledger.incidents())
+        # a decision made before the self-check existed (no book in its record): its picks are compared
+        del det["D09"]["book"], det["D09"]["entries"]
+        bot.ledger.set_phase(T, "DECIDE", "DONE", det)
+        bot.ledger.con.execute("DELETE FROM phases WHERE session=? AND phase='CHECK'", (f"{T:%Y-%m-%d}",))
+        bot.ledger.con.commit()
+        res = bot.run_phase(T, "CHECK", clock.times(T)["CHECK"])
+        assert res["match"] is True and res["compared"] is True
+    finally:
+        bot.close()
+
+
+def test_the_pretend_account_earns_the_cash_rate_from_its_second_session(replayed):
+    led = _ledger(replayed)
+    try:
+        for r in replayed["cfg"].rules:
+            marks = led.marks_of(r.id, "rule")
+            assert marks[0]["cash"] == 0.0                                  # the account opens at the first close
+            assert all(m["cash"] > 0 for m in marks[1:])                    # the cash rate was above 0 in 2026
+            eq = 10000.0 * r.capital_fraction
+            for m in marks:
+                eq *= 1.0 + m["ret"] + m["cash"]
+                assert abs(eq - m["equity"]) < 1e-6
+            friday, monday = (next(m for m in marks if m["session"] == d) for d in ("2026-11-13", "2026-11-16"))
+            assert abs(monday["cash"] / friday["cash"] - 3.0) < 0.05        # a weekend is three nights
+    finally:
+        led.close()
+
+
+def test_stop_rule_c_flags_then_asks_the_owner_when_the_rule_trails_its_control(research, costs, tmp_path):
+    note = FakeNotifier()
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), note, sb.ReplayProvider(research),
+                      costs=costs)
+    r = bot.cfg.rules[0]
+    try:
+        days = cal.sessions("2026-07-01", "2026-11-18")[-60:]
+        _marks_from_equity(bot, r, days, [10000.0] * 60)
+        _marks_from_equity(bot, r, days, [10000.0 * 1.001 ** (i + 1) for i in range(60)], book="control")
+        st = bot.apply_stop_rules(r, days[-1])                              # behind by 5.8%: a flag
+        assert "C60" in st["flags"] and not st["review"] and not st["suspend"]
+        assert sum("stop-rule warning" in m[1] for m in note.sent) == 1
+        bot.apply_stop_rules(r, days[-1])
+        assert sum("stop-rule warning" in m[1] for m in note.sent) == 1     # said when it starts, not every day
+        _marks_from_equity(bot, r, days, [10000.0 * 1.0016 ** (i + 1) for i in range(60)], book="control")
+        st = bot.apply_stop_rules(r, days[-1])                              # behind by 9.1%: the owner decides
+        assert "C60" in st["review"] and not bot.ledger.get_flag("suspended")
+        assert any("owner's review is needed" in m[1] for m in note.sent)
+    finally:
+        bot.close()
+
+
+def test_stop_rule_d_asks_for_a_review_when_the_rule_trails_1_27_times_spy(research, costs, tmp_path):
+    from qlab.data import store
+    note = FakeNotifier()
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), note, sb.ReplayProvider(research),
+                      costs=costs)
+    r = bot.cfg.rules[0]
+    try:
+        days = cal.sessions("2025-09-01", "2026-11-25")[-260:]
+        spy = store.load("SPY")
+        fac = spy["adj_close"] / spy["close"]
+        ao, ac = spy["open"] * fac, spy["adj_close"]
+        night, day = (ao / ac.shift(1) - 1.0).reindex(days), (ac / ao - 1.0).reindex(days)
+        dd = pd.DatetimeIndex(days)
+        rfn = engine.rf_night(type("D", (), {"days": dd, "aux": panel_mod._aux(dd)})())
+        spy_x = ((1.0 + night.to_numpy() - rfn) * (1.0 + day.to_numpy()) - 1.0)
+        rets = sb.BETA_BENCH * np.nan_to_num(spy_x) - 0.0007               # about 16% a year behind 1.27 x SPY
+        with bot.ledger.tx() as con:
+            for T, x in zip(days, rets):
+                bot.ledger.put_mark(con, T, r.id, "rule", 10000.0, float(x), 0.0, 0.0, 20)
+        out = bot._vs_beta_bench(r, days[-1])
+        assert out["gap_252"] < sb.VS_BETA_252 and not bot.ledger.get_flag("suspended")
+        assert sum("behind 1.27 x SPY" in m[1] for m in note.sent) == 1
+    finally:
+        bot.close()
+
+
+def test_stop_rule_f_retires_on_sectorless_stocks_or_costs_above_the_model(research, costs, tmp_path, ten_days):
+    shutil.copy(Path(ten_days) / "state.db", tmp_path / "state.db")
+
+    class NoSectors(sb.ReplayProvider):
+        def decision_panel(self, bot, session, now):
+            p, rep = super().decision_panel(bot, session, now)
+            d = int(p.days.get_loc(pd.Timestamp(session)))
+            uni = np.flatnonzero(p.U[d] == 1)
+            p.sector = p.sector.copy()
+            p.sector[d, uni[:45]] = -1
+            return p, rep
+    note = FakeNotifier()
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), note, NoSectors(research), costs=costs)
+    try:
+        _run_days(bot, ["2026-11-19"])
+        s = bot.ledger.get_flag("suspended")
+        assert s and "retire condition" in s["why"] and "no sector" in s["why"]
+        assert any("retire condition" in m[1] for m in note.sent)
+        acts = [x["action"] for x in bot.ledger.decisions("2026-11-20", "D09")]
+        _run_days(bot, ["2026-11-20"])
+        acts = [x["action"] for x in bot.ledger.decisions("2026-11-20", "D09") if x["book"] == "rule"]
+        assert "buy" not in acts
+    finally:
+        bot.close()
+    # the cost condition: the quoted half-spread over the last 100 trades above 1.5 times the model's
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path / "c"), FakeNotifier(),
+                      sb.ReplayProvider(research), costs=costs)
+    r = bot.cfg.rules[0]
+    try:
+        with bot.ledger.tx() as con:
+            con.executemany("INSERT INTO costs VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            [(f"2026-11-{1 + i // 10:02d}", "D09", "rule", f"K{i}", "buy", 3.2, 2.0) for i in range(100)])
+        out = bot._cost_check(r, pd.Timestamp("2026-11-18"))
+        assert out["ratio"] == pytest.approx(1.6) and "retire" in bot.ledger.get_flag("suspended")["why"]
+    finally:
+        bot.close()
+
+
+def test_resume_restarts_the_stop_rules_from_the_owners_restart(research, costs, tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+    from qlab.stockbot import cli as sbcli
+    root = tmp_path / "live"
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(root), FakeNotifier(), sb.ReplayProvider(research),
+                      costs=costs)
+    r = bot.cfg.rules[0]
+    days = cal.sessions("2026-11-05", "2026-11-18")
+    try:
+        _marks_from_equity(bot, r, days, [10000.0] * 9 + [8000.0])          # 20% down in ten sessions: suspended
+        bot.apply_stop_rules(r, days[-1])
+        assert bot.ledger.get_flag("suspended")
+    finally:
+        bot.close()
+    monkeypatch.setattr(sb.BotPaths, "live", classmethod(lambda cls: cls(root)))
+    monkeypatch.setattr("qlab.stockbot.config.load", lambda *a, **k: _config(("D09",), unproven=()))
+    assert sbcli.cmd_stockbot(SimpleNamespace(action="resume", arg=None, dry_run=False, owner_yes=True)) == 0
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(root), FakeNotifier(), sb.ReplayProvider(research),
+                      costs=costs)
+    try:
+        nxt = pd.Timestamp("2026-11-19")
+        _marks_from_equity(bot, r, [nxt], [8000.0])                          # a flat day after the restart
+        with bot.ledger.tx() as con:
+            con.execute("UPDATE marks SET ret=0 WHERE session='2026-11-19'")
+        st = bot.apply_stop_rules(r, nxt)
+        assert not st["suspend"] and not bot.ledger.get_flag("suspended") and st["sessions"] == 1
+    finally:
+        bot.close()
+
+
+def test_refresh_downloads_no_15_minute_bars_for_members_outside_the_universe(tmp_path, monkeypatch):
+    from qlab.stockbot import feed
+    calls = []
+
+    def fake(path, params):
+        calls.append((path, dict(params)))
+        if path == "/v2/stocks/bars":
+            return {"bars": {s: [] for s in params["symbols"].split(",")}, "next_page_token": None}
+        return {"bars": [], "next_page_token": None}
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), FakeNotifier(), sb.AlpacaProvider(get=fake))
+    try:
+        monkeypatch.setattr(bot.cache, "store_daily", lambda *a, **k: None)
+        errors = bot.provider.store_session(bot, pd.Timestamp("2026-11-25"), ["MMM", "AOS", "ABT"], [],
+                                            with_adjusted=False, now=_ny("2026-11-25 16:41"), with_bars=False)
+        assert errors == []
+        assert calls and not any(c[1].get("timeframe") == "15Min" for c in calls)
+        assert all(c[1].get("adjustment") == "raw" for c in calls)
+    finally:
+        bot.close()
+
+
+def test_the_twins_can_match_on_volatility_measured_with_history(research, costs):
+    from qlab.stocks import twins
+    from qlab.research import league4
+    r = _config(("D09",), unproven=()).rules[0]
+    i0, i1 = research.days.get_loc(pd.Timestamp("2026-03-02")), research.days.get_loc(pd.Timestamp("2026-07-01"))
+    p = research.slice_days(i0, i1)
+    WF, NF = rules.make(r.strategy, r.params).weights(research.for_rules())
+    WF, NF, _ = league4.start_flat(WF, NF, research, i0)
+    W, N = WF[i0:i1], NF[i0:i1]
+    a = twins.twin_test(W, N, p, costs, n=30, seed=3)
+    b = twins.twin_test(W, N, p, costs, n=30, seed=3, quintiles=twins.vol_quintiles(p))
+    assert a["applicable"] and a["p_value"] == b["p_value"] and a["twin_mean_annual"] == b["twin_mean_annual"]
+    c = twins.twin_test(W, N, p, costs, n=30, seed=3, quintiles=twins.vol_quintiles(research)[i0:i1])
+    assert c["applicable"] and c["actual_annual"] == a["actual_annual"]
+    with pytest.raises(ValueError):
+        twins.twin_test(W, N, p, costs, n=5, quintiles=np.zeros((3, 3)))
+    # the slice alone leaves its first sessions without a volatility; the whole history does not
+    q_slice = twins.vol_quintiles(p)
+    q_full = twins.vol_quintiles(research)[research.days.get_loc(p.days[0]):][:len(p.days)]
+    assert (q_slice[:20][p.U[:20] == 1] == 0).all() and (q_full[:20][p.U[:20] == 1] > 0).mean() > 0.95
+    seen = {}
+    real = twins.twin_test
+    monkey = pytest.MonkeyPatch()
+    span = research.slice_days(research.days.get_loc(pd.Timestamp("2025-09-02")), i1)
+    try:
+        monkey.setattr(twins, "twin_test", lambda *a_, **k: seen.update(k) or real(*a_, **k))
+        league4.run_scored(rules.make(r.strategy, r.params), "stock_swap", span, "2026-05-01", costs, n_twins=5,
+                           check_leak=False)
+        n_scored = len(span.days) - span.days.get_loc(pd.Timestamp("2026-05-01"))
+        assert "quintiles" in seen and seen["quintiles"].shape[0] == n_scored
+        assert (seen["quintiles"][:20][span.U[-n_scored:][:20] == 1] > 0).mean() > 0.95
+        seen.clear()
+        league4.run_scored(rules.make(r.strategy, r.params), "stock_swap", span, "2026-05-01", costs, n_twins=5,
+                           check_leak=False, twin_vol_history=False)
+        assert "quintiles" not in seen
+    finally:
+        monkey.undo()

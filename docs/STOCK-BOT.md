@@ -1,6 +1,8 @@
 # The stock bot (league 4's daily bot): specification
 
-Written 2026-11-29, about 22:45 Pacific, on the owner's instructions (`research/drafts/league-4/APPROVED.md`, the last
+Written 2026-11-29, about 22:45 Pacific, on the owner's instructions; the fixes of 2026-11-30 (the independent
+review and the red team's stop rules, `research/bank/bank.yaml` B012 to B020) are in sections 2, 2a, 6, 6a, 7 and 8.
+Originally (`research/drafts/league-4/APPROVED.md`, the last
 two sections). **Paper only.** Nothing here may place a real order, connect to a trading endpoint, or read a live key:
 the only network calls are Alpaca's market-data API (data only, through the paper keys the lab already uses) and the
 Discord webhook the lab already uses.
@@ -29,14 +31,37 @@ control: {seed: 11}      # one coin-flip twin per rule (section 6)
 | Phase | When (full day / 13:00 early close) | What |
 |---|---|---|
 | `OPEN_BOOK` | 09:50 / 09:50 | Book the would-be fills of every position the rules sell at today's open (D06 sells every night's picks at the open), at today's official open (Alpaca daily bar `o`, available with the free feed's 15-minute delay), and post them |
-| `DECIDE` | 15:47 / 12:47 | Build the live panel with today's bars up to 15:30 (12:30), run each rule, take its holdings for tonight (`N[today]`) and the closing trades they imply, post the decisions |
-| `CLOSE_BOOK` | 16:20 / 13:20 | Book the would-be fills at today's official close (daily bar `c`), mark every position, post fills and the day's P&L |
-| `REFRESH` | 16:40 / 13:40 | Store today's complete daily bars and 15-minute bars for the keys the bot needs, in the bot's own cache |
+| `DECIDE` | 15:47 / 12:47 | Build the live panel with today's bars up to 15:30 (12:30), run each rule, take its holdings for tonight (`N[today]`) and the closing trades they imply, post the decisions. The decision's inputs (opens, declared actions) and the bars it read are kept for `CHECK` |
+| `CLOSE_BOOK` | 16:20 / 13:20 | Book the would-be fills at today's official close (daily bar `c`), mark every position, post fills and the day's P&L. The pretend account earns the cash rate from its second session |
+| `REFRESH` | 16:40 / 13:40 | Store today's complete daily bars, and 15-minute bars for the universe, the held keys and the funds, in the bot's own cache (the other members' daily rows only) |
+| `CHECK` | 16:50 / 13:50 | The nightly self-check (section 6a), stop rules D and F, and on the week's last session the live test against 500 twins and the week's summary |
 
-A phase runs once per session; re-running it changes nothing (idempotent). A phase that was missed (Mac asleep) is not
-run late for decisions (`DECIDE` after 15:58 is skipped and logged, never chased); bookkeeping phases (`OPEN_BOOK`,
-`CLOSE_BOOK`, `REFRESH`) catch up later that day or the next. All times come from the exchange calendar and New York
-time, never the Mac's own time zone.
+A phase runs once per session; re-running it changes nothing (idempotent). A missed decision is never made late:
+`DECIDE` after 15:58 is skipped and logged, never chased. The bookkeeping phases (`OPEN_BOOK`, `CLOSE_BOOK`,
+`REFRESH`, `CHECK`) catch up later, for every session since the last one the bot finished, however long the Mac slept.
+Holdings are carried through each missed decision, and an earlier session's messages go out as one summary. All times
+come from the exchange calendar and New York time, never the Mac's own time zone.
+
+The order of a run: earlier missed decisions are skipped first (cheap). Today's decision runs next when its window is
+open, so it never waits behind older bookkeeping. Then come the bookkeeping phases, oldest session first.
+
+No bookkeeping phase starts inside the fund bots' order windows (08:30 to 09:18 and 15:20 to 15:45 on a full day,
+from `config/system.yaml`), or from 15 minutes before the decision to the decision window's end.
+
+## 2a. Its own process (from 2026-11-30)
+
+The fund tick (`qlab/live/tick.py`, every 2 minutes) never runs the stock bot inside its own run any more. It looks
+read-only at whether a stock-bot phase is due. If one is due and no stock-bot run is going, it starts
+`qlab stockbot tick` as a separate process (its own session) and returns at once. That process
+(`qlab/stockbot/runner.py`):
+
+- takes the stock bot's own lock, `var/stockbot/lock`; a second run finds it held and exits;
+- starts no bookkeeping phase after 10 minutes, and is stopped by an alarm after 25 minutes; its phase is tried again
+  by the next run;
+- writes a line per run to `var/logs/stockbot.log`.
+
+A later tick kills a run that has held the lock for more than 30 minutes, and says so in Discord. It first checks that
+the process really is a `qlab.cli stockbot tick`; it never kills anything else.
 
 ## 3. The live panel
 
@@ -78,7 +103,36 @@ ex-dates through the same total-return arithmetic as the engine.
 For each rule, a control twin follows the rule's trades in time and size but holds, for each trade, a stock drawn at
 random (fixed seed) from the same day's universe in the same volatility quintile, not already held by the twin, exactly
 as `qlab.stocks.twins.stock_swap` draws it. It is booked like the rule and reported next to it, so the owner can see
-whether the rule beats chance live.
+whether the rule beats chance live. One control is noisy, so every Friday the whole live record is also tested against
+500 such twins (`qlab.stocks.twins.twin_test`, the league's test). Their volatility is measured with the history before
+the bot's first session (conventions 1.7).
+
+## 6a. The nightly self-check (`CHECK`) and the stop rules
+
+`CHECK` rebuilds the decision panel from the bot's stored data as it stood at 15:47 and runs each rule on it. The
+stored data are today's complete 15-minute bars, cut at 15:30 by the panel builder, plus the opens and declared
+actions the decision read. It then compares each rule's book for the night and its picks with what the bot decided
+live.
+
+- **The same:** the session can count as clean.
+- **Different, and the bars the decision read differ from the bars stored that evening:** a known live-data difference
+  (red-team memo L6). It is recorded as an incident for the bank's watch lane, and the session stays clean.
+- **Different, and the data were not revised:** possibly a bug. A Discord warning goes out, an incident is recorded
+  for the bank, and the session is not clean.
+
+The stop rules (red-team memo, section 12) are read on the rule's net return in excess of cash, the series they were
+measured on. They count from the bot's start, or from the owner's last restart (`resume`).
+
+| Rule | What | Flag (Discord warning) | Owner decides | Suspends (exits only) |
+|---|---|---|---|---|
+| A | Fall from the peak, by the bot's age | 10% / 14% / 22% / 31% / 42% | | 16% / 20% / 37% / 45% / 45% |
+| B | Losses over 10 and 60 sessions | 11.5% (10), 21.5% (60) | | 17.1% (10) |
+| C | Behind its coin-flip control over 60 / 126 / 252 sessions | 5.3% / 6.1% / 6.1% | 8.3% / 9.7% / 10.5% | |
+| D | Behind 1.27 x SPY over 252 sessions | | 12.7% (calm bull years do this) | |
+| E | Plumbing: a skipped or fail-closed decision, one finished after 15:50, a chase, an unexplained self-check difference | the session is not clean | | |
+| F | Retire conditions: more than 40 of the universe without a sector; the quoted half-spread at 15:30 above 1.5 times the model's over 100 trades | | the owner decides on retiring | yes |
+
+A warning or a review is sent when its condition starts, not every day it lasts.
 
 ## 7. Discord (the existing webhook; every message labelled PAPER and SHADOW)
 
@@ -87,7 +141,11 @@ whether the rule beats chance live.
   words (for example "fell most against its sector over trading hours"), and the number held after the close; "no
   change" days get one short line.
 - After `CLOSE_BOOK`: fills at the close with prices; today's P&L per rule and for its control twin; positions held.
-- Alerts (fail closed, errors, missed phases) as separate messages, at most one per cause per day.
+- On the week's last session, after `CHECK`: the week's summary, with each rule and its control since the start, the
+  test against 500 twins, the week's self-checks, the clean-session count and any stop-rule warnings.
+- Alerts (fail closed, errors, missed phases, self-check differences, stop rules) as separate messages, at most one per
+  cause per day.
+- After a sleep: one summary of everything the earlier sessions would have posted.
 - Message text is plain and short; nothing that is not already in the lab's reports.
 
 ## 8. Tests that must pass before it runs
@@ -103,13 +161,21 @@ whether the rule beats chance live.
 5. **Times**: full and early-close days, a session after a holiday, daylight-saving changes.
 6. **Messages**: the text of each Discord message for a replayed day, checked against a fixed expected text (no network:
    a fake notifier).
-7. The whole test suite passes.
+7. **The fixes of 2026-11-30**, one test each (`research/bank/bank.yaml`, B012 to B020): the fund tick only starts
+   the bot's own run; the lock and the time budget; a long sleep caught up in full; today's decision first and the quiet
+   windows; `run-phase` windows and dry runs; the nightly self-check; stop rules C, D and F and `resume`; the cash
+   rate; REFRESH's 15-minute bars.
+8. The whole test suite passes, `qlab bank check` included.
 
 ## 9. Commands
 
 - `qlab stockbot status`: stage, rules, positions, last phases, alerts.
 - `qlab stockbot replay YYYY-MM-DD`: run all four phases for a past session from cached data, print the messages, send
   nothing.
-- `qlab stockbot run-phase PHASE [--dry-run]`: run one phase now (the tick calls the same code).
+- `qlab stockbot run-phase PHASE [--dry-run]`: run one phase now, only inside its window (a decision only between
+  15:47 and 15:58 on its day). With `--dry-run`, at any time, on a copy of the ledger and cache that is removed
+  afterwards, printing the messages.
+- `qlab stockbot tick`: one run of whatever is due (the fund tick starts it; see section 2a).
+- `qlab stockbot resume --owner-yes`: restart after a suspension; the stop rules count from here.
 - `qlab stockbot promote-to-paper`: refused unless ten sessions have run in shadow with matching replays, and the owner
   says so.

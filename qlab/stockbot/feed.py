@@ -287,6 +287,39 @@ def declared_actions(tickers: list[str], start, end, get=None) -> dict[str, list
 
 
 # ====================================================================================================== the cache
+def half_spread_bps(ticker: str, asof, session, moment: pd.Timestamp, get=None) -> float | None:
+    """Half the time-weighted quoted spread, in basis points, over the lab's 10-second window starting at `moment` (a
+    New York time) of `session`: the measurement behind the cost model's "rest" half-spread (qlab.data.stocks
+    .sample_spreads at 15:30). None when Alpaca has no usable quote."""
+    from ..data import quotes
+    get = get or minute._get
+    start = pd.Timestamp(moment)
+    start = start.tz_localize(NY) if start.tzinfo is None else start
+    end = start + pd.Timedelta(seconds=quotes.WINDOW_SECONDS)
+    params = {"start": _utc(start), "end": _utc(end), "limit": 10000, "feed": "sip", "sort": "asc"}
+    if isinstance(asof, str) and asof:
+        params["asof"] = asof
+    frames, complete = [], True
+    try:
+        for page_number in range(quotes.MAX_PAGES):
+            page = get(f"/v2/stocks/{minute._symbol(ticker)}/quotes", dict(params))
+            if page.get("quotes"):
+                frames.append(pd.DataFrame(page["quotes"]))
+            token = page.get("next_page_token")
+            if not token:
+                break
+            params["page_token"] = token
+            complete = page_number + 1 < quotes.MAX_PAGES
+    except minute.MinuteDataError:
+        return None
+    if not frames:
+        return None
+    q = pd.concat(frames, ignore_index=True)
+    last_seen = pd.to_datetime(q["t"], utc=True, format="ISO8601").max()
+    res = quotes.time_weighted_spread(q, end.tz_convert("UTC") if complete else last_seen)
+    return None if res is None else float(res["spread_bps"]) / 2.0
+
+
 def _read_csv(path: Path) -> pd.DataFrame:
     df = pd.read_csv(path)
     if df.empty:
@@ -407,6 +440,47 @@ class BotCache:
     def opens(self, session) -> dict:
         path = self.opens_path(session)
         return json.loads(path.read_text()) if path.exists() else {}
+
+    # what the decision read beyond the bars (for the nightly self-check)
+    def inputs_path(self, session) -> Path:
+        return self.root / "today" / f"{pd.Timestamp(session):%Y-%m-%d}.inputs.json"
+
+    def store_decision_inputs(self, session, inputs: dict) -> None:
+        path = self.inputs_path(session)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        scratch = path.with_name(path.name + ".tmp")                 # written whole, then put in place
+        scratch.write_text(json.dumps(inputs, indent=1, sort_keys=True, default=str))
+        os.replace(scratch, path)
+
+    def decision_inputs(self, session) -> dict | None:
+        path = self.inputs_path(session)
+        return json.loads(path.read_text()) if path.exists() else None
+
+    # the 15-minute bars the decision read (to tell a revision of the data from a bug, in the nightly self-check)
+    def live_bars_path(self, session) -> Path:
+        return self.root / "today" / f"{pd.Timestamp(session):%Y-%m-%d}.bars.csv.gz"
+
+    def store_live_bars(self, session, frames: dict) -> None:
+        parts = [df[BARS_COLUMNS].assign(name=name) for name, df in frames.items() if df is not None and len(df)]
+        out = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=["name", *BARS_COLUMNS])
+        _write_csv(out[["name", *BARS_COLUMNS]], self.live_bars_path(session))
+
+    def live_bars(self, session) -> pd.DataFrame | None:
+        path = self.live_bars_path(session)
+        return _read_csv(path) if path.exists() else None
+
+    def stored_day_bars(self, session, names) -> dict[str, pd.DataFrame]:
+        """name -> the bot's stored 15-minute bars of `session` (written by REFRESH)."""
+        day = pd.Timestamp(session).normalize()
+        out = {}
+        for name in names:
+            path = self.bars_path(name, day.year)
+            if not path.exists():
+                continue
+            df = pd.read_csv(path)
+            t = pd.to_datetime(df["t"], utc=True, format="ISO8601").dt.tz_convert(NY)
+            out[name] = df[(t.dt.tz_localize(None).dt.normalize() == day).to_numpy()]
+        return out
 
     # the merged bar cache
     def year_bars(self, year: int, bar_minutes: int) -> dict:

@@ -1,0 +1,314 @@
+# The improvement bank's register (research/bank/README.md). One entry is one change, or one test of a frozen rule.
+# `qlab bank check` refuses a register that breaks the bank's rules; tests/test_bank.py runs it on this file.
+#
+# lanes:   fix (bugs, data, plumbing: never the rule's picks on correct data; a regression test each)
+#          rule (what the rule buys, sells, when or how much: one change, its reason first, fresh data, counted)
+#          watch (seen live, not evidence yet: no change)
+#          evidence (the frozen rule tested on data it has never seen, once)
+# status:  fix: open | fixed;  rule: idea | card | testing | adopted | rejected;  watch: watching | promoted | noise;
+#          evidence: waiting | registered | done
+
+entries:
+  # ------------------------------------------------------------------------------------------------ fixes, before
+  - id: B001
+    lane: fix
+    opened: '2026-11-29'
+    source: the stock engine's builder (research/drafts/league-4/ENGINE-NOTES.md, P15)
+    what_went_wrong: Sector-fund bars were on the raw price scale while their daily prices were split-adjusted, so
+      after the 2025-12-05 splits the funds looked twice as busy; one family of rules looked better than it was.
+    one_change: Put the funds' official open and close back on the raw scale, and refuse a panel whose fund bars and
+      daily prices differ in scale.
+    touches: [code:qlab/stocks/panel.py]
+    test: tests/test_stocks_build.py::test_a_fund_whose_bars_and_daily_prices_differ_in_scale_is_refused
+    status: fixed
+    closed: '2026-11-29'
+    note: Round 1 was re-run; twelve unaffected runs came out identical. D07's premise came from the bug and it was
+      withdrawn; D09 took its place as D05's second try.
+  - id: B002
+    lane: fix
+    opened: '2026-11-29'
+    source: league 4's clean-room audits
+    what_went_wrong: Alpaca missed some splits and spin-offs, which showed up as fake overnight moves of -70% to +115%.
+    one_change: A corrections table (data/reference/sp500/action_corrections.csv) that overrides the derived event.
+    touches: [code:qlab/stocks/actions.py, data:data/reference/sp500/action_corrections.csv]
+    test: tests/test_stocks_build.py::test_corrections_override_the_derived_split_and_spin_value
+    status: fixed
+    closed: '2026-11-29'
+  - id: B003
+    lane: fix
+    opened: '2026-11-29'
+    source: league 4's clean-room audits (conventions 1.5)
+    what_went_wrong: Halt days carried placeholder daily bars (a price, no volume) that looked like real trading.
+    one_change: A daily bar with no volume is no daily bar (conventions 1.5).
+    touches: [code:qlab/stocks/panel.py]
+    test: tests/test_stocks_build.py::test_a_daily_bar_with_a_price_but_no_volume_is_a_placeholder
+    status: fixed
+    closed: '2026-11-29'
+  - id: B004
+    lane: fix
+    opened: '2026-11-29'
+    source: league 4's clean-room audits (conventions 1.5)
+    what_went_wrong: On some days a stock's 15-minute bars stopped early, so its afternoon looked flat.
+    one_change: Bars that stop early clear that key-day (conventions 1.5).
+    touches: [code:qlab/stocks/panel.py]
+    test: tests/test_stocks_build.py::test_bars_that_stop_early_are_found_on_both_grids
+    status: fixed
+    closed: '2026-11-29'
+  - id: B005
+    lane: fix
+    opened: '2026-11-29'
+    source: league 4's clean-room audits (conventions 1.6)
+    what_went_wrong: Alpaca's feed stopped early on 2021-10-25, 2022-01-26 and 2022-03-08 for many stocks at once.
+    one_change: An outage day (bars stop early and volume under 40% of the 20-session median) has no daily bar.
+    touches: [code:qlab/stocks/panel.py]
+    test: tests/test_stocks_build.py::test_the_real_2021_10_25_outage
+    status: fixed
+    closed: '2026-11-29'
+  - id: B006
+    lane: fix
+    opened: '2026-11-30'
+    source: independent review of the stock bot, finding 4
+    what_went_wrong: CLOSE_BOOK did not wait for the previous session's CLOSE_BOOK, so a day's gain could be lost and
+      held stocks dropped from the positions table.
+    one_change: CLOSE_BOOK waits until the previous close is booked.
+    touches: [code:qlab/stockbot/bot.py]
+    test: tests/test_stockbot.py::test_close_book_waits_for_the_previous_close_to_be_booked
+    status: fixed
+    closed: '2026-11-30'
+  - id: B007
+    lane: fix
+    opened: '2026-11-30'
+    source: independent review of the stock bot, finding 5
+    what_went_wrong: The time was read once per run, so a decision could run after 15:58 behind older bookkeeping.
+    one_change: Read the clock again before each phase; a decision past 15:58 is skipped, never booked.
+    touches: [code:qlab/stockbot/bot.py]
+    test: tests/test_stockbot.py::test_a_live_decision_past_the_windows_end_is_skipped_and_nothing_is_booked
+    status: fixed
+    closed: '2026-11-30'
+  - id: B008
+    lane: fix
+    opened: '2026-11-30'
+    source: the D09 red-team memo, section 10
+    what_went_wrong: The twins' volatility was measured on the scored slice alone, so the first ~40 sessions of each
+      stretch drew unmatched twins, a small bias in the rules' favour.
+    one_change: Measure the twins' volatility quintiles with the history before the slice (conventions 1.7, new
+      leagues and the bot's weekly live test). League 4's published rounds and its once-only final keep 1.6.
+    touches: [code:qlab/stocks/twins.py, code:qlab/research/league4.py]
+    test: tests/test_stockbot.py::test_the_twins_can_match_on_volatility_measured_with_history
+    status: fixed
+    closed: '2026-11-30'
+    note: No verdict could change. Every league-4 rule that failed also failed another condition, and re-scoring the
+      final would open its held-back data a second time.
+  - id: B009
+    lane: fix
+    opened: '2026-11-30'
+    source: independent review of the stock bot, finding 9
+    what_went_wrong: Nothing capped the book at 100%, so a later CLOSE_BOOK could fail for about ten sessions.
+    one_change: A new buy that would take the book above 100% is dropped and logged.
+    touches: [code:qlab/stockbot/bot.py]
+    test: tests/test_stockbot.py::test_a_buy_that_would_put_the_book_above_100_percent_is_skipped
+    status: fixed
+    closed: '2026-11-30'
+  - id: B010
+    lane: fix
+    opened: '2026-11-30'
+    source: independent review of the stock bot, finding 7
+    what_went_wrong: Bars were asked for up to 15:15:59, so the "15:30" price could really be a 15:16 price.
+    one_change: Ask for bars up to 15:29:59 (still 17 minutes old at 15:47); take a missing open from the 09:30 bar.
+    touches: [code:qlab/stockbot/feed.py]
+    test: tests/test_stockbot.py::test_the_15_minute_bars_are_asked_for_up_to_15_29_59
+    status: fixed
+    closed: '2026-11-30'
+  - id: B011
+    lane: fix
+    opened: '2026-11-30'
+    source: independent review of the stock bot, finding 13
+    what_went_wrong: The month's universe file and the day's opens were not written atomically; a crash mid-write
+      could truncate them.
+    one_change: Write each file whole, then move it into place.
+    touches: [code:qlab/stockbot/feed.py, code:qlab/stockbot/universe.py]
+    test: tests/test_stockbot.py::test_the_bots_own_files_are_written_whole
+    status: fixed
+    closed: '2026-11-30'
+  # ------------------------------------------------------------------------------------------------ fixes, 2026-11-30
+  - id: B012
+    lane: fix
+    opened: '2026-11-30'
+    source: independent review of the stock bot, finding 2
+    what_went_wrong: The stock bot ran inside the fund tick and held its lock, so a slow phase could make the fund
+      bots miss an order window (a 13-minute tick missed one on 11-23).
+    one_change: The fund tick only starts the stock bot as its own process, with its own lock, a time budget and no
+      bookkeeping in the fund bots' order windows, and returns at once.
+    touches: [code:qlab/stockbot/runner.py, code:qlab/live/tick.py, code:qlab/stockbot/clock.py]
+    test: tests/test_stockbot.py::test_the_fund_tick_only_starts_the_stock_bots_own_run
+    status: fixed
+    closed: '2026-11-30'
+  - id: B013
+    lane: fix
+    opened: '2026-11-30'
+    source: independent review of the stock bot, finding 3
+    what_went_wrong: Catch-up reached back five sessions only; after a longer sleep an 18-position book went to zero.
+    one_change: Catch up every session since the last finished one, carrying holdings, with one summary message.
+    touches: [code:qlab/stockbot/bot.py, code:qlab/stockbot/clock.py]
+    test: tests/test_stockbot.py::test_a_long_sleep_is_caught_up_in_full_the_book_is_kept_and_one_summary_is_sent
+    status: fixed
+    closed: '2026-11-30'
+  - id: B014
+    lane: fix
+    opened: '2026-11-30'
+    source: independent review of the stock bot, finding 2
+    what_went_wrong: Older bookkeeping ran before today's decision and could push it past 15:50 or 15:58.
+    one_change: Today's decision runs before older bookkeeping, and no bookkeeping starts in the run-up to it.
+    touches: [code:qlab/stockbot/bot.py]
+    test: tests/test_stockbot.py::test_todays_decision_comes_before_older_bookkeeping_and_quiet_windows_hold_bookkeeping
+    status: fixed
+    closed: '2026-11-30'
+  - id: B015
+    lane: fix
+    opened: '2026-11-30'
+    source: independent review of the stock bot, finding 8
+    what_went_wrong: A manual `run-phase` had no window check and could mark the day's decision done before 15:47;
+      its dry run wrote into the live cache.
+    one_change: run-phase refuses a phase outside its window; a dry run works on a copy that is removed afterwards.
+    touches: [code:qlab/stockbot/cli.py, code:qlab/stockbot/clock.py]
+    test: tests/test_stockbot.py::test_run_phase_refuses_outside_its_window_and_a_dry_run_never_touches_the_live_files
+    status: fixed
+    closed: '2026-11-30'
+  - id: B016
+    lane: fix
+    opened: '2026-11-30'
+    source: the D09 red-team memo, stop rule E (L6)
+    what_went_wrong: Nothing compared a live decision with a replay on the stored data, so a bug in the live data path
+      could have gone unseen.
+    one_change: A nightly CHECK phase rebuilds the decision from the stored data and compares the books. It tells a
+      revision of the bars after 15:47 from a bug and records both for the bank.
+    touches: [code:qlab/stockbot/bot.py, code:qlab/stockbot/feed.py]
+    test: tests/test_stockbot.py::test_the_nightly_self_check_matches_the_replays_and_finds_a_live_decision_that_differs
+    status: fixed
+    closed: '2026-11-30'
+  - id: B017
+    lane: fix
+    opened: '2026-11-30'
+    source: independent review of the stock bot, finding 10, and the red-team memo's stop rules C, D and F
+    what_went_wrong: Only stop rules A and B were coded, and after `resume` the old fall suspended the bot again.
+    one_change: Stop rules C (against the control), D (against 1.27 x SPY) and F (retire conditions); the stop rules
+      count from the owner's restart.
+    touches: [code:qlab/stockbot/bot.py, code:qlab/stockbot/cli.py]
+    test: tests/test_stockbot.py::test_stop_rule_c_flags_then_asks_the_owner_when_the_rule_trails_its_control
+    status: fixed
+    closed: '2026-11-30'
+  - id: B018
+    lane: fix
+    opened: '2026-11-30'
+    source: independent review of the stock bot, finding 11
+    what_went_wrong: Some messages were wrong. "Missed" appeared when only the data differed. "No run happened"
+      appeared after a run that raised. A long sleep sent a burst of about ten messages.
+    one_change: Say what happened in each case, and send one summary for a catch-up.
+    touches: [code:qlab/stockbot/bot.py, code:qlab/stockbot/messages.py]
+    test: tests/test_stockbot.py::test_a_sale_says_missed_only_when_a_decision_was_missed
+    status: fixed
+    closed: '2026-11-30'
+  - id: B019
+    lane: fix
+    opened: '2026-11-30'
+    source: independent review of the stock bot, finding 11
+    what_went_wrong: The equity posted to Discord was measured in excess of cash, so the pretend account never earned
+      interest.
+    one_change: The account earns the cash rate from its second session; the stop rules still read the excess series.
+    touches: [code:qlab/stockbot/bot.py, code:qlab/stockbot/ledger.py]
+    test: tests/test_stockbot.py::test_the_pretend_account_earns_the_cash_rate_from_its_second_session
+    status: fixed
+    closed: '2026-11-30'
+  - id: B020
+    lane: fix
+    opened: '2026-11-30'
+    source: independent review of the stock bot, finding 13
+    what_went_wrong: REFRESH downloaded 15-minute bars for about 300 stocks outside the universe that nothing needs.
+    one_change: Members outside the universe get their daily rows only (next month's ranking needs their volume).
+    touches: [code:qlab/stockbot/bot.py]
+    test: tests/test_stockbot.py::test_refresh_downloads_no_15_minute_bars_for_members_outside_the_universe
+    status: fixed
+    closed: '2026-11-30'
+  # ------------------------------------------------------------------------------------------------ watch
+  - id: W001
+    lane: watch
+    opened: '2026-11-30'
+    source: the D09 red-team memo, L6
+    observed: Small differences between live and stored prices change the day's picks on 2.5% to 11% of days (1 to 5
+      bp of noise, re-run on 2016-21).
+    status: watching
+    sessions: 0
+    note: Measured from now on by the nightly self-check (incidents "check:data_revised"). It moves to the rule lane
+      only if it holds over 60 live sessions.
+  - id: W002
+    lane: watch
+    opened: '2026-11-30'
+    source: the D09 red-team memo, L4
+    observed: The live decision has to finish by 15:50 New York time to fit a real closing-auction order.
+    status: watching
+    sessions: 0
+    note: Each decision's finish time is logged; a decision after 15:50 makes the session not clean.
+  - id: W003
+    lane: watch
+    opened: '2026-11-30'
+    source: the D09 red-team memo, L5
+    observed: The S&P 500 member list ends 2026-08-18, so December's and later universes are ranked from it.
+    status: watching
+    sessions: 0
+    note: A refresh is a 5.5 MB download from GitHub (fja05680/sp500) and needs the owner's yes.
+  - id: W004
+    lane: watch
+    opened: '2026-11-30'
+    source: the D09 red-team memo, section 3
+    observed: In every stretch, D09's edge over its twins sat in one year, a few months, a handful of stocks and one
+      sector.
+    status: watching
+    sessions: 0
+    note: The weekly live test against 500 twins shows whether the live edge is spread out or lumpy. No change is made
+      from this alone.
+  # ------------------------------------------------------------------------------------------------ evidence
+  - id: E001
+    lane: evidence
+    opened: '2026-11-30'
+    rule: D09
+    test_data: ranks201-400-2016-2026
+    question: Does D09, unchanged, beat its coin-flip twins on S&P 500 stocks it has never traded (ranks 201 to 400)?
+    plan: D09's card and params unchanged. Universe is the month's ranks 201 to 400 by the top-200 rule. Scored
+      2016-04 to 2026-11 at those stocks' own sampled costs, against 500 volatility-matched twins from the same band.
+      The league's conditions apply (look-ahead, after costs, double cost, twins p at most 0.05, 300 trades). One
+      look, recorded before it is taken.
+    status: waiting
+    looks: 0
+    note: Needs 15-minute bars and quote samples for about 300 stocks (Alpaca's market-data API, about 0.3 to 0.5 GB,
+      a few hours) and the owner's yes. A pass would be the first evidence for D09 from data it has never seen.
+  # ------------------------------------------------------------------------------------------------ rule (ideas)
+  - id: R001
+    lane: rule
+    opened: '2026-11-30'
+    rule: D09
+    one_change: Leave out stocks that announced earnings during the five formation sessions.
+    touches: [component:eligibility]
+    mechanism: A fall on news is information and tends to keep going. A fall without news is more often someone
+      selling in a hurry, which is what a reversal rule is paid for. Written before any test; the literature scout
+      checks the published evidence before a card exists.
+    mechanism_date: '2026-11-30'
+    motivated_by: [top200-2016-2019, top200-2020-2021, top200-2022-2026]
+    test_data: [ranks201-400-2016-2026, live-from-2026-11-30]
+    status: idea
+    trials: 0
+    note: Needs a source of past earnings dates (none in the lab yet). It would be a new card tested only on fresh
+      data, never a rescue of D09 on the data it failed on.
+  - id: R002
+    lane: rule
+    opened: '2026-11-30'
+    rule: D09
+    one_change: Size each position by the inverse of its volatility instead of equally.
+    touches: [component:sizing]
+    mechanism: Most of D09's return was market exposure (beta about 1.3) from its jumpiest picks. Smaller positions in
+      jumpy stocks would cut the exposure without selling anything short.
+    mechanism_date: '2026-11-30'
+    motivated_by: [top200-2016-2019, top200-2020-2021, top200-2022-2026]
+    test_data: [ranks201-400-2016-2026, live-from-2026-11-30]
+    status: idea
+    trials: 0
+    note: As R001, a new card on fresh data only, with the owner's yes.

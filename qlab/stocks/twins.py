@@ -396,7 +396,8 @@ def day_shuffle_trades(W, N, panel: StockPanel, rng: np.random.Generator) -> Swa
 
 
 def twin_test(W, N, panel: StockPanel, costs: StockCostModel | None = None, n: int = 500, seed: int = 3,
-              match: str = "vol_quintile", null_weights=None, kind: str | None = None) -> dict:
+              match: str = "vol_quintile", null_weights=None, kind: str | None = None,
+              quintiles: np.ndarray | None = None) -> dict:
     """Run n twins of the rule and say how many did at least as well.
 
     actual_annual     the rule's mean daily net excess return x 252
@@ -410,7 +411,11 @@ def twin_test(W, N, panel: StockPanel, costs: StockCostModel | None = None, n: i
 
     kind is "stock_swap" (the default), "day_shuffle_trades", or "custom" (null_weights(panel, rng) -> (W, N), handed
     panel.for_rules(); the default when null_weights is given). `applicable` is False, and the p-value and the
-    percentile NaN, when the rule never holds anything, or when the first 20 twins (all if n < 20) are the rule."""
+    percentile NaN, when the rule never holds anything, or when the first 20 twins (all if n < 20) are the rule.
+
+    `quintiles` (D x K, as vol_quintiles gives) are the volatility quintiles to match on; by default they are measured
+    on `panel` itself, which leaves the first VOL_MIN sessions of a panel without history unmatched (a scored slice:
+    conventions 1.7 passes quintiles measured on the whole history instead)."""
     kind = kind or ("custom" if null_weights is not None else "stock_swap")
     if kind not in KINDS:
         raise ValueError(f"unknown twin kind {kind!r}; use one of {KINDS}")
@@ -444,7 +449,12 @@ def twin_test(W, N, panel: StockPanel, costs: StockCostModel | None = None, n: i
     dropped = np.zeros(n, dtype=np.int64)
     if kind == "stock_swap":
         static = _static_eligible(runs, panel, mk.has_daily)
-        q = vol_quintiles(panel) if match == "vol_quintile" else None
+        if match == "vol_quintile":
+            q = vol_quintiles(panel) if quintiles is None else np.asarray(quintiles)
+            if q.shape != (len(panel.days), len(panel.keys)):
+                raise ValueError(f"quintiles have shape {q.shape}, the panel {(len(panel.days), len(panel.keys))}")
+        else:
+            q = None
         assigned = _assign_swaps(runs, static, n, rng, match, q, evaluator.nxt, g.S)
         if all(np.array_equal(assigned[j], own) for j in range(looked_at)):
             return not_applicable(looked_at)
