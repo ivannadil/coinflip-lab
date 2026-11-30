@@ -1,22 +1,148 @@
 # Clean-room audit: league 4, D08 (predicted dividend run-up), round 2
 
 Written 2026-11-29 by the independent auditor. Paper trading only. Scored sessions 2020-01-02 to 2021-12-31 (505),
-history from 2016-01-04, starting flat. There are two audits of the same run:
-- **under conventions 1.5**, the re-run (below);
-- **under 1.4**, the first run, now withdrawn. It is kept further down, unchanged except for its heading levels and the
-  path of the lab's files.
+history from 2016-01-04, starting flat. There are three audits of the same rule, one per run of round 2:
+- **under conventions 1.6**, the current run (below);
+- **under 1.5**, the second run, now withdrawn;
+- **under 1.4**, the first run, now withdrawn.
+
+The two older audits are kept further down, unchanged except for headings and the paths of the lab's files.
 
 Files in `research/audits/`:
-- `league4_D08_round2_cleanroom.py`: the rebuild, for both versions. `--compare` reads the lab's files.
+- `league4_D08_round2_cleanroom.py`: the rebuild for all three versions. `--compare` reads the lab's files.
 - `league4_D08_round2_cleanroom.json`:
-  - holds `under_1.4`, `under_1.5` and `changes_1.4_to_1.5`;
-  - saved before the re-run's files existed (21:47 PST), sha256
-    `bfc827f728273eb5ff2d18703d2556e5e47c155be973bdc0bd5cc2efb79b1dfe`; a fresh run reproduces it byte for byte;
-  - its `under_1.4` block is the first audit's file with identical content. The canonical sha256 of that content,
-    `43d377c7bcc9be8705833aa4b4a200bdbae93f0c970b29b5d5ac030098afb8ad`, is the same before and after the restructure.
-    The first file's own sha256 was `e03716083ea595eaafd1c45c228e06a9cabaa6e5f0b046f6a34de84704636cef`.
+  - holds `under_1.4`, `under_1.5`, `under_1.6`, `changes_1.4_to_1.5` and `changes_1.5_to_1.6`;
+  - saved before the 1.6 run's files existed (22:28:01 PST), sha256
+    `03e8b4b4ead971c2802c8a632989643189009dbf3e1b856f03e6b91ec85519c7`;
+  - the `under_1.4` block's content is unchanged: canonical sha256 `43d377c7...`, as in the first file
+    (`e0371608...`);
+  - the `under_1.5` block (canonical sha256 `3133f6e4...`) was checked equal to the second file's block
+    (`bfc827f7...`) before that file was overwritten.
 
-## Under conventions 1.5 (second audit)
+## Under conventions 1.6 (third audit)
+
+### Verdict under 1.6
+
+**No mismatch.** My rebuild matches the 1.6 run to floating-point precision on every number:
+- trades are equal (903);
+- the mean net excess is 25.694171% a year on both sides (a gap of -3.9e-16);
+- t is 1.6861081 on both (-3.6e-15).
+
+The daily series agrees on all 505 sessions to the CSV's rounding (at most 4.9e-12), 2021-10-25 and 2021-10-26
+included. The one-day gap of the 1.5 audit is gone. Its cause, the fill on a day with a daily bar but no traded bar, is
+now written into the page, and D08 no longer meets that case.
+
+The match also shows that the engine reads the two choices that could have split us the same way I did:
+- **The flag.** `known["exdate"]` comes from the event fields on a day without a daily bar. With NaN flags D08 would
+  have 897 trades and 25.26%.
+- **The cash rate.** A carried weight's night pays it. Without it the mean would differ by 1.3e-6 a year.
+
+Suggested wording for the page: state that `known["exdate"]` is read from the events on every session. The drafts and
+`RECONCILIATION.md` speak of NaN flags, which is how my earlier audits read it.
+
+**The verdict question from the first audit stands.** D08's t of 1.686 is below its own 2.0 hurdle; `round2.md` still
+shows no t column; and per the notes of the first run, the owner requires each draft's own t hurdle in the final.
+
+### Comparison with the 1.6 run (`research/reports/league-4/round2.json`, row D08, and `round2_daily.csv`, column D08)
+
+The run used code fb80719 (2026-11-30 06:33:55 UTC). The files' sha256 are `46e007ec...` and `cf60be00...`, written
+after my save.
+
+| Quantity | Clean room (1.6) | Lab (1.6) | Difference | Tolerance | Result |
+|---|---|---|---|---|---|
+| Sessions | 505 | 505 | 0 | | same |
+| Trades | 903 | 903 | 0 | 2% | pass |
+| Mean net excess a year | 25.694171% | 25.694171% | -3.9e-16 | 10% rel. or 0.10 pt | pass |
+| Mean gross excess a year | 26.712959% | 26.712959% | -7.1e-15 | (same) | pass |
+| Cost a year | 1.018353% | 1.018353% | 2e-18 | | same |
+| Volatility a year | 21.924752% | 21.924752% | 3e-16 | | same |
+| Sharpe | 1.171925 | 1.171925 | -3.3e-15 | | same |
+| Newey-West t (5 lags) | 1.686108 | 1.686108 | -3.6e-15 | 0.15 | pass |
+| Daily net series | 505 days | 505 days | correlation 1.0; largest gap 4.9e-12 (2020-05-14, CSV rounding) | | same |
+
+The other reported fields agree:
+- **Equal:**
+  - returns: by-year +16.90% (2020) and +36.38% (2021); drawdown 31.89%;
+  - trades: win rate 58.25%; average win +5.022% and loss -4.285%; expectancy +1.1366%;
+  - holding: 8.659 nights and 120.866 segments held; 193 keys; exposure 77.42%;
+  - top-5 share of P&L 0.235350; mean at double cost 24.675383%; 10 positions dropped at the start.
+- **Close, from my different SPY file:** beta 0.77872 against 0.77871; alpha 6.969% against 6.966% a year (t 1.082
+  against 1.082).
+- **Not rebuilt:** the twin p, 0.024.
+
+The 1.4 and 1.5 blocks still match their withdrawn runs as before: exactly under 1.4, and under 1.5 to the explained
+5.1e-8 on 2021-10-25.
+
+### My 1.6 numbers (saved before the run's files existed)
+
+- Sessions 505. Trades 903:
+  - 764 sold because the next session was flagged, 125 by the cap, 14 still open at the end;
+  - RTN_20200405 was again ended by the stopped-trading rule.
+- Mean net excess 25.694171% a year; gross 26.712959%; cost 1.018353%; volatility 21.924752%; Sharpe 1.171925;
+  Newey-West t 1.686108 (gross t 1.753143). Exposure 77.42%; a position on 504 of 505 sessions.
+- Against 1.5:
+  - every trade, its dates and its total return are unchanged;
+  - the daily net moves on 2021-10-25 (+0.000795) and 2021-10-26 (-0.000801) only;
+  - the mean moves by -3.2e-6 a year and t by -2.8e-5.
+- Variants (not deciding):
+  - one day segment 25.4584% (t 1.6640);
+  - costs doubled 24.6754% (t 1.6191);
+  - rule restarted with free places on 2020-01-02: identical;
+  - two other readings, see the choices below.
+
+### What 1.6 changes for D08, checked by hand from the raw files
+
+1. **Outage key-days.** Up to 2021 the test finds 1,182 key-days in the panel's keys, 119 of them in the universe, all
+   on 2021-10-25. That matches the page.
+   - The other 1,063 are outside the universe. They are mostly keys with no 15-minute file that year, on low-volume
+     days around holidays, plus K_20251210 on 2018-03-26.
+   - D08 reads and holds none of them.
+   - VRTX 2019-10-21 and RCL 2020-03-13 have normal daily volume, so as in 1.5 only their bars are cleared.
+2. **Twelve holdings are carried over 2021-10-25,** which no longer has a daily bar for them: BK_20260520,
+   INFO_20220301, MS, AON, C, MET, ETN, NSC, PFE, PH, STZ and WFC.
+   - **MS by hand.** Its 10-25 volume is 526,230 shares against a 20-session median of 9,230,263 (5.7%), and its only
+     15-minute bar starts at 09:30. The 10-25 night earns 0 less the cash rate, 4.17e-6 (an IRX rate of 0.05% over 3
+     calendar days, /360). The 10-26 night carries the move from the 10-22 close (101.80) to the 10-26 open (102.12):
+     +0.314%. Over the two sessions the holding earns 103.47/101.80 - 1 = +1.640%, as before.
+   - Each trade's total is unchanged; only its split between the two days moves. Under 1.5 the 10-25 day used a
+     partial daily close.
+3. **Six purchases at the 2021-10-22 close** (ETN, NSC, PFE, PH, STZ, WFC) have an outage on the next session.
+   - The page defines `known["exdate"]` from the event fields, so their flag for 10-25 is 0 and the purchases stand, as
+     under 1.5. INTC, the seventh purchase, is not affected.
+4. **Item 2** (the fill on a day with a daily bar but no traded bar) no longer touches D08, because the 12 key-days have
+   no daily bar now.
+5. **Item 3** (a purchase at the close of a key's last real session) does not occur in D08.
+
+### Interpretation choices added for 1.6
+
+1. **The 20-session median** is taken over the 20 panel sessions before the day, real daily rows only. Zero-volume
+   placeholders and sessions without a row are not counted; an earlier outage day's own low volume is counted.
+2. **A carried weight** on a session without a daily bar earns 0 that day. Its night still pays the cash rate (section
+   6: N x (night - rf_night) with a night of 0), and it counts in exposure. Events on a carried day are applied to the
+   share basis of the next real night.
+   - Without the cash rate on carried nights: 25.694300% (+1.3e-6 a year), t 1.686117.
+3. **`known["exdate"]` is read from the event fields on every session,** a day without a daily bar included, as the
+   page defines it ("1 when split != 1, dividend > 0 or spin_value > 0").
+   - My 1.4 and 1.5 audits made the flag NaN on a day without a daily bar. That changed nothing then; the saved blocks
+     are unchanged.
+   - Under 1.6 that reading would block the six purchases of item 3, and the places they free would pass to other keys:
+     897 trades, 25.2637%, t 1.6578.
+   - This is the one choice here that moves D08 by more than 1e-5.
+4. **A no-trade purchase** is one whose holding the stopped-trading rule would end at that same close. It is dropped:
+   no cost, and not counted.
+
+### Process record (1.6)
+
+- **The 1.6 code came from the page's change list only.** I read no new `qlab/` code for it, and no file of the 1.6 run
+  was opened before the save.
+- **Earlier knowledge.** I already knew the engine's 1.5-era `fill()` fallback and zero-volume step from the 1.5
+  audit. 1.6 writes the fallback into the page.
+- **The save.** My JSON was saved at 22:28:01 PST, and a fresh run reproduces it byte for byte. The lab's
+  `round2_runs/D08.json` appeared at 22:31 and its `round2.json` at 22:33.
+- **After the save:** I compared the 1.4 and 1.5 blocks with `round2-withdrawn/` and `round2-withdrawn-1.5/` (unchanged
+  results), then the 1.6 block with the new files.
+
+## Under conventions 1.5 (second audit; the lab's files are now in `research/reports/league-4/round2-withdrawn-1.5/`)
 
 ### Verdict under 1.5
 
@@ -48,7 +174,7 @@ The daily series agrees to the CSV's rounding (at most 4.9e-12) on 504 of 505 se
 - D08's t of 1.686 is still below its own 2.0 hurdle, and `round2.md` still prints no t column and labels D08 "passes".
 - Per `round2-withdrawn/round2-notes.md`, the owner has chosen to require each draft's own t-hurdle in the final.
 
-### Comparison with the re-run (`research/reports/league-4/round2.json`, row D08, and `round2_daily.csv`, column D08)
+### Comparison with the 1.5 re-run (then `research/reports/league-4/round2.json`, row D08, and `round2_daily.csv`, column D08; now in `round2-withdrawn-1.5/`)
 
 The re-run used code f701432 (run 2026-11-30 05:56 UTC). The files' sha256 are `3a260a49...` and `bea18b96...`.
 

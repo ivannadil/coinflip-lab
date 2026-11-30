@@ -15,6 +15,10 @@ Conventions: version 1.4 (the first audit) and version 1.5 (2026-11-29, change l
           day without bars; daily open and close unchanged;
   1.5 (2) a daily bar with zero volume is no daily bar (section 4: nothing bought or sold, a held weight carried, the
           move across the gap counted at the next real session).
+  1.6 (1) an outage key-day (bars stop early as in 1.5 (1) AND daily volume below 40% of its median over the 20
+          sessions before, zero-volume placeholder rows not counted) is no daily bar either;
+  1.6 (2) a day with a daily bar but no traded bar fills bars 1 onward at the official open;
+  1.6 (3) a purchase at the close of a key's last real session (before it stops trading) is no trade.
 
 Usage: .venv/bin/python research/audits/league4_D08_round2_cleanroom.py   (runs 1.4 and 1.5, writes the JSON)
        .venv/bin/python research/audits/league4_D08_round2_cleanroom.py --compare   (after the save: vs the lab)
@@ -217,8 +221,25 @@ class Panel:
     pass
 
 
-def build_panel(conv="1.5"):
+def early_stop(key, d, early, cache):
+    """1.5 (1): True when the key has no traded 15-minute bar starting at or after bar n_bars - 2 of the 30-minute
+    grid (15:00, or 12:00 on an early close), inside the session; a day without any bars counts too."""
+    ck = (key, d.year)
+    if ck not in cache:
+        b = load_bars15(key, d.year)
+        cache[ck] = None if b is None else {dd: x["mins"].values for dd, x in b.groupby("date")}
+    g = cache[ck]
+    if g is None or d not in g:
+        return True
+    mins = g[d]
+    endm, cut = (13 * 60, 12 * 60) if early else (16 * 60, 15 * 60)
+    return not ((mins >= cut) & (mins < endm)).any()
+
+
+def build_panel(conv="1.5", flag_mode=None):
     pn = Panel()
+    if flag_mode is None:   # known["exdate"] on a day without a daily bar: NaN (1.4, 1.5 audits) or from the events
+        flag_mode = "events" if conv >= "1.6" else "nan_without_bar"
     sessions, ec = load_sessions()
     keys, U, spell_of = load_universe(sessions)
     cor = load_corrections()
@@ -232,6 +253,8 @@ def build_panel(conv="1.5"):
     has = np.zeros((D, K), dtype=bool)
     applied = []
     zero_volume = []
+    outage = []
+    stop_cache = {}
     for j, k in enumerate(keys):
         df = load_daily(k)
         ii = df["date"].map(sidx)
@@ -239,6 +262,17 @@ def build_panel(conv="1.5"):
         ii = ii.astype(int).values
         real = (df["v"].values > 0) if conv >= "1.5" else np.ones(len(df), dtype=bool)   # 1.5 (2)
         zero_volume += [(k, str(d.date())) for d in df.loc[~real, "date"]]
+        if conv >= "1.6":                                                                # 1.6 (1)
+            vol = np.full(D, np.nan)
+            vol[ii[real]] = df["v"].values[real].astype(float)
+            for q in np.flatnonzero(real):
+                i = ii[q]
+                w = vol[max(0, i - 20):i]
+                w = w[np.isfinite(w)]
+                if len(w) and df["v"].values[q] < 0.4 * np.median(w) and \
+                        early_stop(k, sessions.iloc[i], sessions.iloc[i] in ec, stop_cache):
+                    real[q] = False
+                    outage.append((k, str(sessions.iloc[i].date())))
         O[ii[real], j] = df["o"].values[real]
         C[ii[real], j] = df["c"].values[real]
         has[ii[real], j] = True
@@ -250,7 +284,9 @@ def build_panel(conv="1.5"):
         div[ei, j] = ev["dividend"].values
         spin[ei, j] = ev["spin_value"].values
     # known["exdate"]: 1 on an event day, 0 on a day with a daily bar and no event, NaN on a day without a daily bar
-    flag = np.where(has, ((split != 1) | (div > 0) | (spin > 0)).astype(float), np.nan)
+    flag = ((split != 1) | (div > 0) | (spin > 0)).astype(float)
+    if flag_mode == "nan_without_bar":
+        flag = np.where(has, flag, np.nan)
     night = np.full((D, K), np.nan)
     night[1:] = O[1:] / ((C[:-1] - div[1:] - spin[1:]) / split[1:]) - 1
     day = C / O - 1
@@ -263,7 +299,8 @@ def build_panel(conv="1.5"):
     pn.__dict__.update(dict(sessions=sessions, keys=keys, kidx={k: j for j, k in enumerate(keys)}, U=U, O=O, C=C,
                             split=split, div=div, spin=spin, has=has, flag=flag, night=night, day=day, rf=rf,
                             rf_night=rf_night, early=early, D=D, K=K, spell_of=spell_of,
-                            corrections_applied=applied, conv=conv, zero_volume=zero_volume))
+                            corrections_applied=applied, conv=conv, zero_volume=zero_volume, outage=outage,
+                            flag_mode=flag_mode))
     return pn
 
 
@@ -328,7 +365,9 @@ class Bars:
         fills[0] = O
         r = self.day(j, i)
         if r is None:
-            fills[1:] = C                         # no bars that day: filled at the official close (engine note P2)
+            # no traded bar that day: 1.4 and 1.5 audits filled at the official close (the draft's P2 sentence);
+            # 1.6 (2) writes down the engine's reading, the official open
+            fills[1:] = O if pn.conv >= "1.6" else C
             no_bars = True
         else:
             no_bars = False
@@ -474,9 +513,11 @@ def run_rule(pn, bars, restart_at=None, log=None):
 def held_path(pn, j, e, x):
     """Sessions whose night and bars a trade bought at the close of e holds, and how it ends.
 
-    Section 4: a session without a daily bar carries the weight with return 0; 5 sessions in a row without a bar end
+    Section 4: a session without a daily bar carries the weight with return 0 (its night still pays the cash rate,
+    section 6) and the move across the gap is counted at the next real session; 5 sessions in a row without a bar end
     the holding at the close of the last session with one (at zero if that close is below half the close 20 sessions
-    earlier). Returns (list of held sessions with bars, exit session, ended_by)."""
+    earlier). 1.6 (3): when that last session is the purchase session itself, nothing is bought ("no_trade").
+    Returns (list of (session, carried) pairs, exit, ended_by)."""
     xe = pn.D - 1 if x is None else x
     out = []
     i = e + 1
@@ -486,7 +527,7 @@ def held_path(pn, j, e, x):
         if pn.has[i, j]:
             if i > xe:                              # the exit was waiting for a fillable moment: sold at this open
                 return out, ("open", i), "rule_delayed"
-            out.append(i)
+            out.append((i, False))
             i += 1
             continue
         g = i                                      # a run of sessions without a daily bar starts here
@@ -494,16 +535,20 @@ def held_path(pn, j, e, x):
             g += 1
         if g - i >= 5 or g > pn.D - 1:
             last = i - 1
+            if last == e and pn.conv >= "1.6":
+                return [], None, "no_trade"
+            out = [(q, c) for (q, c) in out if q <= last]
             c20 = pn.C[last - 20, j] if last - 20 >= 0 else np.nan
             failed = not (np.isfinite(c20) and pn.C[last, j] >= 0.5 * c20)
             return out, ("close", last), ("failed" if failed else "stopped_trading")
-        i = g                                      # short gap: weight carried with return 0, move counted at g's night
+        out += [(q, True) for q in range(i, g)]   # short gap: weight carried with return 0
+        i = g
     if x is None:
         return out, None, "end_of_panel"
     return out, ("close", xe), "rule"
 
 
-def daily_results(pn, bars, costs, trades, i0, bar_level=True):
+def daily_results(pn, bars, costs, trades, i0, bar_level=True, carried_rf=True):
     D = pn.D
     nseg = np.zeros(D)              # night excess before costs
     cost_close = np.zeros(D)        # cost of transitions at the close of session i (charged on the night of i+1)
@@ -516,9 +561,14 @@ def daily_results(pn, bars, costs, trades, i0, bar_level=True):
     rows = []
     no_bar_days = 0
     no_bar_list = []
+    carried_list = []
+    no_trade = []
     for t in trades:
         j, e, x = t["j"], t["e"], t["x"]
         path, exit_, ended_by = held_path(pn, j, e, x)
+        if ended_by == "no_trade":                 # 1.6 (3): nothing bought, charged or counted
+            no_trade.append((pn.keys[j], str(pn.sessions.iloc[e].date())))
+            continue
         r_entry, src_e = costs.rate(j, e)
         cost_close[e] += W1 * r_entry
         r_exit = np.nan
@@ -529,7 +579,16 @@ def daily_results(pn, bars, costs, trades, i0, bar_level=True):
             (cost_close if kind == "close" else cost_open)[xi] += W1 * r_exit
         gross = 1.0
         prev_close = pn.C[e, j]
-        for i in path:
+        carried_n = 0
+        for i, carried in path:
+            if carried:                            # no daily bar: weight carried with return 0, the night pays cash
+                prev_close = (prev_close - pn.div[i, j] - pn.spin[i, j]) / pn.split[i, j]
+                nseg[i] += W1 * (0.0 - (pn.rf_night[i] if carried_rf else 0.0))
+                wsum_night[i] += W1
+                wsum_day[i] += W1
+                carried_list.append((pn.keys[j], str(pn.sessions.iloc[i].date())))
+                carried_n += 1
+                continue
             nr = pn.O[i, j] / ((prev_close - pn.div[i, j] - pn.spin[i, j]) / pn.split[i, j]) - 1
             dr = pn.C[i, j] / pn.O[i, j] - 1
             assert np.isfinite(nr) and np.isfinite(dr), (pn.keys[j], i)
@@ -578,6 +637,7 @@ def daily_results(pn, bars, costs, trades, i0, bar_level=True):
     return dict(net=net[s], gross=gross[s], cost=cost[s], held_any=held_any[s], wsum_night=wsum_night[s],
                 wsum_day=wsum_day[s], dates=pn.sessions.iloc[s].reset_index(drop=True), n=n,
                 trades=pd.DataFrame(rows), no_bar_days=no_bar_days, no_bar_list=no_bar_list,
+                carried_list=carried_list, no_trade=no_trade,
                 first_night_weight=float(wsum_night[i0]), first_night_cost=float(cprev[i0]))
 
 
@@ -761,6 +821,35 @@ def run_conv(conv):
                           key_days_whose_bars_were_dropped_among_those_read=sorted(bars.dropped),
                           zero_volume_rows_treated_as_no_daily_bar=len(pn.zero_volume),
                           zero_volume_keys=sorted({k for k, _ in pn.zero_volume}))
+    if conv >= "1.6":
+        kx = pn.kidx
+        sx = {str(d.date()): i for i, d in enumerate(pn.sessions)}
+        inu = [(k, d) for k, d in pn.outage if pn.U[sx[d], kx[k]] == 1]
+        # the other reading of known["exdate"] on a day without a daily bar (NaN, as in the 1.4 and 1.5 audits)
+        import copy
+        pn_nan = copy.copy(pn)
+        pn_nan.flag = np.where(pn.has, pn.flag, np.nan)
+        tr_n, st_n = run_rule(pn_nan, bars)
+        sc_n = sorted([t for t in tr_n if t["e"] >= i0], key=lambda t: (t["e"], pn.keys[t["j"]]))
+        rn = daily_results(pn_nan, bars, costs, sc_n, i0, bar_level=True)
+        variants["flag_nan_without_daily_bar"] = summarize(rn)
+        variants["flag_nan_without_daily_bar"]["entries_blocked_by_a_nan_flag"] = st_n["cand_flagnan"]
+        A = {(t["key"], t["entry"]) for t in res["trades"].to_dict(orient="records")}
+        Bn = {(t["key"], t["entry"]) for t in rn["trades"].to_dict(orient="records")}
+        variants["flag_nan_without_daily_bar"]["trades_only_with_event_flags"] = sorted(A - Bn)
+        variants["flag_nan_without_daily_bar"]["trades_only_with_nan_flags"] = sorted(Bn - A)
+        variants["carried_nights_without_cash_rate"] = summarize(
+            daily_results(pn, bars, costs, scored, i0, bar_level=True, carried_rf=False))
+        out["variants"] = variants
+        out["hand_check_carried"] = hand_check_carried("MS", "2021-10-22", "2021-10-25", "2021-10-26")
+        entries = [(pn.keys[j], str(pn.sessions.iloc[e].date())) for (j, e), v in log.items()
+                   if str(pn.sessions.iloc[e].date()) == "2021-10-22"]
+        out["entries_2021_10_22_next_session_outage"] = sorted(
+            (k, d, bool((k, "2021-10-25") in set(pn.outage)), float(pn.flag[sx["2021-10-25"], kx[k]])) for k, d in entries)
+        out["v16"] = dict(flag_mode=pn.flag_mode, outage_key_days=len(pn.outage), outage_key_days_in_universe=len(inu),
+                          outage_by_date_in_universe=pd.Series([d for _, d in inu]).value_counts().sort_index().to_dict(),
+                          held_key_days_carried_without_daily_bar=res["carried_list"],
+                          purchases_that_are_no_trade=res["no_trade"])
     print(conv, json.dumps(summ, indent=1, default=str))
     for k, v in variants.items():
         print(k, {a: round(b, 5) if isinstance(b, float) else b for a, b in v.items()})
@@ -768,6 +857,33 @@ def run_conv(conv):
         print(json.dumps(h, default=str))
     print("first binding session:", bind)
     return out, dict(cands={str(pn.sessions.iloc[i].date()): v for i, v in cl.items()})
+
+
+def hand_check_carried(key, before, gap, after):
+    """A holding carried over an outage day (1.6 (1)), from the raw files: the volume test, the bars, the move across
+    the gap and the cash rate of the carried night."""
+    raw = pd.read_csv(os.path.join(ROOT, f"data/cache/stocks/daily/{key}.csv.gz"))
+    raw["date"] = pd.to_datetime(raw["t"].str[:10])
+    raw = raw[raw["date"] <= LOCK].reset_index(drop=True)
+    g = pd.Timestamp(gap)
+    i = int(raw.index[raw["date"] == g][0])
+    window = raw.iloc[max(0, i - 20):i]
+    window = window[window["v"] > 0]
+    med = float(window["v"].median())
+    b = pd.read_csv(os.path.join(ROOT, f"data/cache/stocks/bars15/{key}/{g.year}.csv.gz"))
+    tt = pd.to_datetime(b["t"], utc=True).dt.tz_convert(NY)
+    starts = sorted(tt[tt.dt.date == g.date()].dt.strftime("%H:%M"))
+    r = raw.set_index("date")
+    cb, oa, ca = float(r.loc[pd.Timestamp(before), "c"]), float(r.loc[pd.Timestamp(after), "o"]), float(r.loc[pd.Timestamp(after), "c"])
+    irx = pd.read_csv(os.path.join(ROOT, "data/cache/daily/_IRX.csv.gz"), parse_dates=["date"])
+    irx = irx[irx["date"] <= LOCK].set_index("date")["close"]
+    rf_b = max(float(irx[irx.index <= pd.Timestamp(before)].iloc[-1]) / 100, 0.0)
+    return dict(key=key, outage_day=gap, daily_volume=int(r.loc[g, "v"]), median_20_sessions_before=med,
+                volume_ratio=float(r.loc[g, "v"]) / med, bar_starts_on_outage_day=starts,
+                outage_daily_open=float(r.loc[g, "o"]), outage_daily_close=float(r.loc[g, "c"]),
+                close_before=cb, open_after=oa, close_after=ca,
+                night_across_gap=oa / cb - 1, two_sessions_close_to_close=ca / cb - 1,
+                cash_rate_of_carried_night=rf_b * (g - pd.Timestamp(before)).days / 360)
 
 
 def hand_check_bars_day(key, day):
@@ -787,9 +903,34 @@ def hand_check_bars_day(key, day):
                 last_trade_by_15_30_under_1_4=float(b[b["start"] <= "15:15"]["c"].iloc[-1]) if len(b) else None)
 
 
+def changes(oa, ob, ea, eb, la, lb):
+    ta = {(t["key"], t["entry"]): t for t in oa["trades"]}
+    tb = {(t["key"], t["entry"]): t for t in ob["trades"]}
+    da = pd.Series(oa["daily"]["net"], index=oa["daily"]["date"])
+    db = pd.Series(ob["daily"]["net"], index=ob["daily"]["date"])
+    dd = db - da
+    ch = {
+        f"trades_only_under_{la}": sorted(set(ta) - set(tb)),
+        f"trades_only_under_{lb}": sorted(set(tb) - set(ta)),
+        "trades_with_a_different_exit": sorted(k for k in set(ta) & set(tb)
+                                               if (ta[k]["exit"], ta[k]["ended_by"]) != (tb[k]["exit"], tb[k]["ended_by"])),
+        "trades_with_a_different_gross": {f"{k[0]} {k[1]}": [ta[k]["gross"], tb[k]["gross"]] for k in set(ta) & set(tb)
+                                          if abs(ta[k]["gross"] - tb[k]["gross"]) > 1e-12},
+        "sessions_whose_daily_net_changed": {d: float(v) for d, v in dd[dd.abs() > 1e-15].items()},
+        "summary_change": {k: ob["summary"][k] - oa["summary"][k] for k in
+                           ["trades", "mean_excess_annual", "gross_mean_excess_annual", "cost_annual", "sharpe", "t_hac"]},
+    }
+    days = sorted({e for _, e in ch[f"trades_only_under_{la}"]} | {e for _, e in ch[f"trades_only_under_{lb}"]})
+    ch["candidates_on_changed_days"] = {
+        d: {f"under_{la}": [dict(key=k, Y=Y, P=P, bought=bt) for (k, Y, P, bt) in ea["cands"].get(d, [])],
+            f"under_{lb}": [dict(key=k, Y=Y, P=P, bought=bt) for (k, Y, P, bt) in eb["cands"].get(d, [])]} for d in days}
+    return ch
+
+
 def main():
     o14, e14 = run_conv("1.4")
     o15, e15 = run_conv("1.5")
+    o16, e16 = run_conv("1.6")
     t14 = {(t["key"], t["entry"]): t for t in o14["trades"]}
     t15 = {(t["key"], t["entry"]): t for t in o15["trades"]}
     d14 = pd.Series(o14["daily"]["net"], index=o14["daily"]["date"])
@@ -810,10 +951,12 @@ def main():
         d: {"under_1.4": [dict(key=k, Y=Y, P=P, bought=bt) for (k, Y, P, bt) in e14["cands"].get(d, [])],
             "under_1.5": [dict(key=k, Y=Y, P=P, bought=bt) for (k, Y, P, bt) in e15["cands"].get(d, [])]} for d in days}
     changed["hand_check_lost_candidates"] = [hand_check_bars_day(k, d) for k, d in o15["v15"]["candidates_without_1530_price"]]
-    out = {"under_1.4": o14, "under_1.5": o15, "changes_1.4_to_1.5": changed}
+    changed16 = changes(o15, o16, e15, e16, "1.5", "1.6")
+    out = {"under_1.4": o14, "under_1.5": o15, "under_1.6": o16, "changes_1.4_to_1.5": changed,
+           "changes_1.5_to_1.6": changed16}
     with open(OUT_JSON, "w") as f:
         json.dump(out, f, indent=1, default=lambda o: o.item() if hasattr(o, "item") else str(o))
-    print(json.dumps(changed, indent=1, default=str))
+    print(json.dumps(changed16, indent=1, default=str)[:6000])
     return out
 
 
@@ -868,12 +1011,12 @@ def compare():
     ones. Prints the tables; does not change the saved JSON."""
     mine = json.load(open(OUT_JSON))
     rep = os.path.join(ROOT, "research/reports/league-4")
-    wd = os.path.join(rep, "round2-withdrawn")
-    if os.path.exists(os.path.join(wd, "round2.json")):
-        compare_one(mine["under_1.4"], os.path.join(wd, "round2.json"), os.path.join(wd, "round2_daily.csv"),
-                    "under 1.4 vs the withdrawn round 2")
-    compare_one(mine["under_1.5"], os.path.join(rep, "round2.json"), os.path.join(rep, "round2_daily.csv"),
-                "under 1.5 vs the new round 2")
+    for block, folder, label in [("under_1.4", "round2-withdrawn", "under 1.4 vs the first run (withdrawn)"),
+                                 ("under_1.5", "round2-withdrawn-1.5", "under 1.5 vs the second run (withdrawn)"),
+                                 ("under_1.6", "", "under 1.6 vs the current run")]:
+        d = os.path.join(rep, folder)
+        if block in mine and os.path.exists(os.path.join(d, "round2.json")):
+            compare_one(mine[block], os.path.join(d, "round2.json"), os.path.join(d, "round2_daily.csv"), label)
 
 
 if __name__ == "__main__":

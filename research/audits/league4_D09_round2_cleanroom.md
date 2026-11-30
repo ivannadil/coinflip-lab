@@ -1,11 +1,181 @@
-# League 4, round 2: clean-room audit of D09 (2026-11-29; repeated under conventions 1.5)
+# League 4, round 2: clean-room audit of D09 (2026-11-29; repeated under conventions 1.5 and 1.6)
 
 Paper trading only. The rule: D09 (`research/drafts/league-4/D09-trading-hours-residual-ten-sessions.md`), which is
 D05's rule with a ten-session hold and two picks a session. Scored sessions: 2020-01-02 to 2021-12-31 (505), with
-history from 2016-01-04, starting flat. The audit was first run under conventions 1.4 (kept below as written) and then
-repeated under 1.5, on the coordinator's request.
+history from 2016-01-04, starting flat. The audit was first run under conventions 1.4, then repeated under 1.5 and
+under 1.6 at the coordinator's request. The earlier parts are kept below as written.
 
-## Under conventions 1.5 (current)
+## Under conventions 1.6 (current)
+
+### Verdict
+
+**Reproduced exactly a third time. No mismatch, and no lab bug in this computation.** Under 1.6 every compared field
+matches the re-run (`round2.json`, run 2026-11-30T06:33:55Z, code fb80719) to floating-point precision: at most
+9.1e-15 on the summary fields, and at most 4.6e-11 on a daily value (the CSV's ten digits). The three 1.6 changes,
+built from the page alone, move the same 36 scored days by the same amounts as the lab's engine (to 6.9e-12).
+`qlab/` was never opened.
+
+The judgement is unchanged:
+- **D09 still misses its own prediction:** t is 1.22, against its hurdle of 3.0.
+- **It is mostly market exposure:** alpha against SPY is +2.85% a year, with t 0.19 and a beta of 1.29 (my
+  recomputation equals the lab's).
+- **What the report concludes:** `round2.md` still marks it "passes" (twin p 0.034). The field-wide SPA p is 0.072,
+  and no champion is named.
+
+### What was done for 1.6
+
+- **Read:** the "Changes from version 1.5 to 1.6" list at the end of `research/CONVENTIONS-STOCKS.md` (and the corrected
+  1.5 item 3). I built the three changes from that page only; `qlab/` is still unopened.
+- **Saved first:** my 1.6 numbers were saved at 2026-11-29 22:22:39 PST, sha256
+  `339cbf667d15452e9debd9ee3a7d57a8f2af5b2c600ee13a72f3b375c76e6b13`. At that time the 1.6 re-run's `round2.json` and
+  `round2_daily.csv` did not exist yet; `round2_runs/` held only the spread snapshot.
+- **The engine change is neutral:** the updated code, run under 1.4 and under 1.5, gives exactly the saved earlier
+  numbers and daily series (`recheck_earlier_versions_with_updated_code`).
+- **The JSON keeps all three:**
+  - `under_1.6`;
+  - `under_1.5` (verbatim, plus when it was saved);
+  - `under_1.4` (verbatim);
+  - `changes_1.5_to_1.6` and `changes_1.4_to_1.5`.
+
+### Comparison with the 1.6 re-run `research/reports/league-4/round2.json` (row D09) and `round2_daily.csv`
+
+| Field | Clean room (1.6) | Lab (1.6) | Difference | Tolerance | Within | Under 1.5 | Under 1.4 |
+|---|---|---|---|---|---|---|---|
+| mean_excess_annual | 0.338882644941784 | 0.338882644941781 | 2.7e-15 | 10% rel. or 0.10 pt | yes | 0.340824471 | 0.340650175 |
+| gross_mean_excess_annual | 0.354652597775052 | 0.354652597775050 | 1.6e-15 | 10% rel. or 0.10 pt | yes | 0.356522098 | 0.356342399 |
+| cost_annual | 0.015779172939850 | 0.015779172939850 | 0 | 10% rel. or 0.10 pt | yes | 0.015707092 | 0.015701665 |
+| trades | 953 | 953 | 0 | 2% | yes | 951 | 951 |
+| t_hac (5 lags) | 1.217304188810750 | 1.217304188810741 | 9.1e-15 | 0.15 | yes | 1.226377088 | 1.225021069 |
+| sharpe | 0.857216241664980 | 0.857216241664974 | 6.6e-15 | (reported) | - | 0.861801290 | 0.861227372 |
+| vol_annual | 0.395329239543535 | 0.395329239543535 | 5.6e-17 | | - | 0.395479184 | 0.395540349 |
+| exposure | 0.985148514851485 | 0.985148514851485 | 0 | | - | the same | the same |
+| mean at double cost | 0.323112692108514 | 0.323112692108510 | 4e-15 | | - | 0.325126845 | 0.324957951 |
+| by year (compounded) | 2020 +38.639%, 2021 +21.619% | the same | 0 | | - | +38.639%, +22.079% | +38.561%, +22.098% |
+| max drawdown | 44.8966% | 44.8966% | 0 | | - | 44.8966% | 44.927% |
+| SPY beta, alpha a year, alpha t (mine recomputed) | 1.2906, +2.85%, 0.191 | 1.2906, +2.85%, 0.191 | 0 | | - | 1.2909, +3.04%, 0.204 | 1.2906, +3.03%, 0.203 |
+| history runs dropped at the start | 20 | 20 | 0 | | - | 20 | 20 |
+
+**Daily series** (505 sessions, the same dates):
+- correlation 1.000000000000000;
+- largest absolute differences: 4.6e-11 (2020-03-12 and 2020-03-24);
+- no day differs by more than 1e-9.
+
+**One reading the comparison settles:** on 2021-10-25 the eight carried positions earn 0 minus a night of cash
+interest. If the lab had booked their excess as 0 instead, that day would differ by 1.7e-6. It does not.
+
+**The lab's own 1.5-to-1.6 change** (its `round2-withdrawn-1.5/round2_daily.csv` against the new one) falls on the same
+36 days as mine, with the same values to 6.9e-12.
+
+**After-comparison diagnostics under 1.6:**
+- Reading the brief literally (all nine funds 2-for-1): 23.26% a year, t 0.84, 917 trades.
+- XLB's 2020-03-16 open replaced by its first trade: 34.41% a year, t 1.23.
+
+### What 1.6 changes for D09 (my run)
+
+**Change 1: an outage day counts as no daily bar.**
+- **The test:** the bars stop early (as in 1.5), and the daily volume is below 40% of its median over the 20 sessions
+  before (zero-volume rows not counted).
+- **What it finds up to 2021:** 169 key-days.
+  - **2021-10-25:** 168 key-days. 119 are in the universe: 118 whose bars end in the morning, and AXP, which has no
+    bars at all that day. 49 are outside it.
+  - **2018-03-26:** K_20251210, outside the universe (ratio 0.059).
+- **The volume ratios:** 0.03 to 0.35 among the 119 universe keys.
+- **Not outages:** VRTX on 2019-10-21 (ratio 1.20) and RCL on 2020-03-13 (2.96). Only their bars are cleared, as
+  in 1.5.
+
+**What that does to D09:**
+- **2021-10-25 itself:**
+  - **The held outage keys:** eight of them (ALB, BA, CCL, HPQ, LUV, OXY, RCL, T) are carried that day with return 0.
+  - **Their move:** from the 10-22 close to the 10-26 open, counted in the 10-26 night. By hand: ALB +3.43%,
+    OXY +4.60%, RCL +1.94%, CCL -0.54%, and so on.
+  - **No forced sale:** none of the eight was due to be sold on 10-25. The picks that day (AMZN, MAR) are the same as
+    under 1.5.
+- **2021-10-26 to 10-29:**
+  - **Why the universe shrinks:** the 119 outage keys lack the 10-25 open-to-close that the five-session formation
+    needs. Under 1.5 the formation used the outage bar's open-to-close, whose close the page calls "likely a morning
+    price".
+  - **The result:** only 81 keys are eligible on each of those four days, and the picks change on all four.
+  - **For example:** ALB can no longer be renewed on 10-26, so it is sold.
+- **From there the book differs:**
+  - 23 decisions differ, from 2021-10-26 to 2021-12-13.
+  - 36 scored days change.
+  - Renewals go from 51 to 49, and trades from 951 to 953.
+  - For the outage keys, the November and December 2021 betas lose two sessions (10-25 and 10-26): 118 of 120 remain.
+- **Net effect:**
+  - Mean: -0.194 points a year (34.082% to 33.888%).
+  - t: 1.226 to 1.217.
+  - Cost a year: 1.571% to 1.578%.
+
+**Changes 2 and 3:**
+- **Change 2 (the fill on a day with a daily bar but no traded bar is the official open):** this is what my code
+  already did (reading choice 3 under 1.5).
+- **Change 3 (a purchase at the close of a key's last real session is no trade):**
+  - **What I built:** if a purchase falls at a close that is followed by five sessions without a daily bar, it is not
+    made, and that run is void.
+  - **For D09:** it never applies. No scored purchase falls at a last real session, and no holding meets five
+    sessions without a bar.
+
+### Hand checks under 1.6 (raw files, separate path)
+
+- **Unchanged:** the first three trades and the first two held days (BIIB, CMI, HUM).
+- **2021-10-25, by hand from the raw daily files** (volume over the median of the 20 sessions before, all 20 real):
+  - AXP 0.106 (no bars at all), NCLH 0.034 (one bar, at 09:30);
+  - the held keys: ALB 0.094, BA 0.090, CCL 0.049, HPQ 0.083, LUV 0.043, OXY 0.046, RCL 0.052 and T 0.087, each with
+    a single bar, at 09:30;
+  - the largest ratio among the 119 universe outage keys is 0.346.
+- **The eight held outage keys' 10-26 nights,** computed by hand as the raw 10-26 open over the raw 10-22 close, equal
+  the engine's to 1e-10. None has a dividend or split on 10-26.
+- **The eight picks of 10-26 to 10-29** (ENPH and VIAC; FISV and FTNT; MTCH and WBA; SBUX and ALGN): their ed values,
+  recomputed by hand from the raw files, equal the pipeline's to 1e-15.
+
+### Reading choices added for 1.6
+
+1. **Where the outage test applies.** "Bars stop early" covers key-days in years with a bar file for that key,
+   including a key-day with no traded bar at all (AXP on 2021-10-25). That matches the coordinator's count of 119.
+   Also counting key-years without a bar file would add 1,013 out-of-universe key-days. For D09 that changes nothing:
+   the daily series and the decisions are identical.
+2. **The median** is over the 20 sessions before d, using the key's real daily bars among them (zero-volume rows not
+   counted). "Below 40%" is strict, and there is no test without any earlier real bar.
+3. **Outage rows are dropped before the corporate actions are derived,** as the zero-volume rows are in 1.5.
+4. **"Last real session"** is a session with a daily bar followed by five sessions without one (section 4's
+   stopping rule). A renewal there is not a purchase.
+
+### Mismatches and their causes (1.6)
+
+None. No field is outside its tolerance, and no daily value differs by more than the CSV's rounding.
+
+### Things the lead should know (1.6)
+
+1. **1.6 is the first change that moves D09 by more than rounding,** and all of it comes from one day.
+   - **The size:** -0.19 points a year (34.08% to 33.89%), with 953 trades and t 1.22.
+   - **The cause:** the 2021-10-25 outage. It takes 119 of the 200 keys out of the five-session formation for five
+     sessions (10-25 to 10-29), so on four extra days the picks come from 81 keys. The book then differs until
+     mid-December.
+   - **The status:** this follows from D05's eligibility rule (every input finite, nothing filled in) once the day has
+     no daily bar. It is not a bug, and it is far inside the tolerances.
+   - **What 1.5 did instead:** it let those keys back in on 10-26 with an open-to-close for 10-25 whose close the page
+     itself calls "likely a morning price". So 1.6 is the cleaner of the two.
+2. **The 1.4 and 1.5 points below still stand,** with the numbers moving by less than 0.2 points:
+   - the t hurdle, and alpha against SPY;
+   - the brief's fund-split claim;
+   - XLB's opening print on 2020-03-16;
+   - the bar compounding;
+   - costs at four times the card's estimate;
+   - the coarse sector map.
+3. **1.5's corrected item 3 now reads right for D09:** under 1.5, D09 rose by 0.02 points. Under 1.6 it falls by 0.19,
+   so both directions occur.
+
+### Files (current)
+
+- `research/audits/league4_D09_round2_cleanroom.py`: the build. With no flag it runs 1.6 and re-checks 1.4 and 1.5.
+  - `--compare` compares the 1.6 block with the current `round2.json`.
+  - `--compare-1.5` compares the 1.5 block with `round2-withdrawn-1.5/`.
+  - `--compare-1.4` compares the 1.4 block with `round2-withdrawn/`.
+- `research/audits/league4_D09_round2_cleanroom.json`: `under_1.6`, `under_1.5`, `under_1.4`, the re-checks and the
+  version-to-version changes.
+- `research/audits/league4_D09_round2_cleanroom.md`: this note.
+
+## Under conventions 1.5 (kept as written)
 
 ### Verdict
 
@@ -157,7 +327,7 @@ None. No field is outside its tolerance, and no daily value differs by more than
    - the t hurdle, and alpha against SPY;
    - the coarse sector map.
 
-### Files (current)
+### Files (as of 1.5)
 
 - `research/audits/league4_D09_round2_cleanroom.py`: the build. With no flag it runs 1.5 (and re-checks 1.4).
   `--compare` compares the 1.5 block with the current `round2.json`; `--compare-1.4` compares the 1.4 block with

@@ -2,15 +2,16 @@
 """Clean-room rebuild of league-4 rule D09 on round 2 (scored 2020-01-02 .. 2021-12-31).
 
 Written from the draft cards only (D09, D05, RECONCILIATION.md items for D01/D05), research/CONVENTIONS-STOCKS.md
-(sections 1 to 6; version 1.4 first, then the two data rules of version 1.5 from the page's change list),
+(sections 1 to 6; version 1.4 first, then the data rules of versions 1.5 and 1.6 from the page's change lists),
 research/CONVENTIONS.md and the raw files in data/ plus research/audits/league4-inputs/.
 Plain pandas + numpy; qlab is not imported; nothing after 2021-12-31 is read into any computation (every series is
 truncated right after loading).  Paper trading only.
 
 Usage:
-    .venv/bin/python research/audits/league4_D09_round2_cleanroom.py            # build under 1.5 + save own numbers
+    .venv/bin/python research/audits/league4_D09_round2_cleanroom.py            # build under 1.6 + save own numbers
     .venv/bin/python research/audits/league4_D09_round2_cleanroom.py --compare  # (after saving) compare with lab
-    .venv/bin/python research/audits/league4_D09_round2_cleanroom.py --compare-1.4  # the 1.4 comparison (withdrawn)
+    .venv/bin/python research/audits/league4_D09_round2_cleanroom.py --compare-1.5  # vs round2-withdrawn-1.5/
+    .venv/bin/python research/audits/league4_D09_round2_cleanroom.py --compare-1.4  # vs round2-withdrawn/
 """
 import json
 import math
@@ -42,7 +43,7 @@ BETA_WIN = 120
 BETA_MIN = 80
 FLOOR_BP = 0.15
 EXTRA_BP = 0.35
-VERSION = "1.5"  # conventions version; "1.4" reproduces the first audit
+VERSION = "1.6"  # conventions version; "1.4" and "1.5" reproduce the earlier audits
 
 
 def log(*a):
@@ -169,7 +170,7 @@ def corporate_actions(df):
     return split, div, spin, events
 
 
-def load_stock_daily(keys, S, drop_zero_volume=False):
+def load_stock_daily(keys, S, drop_zero_volume=False, outage=None):
     D, K = len(S), len(keys)
     sidx = pd.Series(np.arange(D), index=S)
     O = np.full((D, K), np.nan)
@@ -180,6 +181,7 @@ def load_stock_daily(keys, S, drop_zero_volume=False):
     has_bar = np.zeros((D, K), dtype=bool)
     ev_rows = []
     zero_rows = []
+    outage_rows = []
     nonsession = 0
     for j, k in enumerate(keys):
         a = pd.read_csv(f"{ROOT}/data/cache/stocks/daily/{k}.csv.gz")
@@ -197,6 +199,11 @@ def load_stock_daily(keys, S, drop_zero_volume=False):
             for dz in df.date[zv]:
                 zero_rows.append((k, dz.strftime("%Y-%m-%d")))
             df = df[~zv].reset_index(drop=True)  # no daily bar; events are derived across the gap
+        if outage is not None:
+            ov = outage[sidx[df.date].values, j]
+            for dz in df.date[ov]:
+                outage_rows.append((k, dz.strftime("%Y-%m-%d")))
+            df = df[~ov].reset_index(drop=True)  # 1.6: an outage day is no daily bar either
         if len(df) == 0:
             continue
         sp, dv, sv, events = corporate_actions(df)
@@ -220,7 +227,8 @@ def load_stock_daily(keys, S, drop_zero_volume=False):
             applied.append((r.key, r.date.strftime("%Y-%m-%d"), float(SPL[i, j]), float(SPIN[i, j]), r.split, r.spin_value))
             SPL[i, j] = r.split
             SPIN[i, j] = r.spin_value
-    return dict(O=O, C=C, SPL=SPL, DIV=DIV, SPIN=SPIN, has_bar=has_bar), ev_rows, applied, nonsession, zero_rows
+    return (dict(O=O, C=C, SPL=SPL, DIV=DIV, SPIN=SPIN, has_bar=has_bar), ev_rows, applied, nonsession, zero_rows,
+            outage_rows)
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -340,9 +348,47 @@ def stop_early_mask(o30, has_bar, nb):
     return bad
 
 
+def outage_mask(keys, S, nb, o30, years_present, reading="year_file"):
+    """1.6, change 1: a key-day whose bars stop early (1.5, change 1) and whose daily volume is below 40% of its median
+    daily volume over the 20 sessions before (zero-volume placeholder rows not counted).
+    reading "year_file": the stop-early test applies where the key has a bar file for the year (a key-day without any
+    bar in such a year counts, e.g. AXP 2021-10-25); "all": also key-years without a bar file."""
+    D, K = len(S), len(keys)
+    sidx = pd.Series(np.arange(D), index=S)
+    V = np.full((D, K), np.nan)
+    for j, k in enumerate(keys):
+        a = pd.read_csv(f"{ROOT}/data/cache/stocks/daily/{k}.csv.gz", usecols=["t", "v"])
+        a["date"] = pd.to_datetime(a.t, utc=True).dt.tz_convert(NY).dt.tz_localize(None).dt.normalize()
+        a = a[(a.date <= LOCK) & a.date.isin(S)]
+        V[sidx[a.date].values, j] = a.v.values
+    real = np.isfinite(V) & (V > 0)
+    Vr = np.where(real, V, np.nan)
+    med = np.full((D, K), np.nan)
+    for d in range(1, D):
+        w = Vr[max(0, d - 20): d]
+        ok = np.isfinite(w).any(axis=0)
+        if ok.any():
+            med[d, ok] = np.nanmedian(w[:, ok], axis=0)
+    yfile = np.zeros((D, K), dtype=bool)
+    yrs = S.dt.year.values
+    for j, k in enumerate(keys):
+        for y in years_present[k]:
+            yfile[yrs == y, j] = True
+    stop = np.zeros((D, K), dtype=bool)
+    for d in range(D):
+        late = np.isfinite(o30[d, nb[d] - 2: nb[d], :]).any(axis=0)
+        anyb = np.isfinite(o30[d, : nb[d], :]).any(axis=0)
+        scope = (anyb | yfile[d]) if reading == "year_file" else np.ones(K, dtype=bool)
+        stop[d] = real[d] & ~late & scope
+    with np.errstate(invalid="ignore"):
+        out = stop & np.isfinite(med) & (V < 0.4 * med)
+    ratio = np.where(stop, V / med, np.nan)
+    return out, ratio
+
+
 def build_panel(version=None):
     version = version or VERSION
-    assert version in ("1.4", "1.5")
+    assert version in ("1.4", "1.5", "1.6", "1.6A")
     os.makedirs(CACHE, exist_ok=True)
     S, early, nb = load_calendar()
     keys, U, key_spell, t2 = load_universe(S)
@@ -358,13 +404,21 @@ def build_panel(version=None):
                      for f, d in funds.items()}
             return dict(S=S, early=early, nb=nb, keys=keys, U=U, key_spell=key_spell, t2=t2, o30=z["o30"],
                         c30=z["c30"], funds=funds, meta=meta, version=version, **daily)
-    log(f"loading stock daily bars ({version})")
-    daily, ev_rows, applied, nonsession, zero_rows = load_stock_daily(keys, S, drop_zero_volume=(version == "1.5"))
     log("loading stock 15-minute bars")
     o30, c30, years_present = load_stock_bars(keys, S, nb)
+    outage, ratio, outage_list = None, None, []
+    if version in ("1.6", "1.6A"):
+        outage, ratio = outage_mask(keys, S, nb, o30, years_present,
+                                    reading="year_file" if version == "1.6" else "all")
+        for d, k in zip(*np.nonzero(outage)):
+            outage_list.append((S[d].strftime("%Y-%m-%d"), keys[k], bool(U[d, k]), float(ratio[d, k])))
+    log(f"loading stock daily bars ({version})")
+    daily, ev_rows, applied, nonsession, zero_rows, outage_rows = load_stock_daily(
+        keys, S, drop_zero_volume=(version != "1.4"), outage=outage)
     blanked = []
-    if version == "1.5":
-        bad = stop_early_mask(o30, daily["has_bar"], nb)
+    if version != "1.4":
+        real_or_outage = daily["has_bar"] | (outage if outage is not None else False)
+        bad = stop_early_mask(o30, real_or_outage, nb)
         for d, k in zip(*np.nonzero(bad)):
             blanked.append((S[d].strftime("%Y-%m-%d"), keys[k], bool(U[d, k])))
         o30 = np.where(bad[:, None, :], np.nan, o30)
@@ -372,7 +426,7 @@ def build_panel(version=None):
     log("loading funds")
     funds = load_funds(S, nb)
     meta = dict(events=ev_rows, corrections_applied=applied, nonsession_rows=nonsession, years_present=years_present,
-                zero_volume_rows_dropped=zero_rows, stop_early_keydays_blanked=blanked)
+                zero_volume_rows_dropped=zero_rows, stop_early_keydays_blanked=blanked, outage_keydays=outage_list)
     fj = {f: {k: (v.tolist() if isinstance(v, np.ndarray) else v) for k, v in d.items()} for f, d in funds.items()}
     np.savez_compressed(p, keys=np.array(keys), o30=o30, c30=c30, meta=json.dumps(meta), funds_json=json.dumps(fj),
                         **daily)
@@ -609,21 +663,36 @@ def bar_fills(P, d, k):
     return f
 
 
-def held_weights(P, Ns, i0):
-    """What the engine can actually hold (section 4; 1.2 clarification; 1.5 change 2). On a session without a daily
-    bar nothing is bought or sold and the held weight is carried; at the next session with a bar the open (bar 0)
-    moves to the rule's target for that session's bars, W[d, b] = N[d-1].
+def held_weights(P, Ns, i0, void_last_session_buys=True):
+    """What the engine can actually hold (section 4; 1.2 clarification; 1.5 change 2; 1.6 change 3). On a session
+    without a daily bar nothing is bought or sold and the held weight is carried; at the next session with a bar the
+    open (bar 0) moves to the rule's target for that session's bars, W[d, b] = N[d-1]. A purchase at the close of a
+    key's last real session (no daily bar on the 5 sessions after it) is no trade, and the rule's run is void.
     hn[d]: held over the night into d; hd[d]: held in the bars of d; eff[d]: held after the close of d."""
     hb = P["has_bar"]
     D, K = Ns.shape
     hn = np.zeros((D, K))
     hd = np.zeros((D, K))
     eff = np.zeros((D, K))
+    last_real = np.zeros((D, K), dtype=bool)
+    for d in range(D - 5):
+        last_real[d] = hb[d] & ~hb[d + 1: d + 6].any(axis=0)
+    void = np.zeros(K, dtype=bool)
+    voided = []
     for d in range(i0, D):
+        tgt = np.where(void, 0.0, Ns[d])
         prev = eff[d - 1] if d - 1 >= i0 else np.zeros(K)
         hn[d] = prev
-        hd[d] = np.where(hb[d], Ns[d - 1], prev)
-        eff[d] = np.where(hb[d], Ns[d], prev)
+        hd[d] = np.where(hb[d], np.where(void, 0.0, Ns[d - 1]), prev)
+        if void_last_session_buys:
+            buy_last = hb[d] & last_real[d] & (tgt > hd[d])
+            for k in np.nonzero(buy_last)[0]:
+                voided.append((P["S"][d].strftime("%Y-%m-%d"), P["keys"][k]))
+            void = void | buy_last
+            tgt = np.where(buy_last, hd[d], tgt)
+        eff[d] = np.where(hb[d], tgt, prev)
+        void = void & (Ns[d] > 0)  # the rule's run is over once its target is back to 0
+    held_weights.voided = voided
     return hn, hd, eff
 
 
@@ -647,7 +716,7 @@ def daily_returns(P, Ns, i0, spreads, cost_mult=1.0, compounding="bars"):
     rf, rf_night = rf_series(S)
     hn, hd, eff = held_weights(P, Ns, i0)
     out = []
-    issues = []
+    issues = [(d_, k_, "purchase at the last real session: no trade") for d_, k_ in held_weights.voided]
     for d in range(i0, D):
         # cost of the transition at the close of d-1 (from the bars' weight of d-1 to what is held after its close)
         cost_close = 0.0
@@ -846,60 +915,75 @@ def run_version(version, with_hand_checks=True):
 SHA_14 = "501156401864030b35bde7d22bff2c7922461b6b82c3ad25cc162c62ed08ddc2"  # the 1.4 file as saved, 21:03 PST
 
 
-def main():
-    prev = json.load(open(OUT_JSON)) if os.path.exists(OUT_JSON) else {}
-    if "under_1.4" in prev:
-        old14 = prev["under_1.4"]
-    else:
-        assert "baseline" in prev, "the 1.4 results must be kept"
-        old14 = dict(prev)
-        old14["saved"] = f"2026-11-29 21:03 PST, before any lab file was read; file sha256 {SHA_14}"
-        old14["comparison_with_lab_1.4"] = (
-            "research/reports/league-4/round2.json (run 2026-11-30T04:43Z, code 4b89d11, since withdrawn to "
-            "round2-withdrawn/): every field equal to floating-point precision (mean 0.340650174968238, gross "
-            "0.356342399163446, cost 0.015701665224998, trades 951, t 1.225021069371583, sharpe 0.861227371618012); "
-            "daily correlation 1.0, largest daily difference 4.6e-11 (the CSV's 10 digits)")
-    res14, _ = run_version("1.4", with_hand_checks=False)
-    same14 = (res14["baseline"]["mean_excess_annual"] == old14["baseline"]["mean_excess_annual"]
-              and res14["baseline"]["t_hac"] == old14["baseline"]["t_hac"]
-              and res14["daily"] == old14["daily"])
-    res15, w15 = run_version("1.5")
-    P15 = w15["P"]
-    # what 1.5 changed: decisions and daily values
-    d14, d15 = res14["decisions"], res15["decisions"]
-    first_diff = next((d for d in sorted(d15) if d14.get(d) != d15[d]), None)
-    ndiff = sum(1 for d in d15 if d14.get(d) != d15[d])
-    n14 = pd.Series({k: v[0] for k, v in res14["daily"].items()})
-    n15 = pd.Series({k: v[0] for k, v in res15["daily"].items()})
-    dd = (n15 - n14)
-    changes = dict(
-        zero_volume_rows_dropped=P15["meta"]["zero_volume_rows_dropped"],
-        stop_early_keydays_blanked_in_universe=[x for x in P15["meta"]["stop_early_keydays_blanked"] if x[2]],
-        stop_early_keydays_blanked_total=len(P15["meta"]["stop_early_keydays_blanked"]),
-        first_session_whose_decision_differs=first_diff, sessions_whose_decision_differs=ndiff,
-        decisions_that_differ={d: {"1.4": d14.get(d), "1.5": d15[d]} for d in sorted(d15) if d14.get(d) != d15[d]},
+SHA_15 = "133189d4475f04b513ac2a5f8662ff951ab22ecde92075b656ab76446cbbaaf9"  # the 1.5 file as saved, 21:48:30 PST
+
+
+def _version_changes(ra, rb, Pb, la, lb):
+    da, db = ra["decisions"], rb["decisions"]
+    na = pd.Series({k: v[0] for k, v in ra["daily"].items()})
+    nb_ = pd.Series({k: v[0] for k, v in rb["daily"].items()})
+    dd = nb_ - na
+    return dict(
+        first_session_whose_decision_differs=next((d for d in sorted(db) if da.get(d) != db[d]), None),
+        sessions_whose_decision_differs=sum(1 for d in db if da.get(d) != db[d]),
+        decisions_that_differ={d: {la: da.get(d), lb: db[d]} for d in sorted(db) if da.get(d) != db[d]},
         scored_days_with_a_different_net=int((dd.abs() > 1e-15).sum()),
-        largest_daily_changes={k: float(v) for k, v in dd.abs().sort_values(ascending=False).head(8).items()},
+        daily_changes={k: float(v) for k, v in dd[dd.abs() > 1e-15].items()},
         mean_change_annual=float(dd.mean() * 252))
-    res15["hand_check_v15"] = hand_check_v15(w15)
-    out = dict(rule="D09", round="league-4 round 2", current="under_1.5",
-               note="under_1.5 = conventions-stocks 1.5 (saved before the re-run lab files were read); under_1.4 = "
-                    "the first audit, kept as saved",
-               **{"under_1.5": res15, "under_1.4": old14,
-                  "recheck_1.4_with_updated_code": dict(identical_to_saved_1_4=bool(same14),
-                                                         baseline=res14["baseline"]),
-                  "changes_1.4_to_1.5": changes})
+
+
+def main():
+    prev = json.load(open(OUT_JSON))
+    assert "under_1.4" in prev and "under_1.5" in prev, "the 1.4 and 1.5 results must be kept"
+    old14, old15 = prev["under_1.4"], prev["under_1.5"]
+    old15.setdefault("saved", f"2026-11-29 21:48:30 PST, before the 1.5 re-run's files existed; file sha256 {SHA_15}")
+    old15.setdefault("comparison_with_lab_1.5", (
+        "research/reports/league-4/round2.json (run 2026-11-30T05:56:51Z, code f701432, since moved to "
+        "round2-withdrawn-1.5/): every field equal to floating-point precision (mean 0.340824471496342, gross "
+        "0.356522097906720, cost 0.015707091957672, trades 951, t 1.226377088126184, sharpe 0.861801290361858); "
+        "daily correlation 1.0, largest daily difference 4.6e-11; the lab's 1.4-to-1.5 change on the same 12 days"))
+    rechecks = {}
+    for v, old in (("1.4", old14), ("1.5", old15)):
+        r_, _ = run_version(v, with_hand_checks=False)
+        rechecks[v] = dict(identical_to_saved=bool(r_["baseline"]["mean_excess_annual"] ==
+                                                   old["baseline"]["mean_excess_annual"]
+                                                   and r_["baseline"]["t_hac"] == old["baseline"]["t_hac"]
+                                                   and r_["daily"] == old["daily"]))
+        if v == "1.5":
+            res15 = r_
+    res16, w16 = run_version("1.6")
+    P16 = w16["P"]
+    changes = _version_changes(res15, res16, P16, "1.5", "1.6")
+    changes["outage_keydays"] = P16["meta"]["outage_keydays"]
+    changes["outage_keydays_in_universe"] = sum(1 for x in P16["meta"]["outage_keydays"] if x[2])
+    res16["hand_check_v16"] = hand_check_v16(w16)
+    # reading A of the outage test (key-years without a bar file included): sensitivity only
+    resA, _ = run_version("1.6A", with_hand_checks=False)
+    res16["sensitivities"]["outage_test_also_where_no_bar_file"] = dict(
+        summary={k: resA["baseline"][k] for k in ("mean_excess_annual", "gross_mean_excess_annual", "cost_annual",
+                                                  "trades", "t_hac", "sharpe")},
+        daily_identical=resA["daily"] == res16["daily"],
+        decisions_that_differ=sum(1 for d in res16["decisions"] if resA["decisions"].get(d) != res16["decisions"][d]))
+    out = dict(rule="D09", round="league-4 round 2", current="under_1.6",
+               note="under_1.6 = conventions-stocks 1.6 (saved before the 1.6 re-run's files were read); under_1.5 "
+                    "and under_1.4 = the earlier audits, kept as saved",
+               **{"under_1.6": res16, "under_1.5": old15, "under_1.4": old14,
+                  "recheck_earlier_versions_with_updated_code": rechecks,
+                  "changes_1.5_to_1.6": changes,
+                  "changes_1.4_to_1.5": prev.get("changes_1.4_to_1.5")})
     with open(OUT_JSON, "w") as fh:
         json.dump(out, fh, indent=1, default=str)
     log("saved", OUT_JSON)
-    b = res15["baseline"]
+    b = res16["baseline"]
     print(json.dumps({k: v for k, v in b.items() if k not in ("dropped_history_runs",)}, indent=1, default=str))
-    print("1.4 recomputed with the updated code identical to the saved 1.4 numbers:", same14)
-    print(json.dumps({k: v for k, v in changes.items() if k != "zero_volume_rows_dropped"}, indent=1, default=str)[:6000])
-    for k, v in res15["sensitivities"].items():
-        print(k, {x: (round(y, 5) if isinstance(y, float) else y) for x, y in v.items()
+    print("rechecks:", rechecks)
+    print(json.dumps({k: v for k, v in changes.items() if k not in ("outage_keydays",)}, indent=1, default=str)[:5000])
+    for k, v in res16["sensitivities"].items():
+        vv = v.get("summary", v)
+        print(k, {x: (round(y, 5) if isinstance(y, float) else y) for x, y in vv.items()
                   if x in ("mean_excess_annual", "gross_mean_excess_annual", "cost_annual", "trades", "t_hac",
-                           "sharpe", "daily_corr_with_baseline")})
+                           "sharpe", "daily_corr_with_baseline")},
+              {x: v[x] for x in ("daily_identical", "decisions_that_differ") if x in v})
     return out
 
 
@@ -1069,6 +1153,69 @@ def hand_check_v15(w):
     return out
 
 
+def _raw_volume_ratio(key, day):
+    """By hand: the day's raw volume over the median raw volume of the 20 sessions before (zero-volume rows not
+    counted)."""
+    S, early, nb = load_calendar()
+    a = pd.read_csv(f"{ROOT}/data/cache/stocks/daily/{key}.csv.gz")
+    a["date"] = pd.to_datetime(a.t, utc=True).dt.tz_convert(NY).dt.tz_localize(None).dt.normalize()
+    a = a[a.date <= LOCK].set_index("date")
+    i = int(np.nonzero((S == day).values)[0][0])
+    prev = S.iloc[max(0, i - 20): i]
+    vols = [float(a.loc[x].v) for x in prev if x in a.index and a.loc[x].v > 0]
+    return float(a.loc[day].v), float(np.median(vols)), float(a.loc[day].v) / float(np.median(vols)), len(vols)
+
+
+def hand_check_v16(w):
+    """Independent checks of what 1.6 changes (raw files), and the held outage keys' treatment."""
+    P, sig, N, Ns, lg, df = w["P"], w["sig"], w["N"], w["Ns"], w["lg"], w["df"]
+    S, keys = P["S"], P["keys"]
+    kidx = {k: i for i, k in enumerate(keys)}
+    out = {}
+    day = pd.Timestamp("2021-10-25")
+    d = int(np.nonzero((S == day).values)[0][0])
+    outk = [x for x in P["meta"]["outage_keydays"] if x[0] == "2021-10-25" and x[2]]
+    out["2021-10-25_outage_keys_in_universe"] = len(outk)
+    out["2021-10-25_largest_volume_ratio_among_them"] = max(x[3] for x in outk)
+    held = [k for k in (x[1] for x in outk) if Ns[d - 1, kidx[k]] > 0]
+    checks = []
+    for k in ["AXP", "NCLH"] + held:
+        v, med, ratio, n = _raw_volume_ratio(k, day)
+        b, hm = _raw_bars_day(k, day)
+        checks.append(dict(key=k, volume=v, median_20=med, ratio=ratio, sessions_in_median=n, raw_bars=len(b),
+                           last_bar_start=hm.iloc[-1] if len(b) else None, held_into_the_day=k in held))
+    out["2021-10-25_by_hand"] = checks
+    # held outage keys: carried on 10-25; night of 10-26 from the 10-22 close; exits due 10-25 move to the 10-26 open
+    d1 = d + 1
+    rows = []
+    for k in held:
+        j = kidx[k]
+        a = _raw_daily(k)
+        night_hand = float(a.loc[S[d1]].o) / float(a.loc[S[d - 1]].c) - 1
+        exit_due = bool(N[d - 1, j] > 0 and N[d, j] == 0)
+        rows.append(dict(key=k, rule_sells_at_close_of_10_25=exit_due, close_10_22=float(a.loc[S[d - 1]].c),
+                         raw_close_10_25_not_used=float(a.loc[day].c), open_10_26=float(a.loc[S[d1]].o),
+                         night_10_26_across_the_gap=night_hand))
+    out["held_outage_keys"] = rows
+    out["decisions_10_25_to_10_29"] = {S[i].strftime("%Y-%m-%d"): dict(picks=lg[i]["picks"], ed=lg[i]["ed"],
+                                                                     n_eligible=lg[i]["n_eligible"])
+                                       for i in range(d, d + 5)}
+    # by hand: ed of the picks on 10-26 .. 10-29 (non-outage keys; formation includes their 10-25 bar)
+    hand = []
+    for i in range(d + 1, d + 5):
+        for k in lg[i]["picks"]:
+            h = hand_check([dict(key=k, entry_day=S[i].strftime("%Y-%m-%d"))], 1)[0]
+            hand.append(dict(day=S[i].strftime("%Y-%m-%d"), key=k, ed_hand=h["ed"],
+                             ed_pipeline=float(sig["ed"][i, kidx[k]])))
+    out["picks_10_26_to_10_29_by_hand"] = hand
+    out["daily_net_10_25_to_10_29"] = {k.strftime("%Y-%m-%d"): float(v)
+                                       for k, v in df.net.iloc[d - w["i0"]: d - w["i0"] + 5].items()}
+    k = "K_20251210"
+    v, med, ratio, n = _raw_volume_ratio(k, pd.Timestamp("2018-03-26"))
+    out["K_2018-03-26"] = dict(volume=v, median_20=med, ratio=ratio)
+    return out
+
+
 def hand_check(trades, n=3):
     S, early, nb = load_calendar()
     spreads = load_spreads()
@@ -1144,7 +1291,7 @@ def _variant(P, sector, beta, i0, spreads, edit):
     return summarize(df, nseg), df
 
 
-def compare(block="under_1.5", lab_dir=f"{ROOT}/research/reports/league-4", diagnostics=True):
+def compare(block="under_1.6", lab_dir=f"{ROOT}/research/reports/league-4", diagnostics=True):
     """Compare a saved block of my JSON with the lab's round-2 row D09 and its daily column."""
     mine = json.load(open(OUT_JSON))
     mb = mine[block] if block in mine else mine
@@ -1216,6 +1363,8 @@ if __name__ == "__main__":
     if "--load-only" in sys.argv:
         P = build_panel()
         print(len(P["S"]), len(P["keys"]), P["U"].sum(axis=1)[-5:])
+    elif "--compare-1.5" in sys.argv:
+        compare("under_1.5", f"{ROOT}/research/reports/league-4/round2-withdrawn-1.5", diagnostics=False)
     elif "--compare-1.4" in sys.argv:
         compare("under_1.4", f"{ROOT}/research/reports/league-4/round2-withdrawn", diagnostics=False)
     elif "--compare" in sys.argv:

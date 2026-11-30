@@ -350,3 +350,6 @@ unknown parameters. The rule gets the rules view only.
    trade: the holding would end at that same close, so nothing is bought, charged or counted. This is what the engine
    does; the D06 re-audit read it the other way (one trade, 2021-08-02, L Brands' last session before its
    Bath & Body Works rename; 0.17 bp on one day).
+4. **`known` flags on a day without a daily bar** (`exdate`, `added`, `removed`) still come from the event records
+   (corporate actions and membership spells), never from the missing bar: a dividend, split or spin-off dated on an
+   outage or halt day is flagged as usual. This is what the engine does; the D08 re-audit asked for it in writing.
