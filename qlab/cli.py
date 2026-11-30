@@ -249,6 +249,14 @@ def cmd_league4(args) -> int:
     from .research import league4
     from .research.league import LeagueError
     try:
+        if args.round == "final":
+            report = league4.run_final(n_twins=args.twins)
+            f = report["field"]
+            print(f"league 4 final: {report['runs']} rules, {report['scored_from']} to {report['scored_to']}; "
+                  f"SPA p {f['spa']['p_consistent']}, Reality Check p {f['reality_check']['p_value']}")
+            print(f"  passed the final: {', '.join(report['passed']) or 'none'}")
+            print("  report: research/reports/league-4/final.md")
+            return 0
         report = league4.run_round(int(args.round), n_twins=args.twins)
     except LeagueError as exc:
         print(f"  refused: {exc}")
@@ -291,7 +299,7 @@ def main(argv: list[str] | None = None) -> int:
     mi.set_defaults(fn=cmd_minute)
 
     l4 = sub.add_parser("league4", help="run a round of league 4, the stock scanner (needs research/drafts/league-4/APPROVED.md)")
-    l4.add_argument("round", choices=["1", "2"])
+    l4.add_argument("round", choices=["1", "2", "final"])
     l4.add_argument("--twins", type=int, default=500)
     l4.set_defaults(fn=cmd_league4)
 

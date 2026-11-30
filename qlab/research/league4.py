@@ -27,7 +27,7 @@ from .. import cal, config
 from ..config import TRADING_DAYS
 from ..data import stocks as stockdata
 from . import cards, ledger
-from .league import (LeagueError, MIN_TRADES, SPA_P, TWIN_P, _clean, _pct, _recorded, _sr_daily, approved_code,
+from .league import (LeagueError, MIN_TRADES, SPA_P, TWIN_P, _clean, _p, _pct, _recorded, _sr_daily, approved_code,
                      field_tests, round_markdown, slate)
 
 DRAFTS = config.RESEARCH / "drafts" / "league-4"
@@ -301,3 +301,139 @@ def run_round(number: int, n_twins: int = 500, n_boot: int = 2000, verbose: bool
         "Costs are the measured bid-ask spreads plus 0.35 bp a side",
         "Costs are the stocks' sampled bid-ask spreads plus 0.35 bp a side"))
     return report
+
+
+# ---------------------------------------------------------------- the held-back final (2022 on), opened once
+
+FINAL = ("2022-01-01", "2026-11-27")         # every session the lab has after round 2
+AUDIT_SUMMARY = config.RESEARCH / "audits" / "league4_round2_audit_summary.json"
+
+
+def run_final(n_twins: int = 500, n_boot: int = 2000, verbose: bool = True) -> dict:
+    """The one look at 2022 onward for the rules that held up in round 2 (APPROVED.md, "Round 2 and the final's
+    conditions"). Refuses unless every entrant's round-2 audit is recorded as a match. Each entrant's look is recorded
+    in the ledger before it is computed, so it can never be taken twice; an interrupted final reuses saved runs."""
+    from ..stocks import rules as stock_rules
+    from ..stocks.costs import StockCostModel
+    from ..stocks.panel import build_stock_panel
+    drafts = {d["meta"]["id"]: d for d in read_drafts()}
+    approval = DRAFTS / "APPROVED.md"
+    r2 = json.loads((REPORTS / "round2.json").read_text())
+    ids = list(r2["held_up_and_history_rule"])
+    if not ids:
+        raise LeagueError("no rule held up in round 2: there is no final")
+    audits = json.loads(AUDIT_SUMMARY.read_text()) if AUDIT_SUMMARY.exists() else {}
+    unaudited = [i for i in ids if (audits.get(i) or {}).get("verdict") != "MATCH"]
+    if unaudited:
+        raise LeagueError(f"the final waits for a matching round-2 audit of {unaudited} ({AUDIT_SUMMARY.name})")
+    if not cards.is_committed(AUDIT_SUMMARY):
+        raise LeagueError(f"{AUDIT_SUMMARY.name} is not committed")
+    code_sha = approved_code([drafts[i] for i in ids], approval)
+    _corrections_committed()
+    runs = [r for r in slate([drafts[i] for i in ids]) if r["kind"] == "baseline"]
+    scored_from, end = FINAL
+    parts = REPORTS / "final_runs"
+    parts.mkdir(parents=True, exist_ok=True)
+    snapshot = parts / "half_spread_bps_stocks.snapshot.json"
+    if not snapshot.exists():
+        snapshot.write_bytes(stockdata.SPREAD_SUMMARY.read_bytes())
+    costs = StockCostModel.measured(snapshot, open_rule="rest_like_close")
+    con = ledger.connect()
+    panel = None
+    rows, daily = {}, {}
+    for i, run in enumerate(runs, 1):
+        part = parts / f"{run['id']}.json"
+        if part.exists():
+            saved = json.loads(part.read_text())
+        else:
+            if ledger.lockbox_used(con, run["draft"]):
+                if verbose:
+                    print(f"  {run['id']}: its final look was recorded but no result was saved (interrupted); computing it now", flush=True)
+            else:
+                ledger.record_lockbox(con, run["draft"], run["card_sha"], code_sha)
+            t0 = time.time()
+            if panel is None:
+                panel = build_stock_panel(scored_from, end, bar_minutes=30, history_from=HISTORY_FROM)
+            strategy = stock_rules.make(run["strategy"], run["params"])
+            e = run_scored(strategy, run["null"], panel, scored_from, costs, n_twins=n_twins)
+            saved = _clean({**_row(run, e), "params": strategy.params, "bar_minutes": strategy.bar_minutes,
+                            "card_sha": run["card_sha"], "code_sha": code_sha, "open_cost_rule": costs.open_rule,
+                            "data_fingerprint": data_fingerprint(panel.keys, HISTORY_FROM, end, snapshot, funds=list(panel.ref)),
+                            "history_sessions": e["history_sessions"], "scored_sessions": e["scored_sessions"],
+                            "dropped_at_start": e.get("dropped_at_start", 0), "seconds": round(time.time() - t0, 1),
+                            "daily": [[str(pd.Timestamp(d).date()), float(v)] for d, v in e["daily"].items()]})
+            tmp = part.with_suffix(".tmp")
+            tmp.write_text(json.dumps(saved))
+            tmp.replace(part)
+        if not _recorded(con, run["draft"], "league4_final", "baseline"):
+            ledger.record_trial(
+                con, hyp_id=run["draft"], family=run["family"], kind="league4_final", label="baseline",
+                strategy=run["strategy"], params=saved["params"], data_until=end,
+                data_fingerprint=saved["data_fingerprint"], code_sha=saved["code_sha"], card_sha=run["card_sha"],
+                metrics={k: saved.get(k) for k in ("mean_excess_annual", "sharpe", "t_hac", "sr_daily", "trades",
+                                                   "trades_per_day", "cost_annual", "mean_at_double_cost", "twin_p",
+                                                   "look_ahead_ok", "first", "last")})
+        rows[run["id"]] = saved
+        daily[run["id"]] = pd.Series({pd.Timestamp(d): v for d, v in saved["daily"]}, dtype=float)
+        if verbose:
+            print(f"  [{i}/{len(runs)}] {run['id']:7s} after costs {_pct(saved['mean_excess_annual'])} a year, "
+                  f"{saved['trades']} trades, twin p {saved['twin_p']}, look-ahead "
+                  f"{'ok' if saved['look_ahead_ok'] else 'FAILED'}", flush=True)
+    ids = [r["id"] for r in runs]
+    D = pd.DataFrame(daily).sort_index()[ids]
+    D.to_csv(REPORTS / "final_daily.csv", float_format="%.10g")
+    for i in ids:
+        f = failed_conditions(rows[i], 1)                       # look-ahead, money after costs and at double cost, twins
+        if int(rows[i]["trades"]) < MIN_TRADES:
+            f.append(f"at least {MIN_TRADES} trades")
+        rows[i]["failed"] = f
+    report = {"league": 4, "round": "final", "stage": "league 4 final", "paper_trading": True, "run_at": ledger.now(),
+              "code_sha": code_sha, "approval": str(approval.relative_to(config.ROOT)), "history_from": HISTORY_FROM,
+              "scored_from": str(D.index[0].date()), "scored_to": str(D.index[-1].date()), "scored_sessions": int(len(D)),
+              "costs": "StockCostModel.measured() (conventions 1.4) and the same doubled", "n_twins": n_twins,
+              "n_boot": n_boot, "runs": len(ids), "field": _clean(field_tests(D, n_boot=n_boot)),
+              "passed": [i for i in ids if not rows[i]["failed"]]}
+    for i in ids:
+        verdict = "PASSED_FINAL" if i in report["passed"] else "FAILED_FINAL"
+        reason = "league 4 final: " + ("passed" if verdict == "PASSED_FINAL" else "failed " + ", ".join(rows[i]["failed"]))
+        if ledger.get_status(con, i) != verdict:
+            ledger.set_status(con, i, verdict, reason)
+    report["rows"] = {i: {k: v for k, v in rows[i].items() if k != "daily"} for i in ids}
+    (REPORTS / "final.json").write_text(json.dumps(_clean(report), indent=1))
+    (REPORTS / "final.md").write_text(final_markdown(_clean(report)))
+    return report
+
+
+def final_markdown(report: dict) -> str:
+    """The plain-language report of the final."""
+    f, rows = report["field"], report["rows"]
+    out = [f"# League 4, the held-back final: {report['scored_from']} to {report['scored_to']}", "",
+           "Paper trading: pretend money, real past prices. Opened once per rule, under the conditions written before it in "
+           f"`{report['approval']}` (code {report['code_sha']}).", "",
+           f"{report['runs']} rules, each scored on the same {report['scored_sessions']} sessions with history from "
+           f"{report['history_from']}, starting flat. Costs: conventions 1.4 (the open charged like the close), and the "
+           f"same doubled. {report['n_twins']} volatility-matched coin-flip twins a rule.", "",
+           "## Result", "",
+           (f"**Passed the final: {', '.join(report['passed'])}.**" if report["passed"] else "**No rule passed the final.**"),
+           "", "A rule passes if it passes the look-ahead test, makes money after costs and at double cost, beats its matched "
+           f"twins with p at most 0.05, and makes at least {MIN_TRADES} trades.", "",
+           "## The field-wide luck test (reported)", "",
+           f"- Best Sharpe ratio: {f['best_sharpe']:.2f}; the best of {f['entrants']} no-edge rules would show about "
+           f"{f['luck_sharpe']:.2f} over {f['years']} years by luck alone.",
+           f"- Hansen's SPA test p = {_p(f['spa']['p_consistent'])}; White's Reality Check p = {_p(f['reality_check']['p_value'])}.",
+           "", "## The rules", "",
+           "| Rule | Trades | Before costs | Costs | After costs | At double cost | Sharpe | Worst fall | Twin p | Unmatched twin p | Beta | Alpha (t) | Verdict |",
+           "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for i, r in rows.items():
+        verdict = "passes" if not r["failed"] else "fails: " + ", ".join(r["failed"])
+        out.append(f"| {i} {r['title']} | {r['trades']} | {_pct(r['gross_mean_excess_annual'])} | {_pct(r['cost_annual'])} | "
+                   f"{_pct(r['mean_excess_annual'])} | {_pct(r['mean_at_double_cost'])} | {r['sharpe']:.2f} | "
+                   f"{_pct(r.get('max_drawdown'))} | {_p(r['twin_p'])} | {_p(r.get('twin_p_unmatched'))} | "
+                   f"{(r.get('beta_spy') or float('nan')):.2f} | {_pct(r.get('alpha_annual'))} ({(r.get('alpha_t') or float('nan')):.2f}) | {verdict} |")
+    years = sorted({y for r in rows.values() for y in (r.get("by_year") or {})})
+    if years:
+        out += ["", "## After costs, by year", "", "| Rule | " + " | ".join(years) + " |", "|---|" + "---|" * len(years)]
+        for i, r in rows.items():
+            out.append(f"| {i} | " + " | ".join(_pct((r.get("by_year") or {}).get(y)) for y in years) + " |")
+    out += ["", "Every look is recorded in the ledger (lockbox_access) and as a trial; the final is never re-run.", ""]
+    return "\n".join(out)

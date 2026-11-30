@@ -14,9 +14,9 @@ def test_reads_the_five_first_round_drafts_their_nineteen_runs_and_the_second_tr
     assert len(runs) == 19
     assert sum(r["kind"] == "baseline" for r in runs) == 5
     # second tries: one run each, no neighbours, each answering a first-round draft
-    assert [d["meta"]["id"] for d in tries] == ["D06", "D07", "D08"]
+    assert [d["meta"]["id"] for d in tries] == ["D06", "D07", "D08", "D09"]
     assert all(not d["meta"].get("neighbors") for d in tries)
-    assert [d["meta"]["responds_to"] for d in tries] == ["D04", "D01", "D03"]
+    assert [d["meta"]["responds_to"] for d in tries] == ["D04", "D01", "D03", "D05"]
     assert all(d["meta"]["engine"] == "stocks" and d["meta"]["null"] == "stock_swap" for d in drafts)
 
 
@@ -65,3 +65,13 @@ def test_start_flat_drops_positions_carried_into_the_scored_stretch_until_they_e
     assert N2[3, 1] == 0.5 and W2[4, :, 1].sum() > 0        # a position bought inside the stretch is kept
     W3, N3, d3 = league4.start_flat(W, N, p, 0)
     assert d3 == 0 and (W3 == W).all() and (N3 == N).all()
+
+
+def test_the_final_refuses_without_a_matching_audit(tmp_path, monkeypatch):
+    monkeypatch.setattr(league4, "AUDIT_SUMMARY", tmp_path / "missing.json")
+    with pytest.raises(LeagueError, match="audit"):
+        league4.run_final(n_twins=10)
+    (tmp_path / "partial.json").write_text('{"D06": {"verdict": "MATCH"}, "D08": {"verdict": "MISMATCH"}}')
+    monkeypatch.setattr(league4, "AUDIT_SUMMARY", tmp_path / "partial.json")
+    with pytest.raises(LeagueError, match="audit"):
+        league4.run_final(n_twins=10)
