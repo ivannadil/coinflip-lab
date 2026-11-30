@@ -471,3 +471,23 @@ stocks (two downloads, his yes), a day-at-a-time engine, measured stock spreads,
   opening-auction orders the 09:31 quoted half-spread (median 7.4 bp). Notes: `research/reports/league-4/round1-notes.md`.
 - **Next, waiting for the owner:** second tries (at most one per draft, judged on 2020-21 and the final only); the
   most promising depends on measuring what an opening-auction order really costs, a change of conventions.
+
+## 2026-11-29 (night): league 4 rounds 1 and 2 corrected, audited; the held-back final: no rule passed
+
+- **Bugs and data defects found and fixed before the final, each with a re-run:** the panel's fund bars were on a
+  different price scale from the funds' split-adjusted daily prices (P15; round 1 re-run, 12 unaffected runs identical);
+  Alpaca data outages and placeholder bars (conventions 1.5 and 1.6; round 2 re-run twice). Three independent
+  clean-room audits matched D06, D08 and D09 on round 2 exactly under each version.
+- **The owner's choices before the final:** "Same as the close" (the open charged like the close, conventions 1.4);
+  "Require it in the final" (each draft's own t-hurdle); and, if none passed, run the closest rule labelled UNPROVEN,
+  with "closest" defined before the final.
+- **Round 2 (2020-21, conventions 1.6):** D06 +21.6% (twins p 0.002), D08 +25.7% (0.024), D09 +33.9% (0.034) held up;
+  D07 failed (0.126); SPA p 0.072, so no champion.
+- **The final (2022-01-03 to 2026-11-27), opened once per rule:** none passed. D06 -0.4% a year after costs (gross
+  +18.5%, costs 18.9%; twins p 0.002, the third period in a row); D08 +4.0% (twins p 0.391, t 0.78); D09 +16.0% (twins
+  p 0.078, t 1.44 against its hurdle of 3.0, beta 1.32); SPA p 0.147. By the fallback, D09 (four of six conditions, as
+  D08, and the lower twin p) runs as the daily shadow bot, labelled UNPROVEN.
+- **What it means:** choosing stocks for the night by their year of overnight gains (D06) is the most consistent
+  edge found (beat its twins in 2016-19, 2020-21 and 2022-26), but two auction trades a night cost more than it earns.
+  D09's picks beat 92 to 98% of random same-volatility stocks in all three periods, not enough to pass, and much of
+  its return is a 1.3 beta.
