@@ -1622,3 +1622,46 @@ def test_a_decision_made_before_the_self_check_gets_its_first_bar_opens_back(res
         assert len(stocks.top200()) > 0
     finally:
         bot.close()
+
+
+def test_a_stock_back_on_the_list_after_years_away_gets_the_years_in_between(tmp_path, monkeypatch):
+    """B032 (the self-check's dry run, 2026-11-30): XEL came back in December 2026, last ranked in December 2023. The
+    panel needs every year from its first ranked month to its last, nothing had downloaded 2024 to 2026, and the next
+    decision could not have been built. The month-end REFRESH now fetches those years into the research cache."""
+    from qlab.data import stocks as stockdata
+    from qlab.stockbot import feed
+    bars = tmp_path / "bars15"
+    for key, years in (("XEL", (2023,)), ("AAPL", range(2016, 2027))):
+        (bars / key).mkdir(parents=True, exist_ok=True)
+        for y in years:
+            (bars / key / f"{y}.csv.gz").write_text("stored")
+    row = lambda m, k, r: {"month": m, "first_session": f"{m}-01", "rank": r, "key": k, "ticker": k,  # noqa: E731
+                           "median_dollar_volume": 1}
+    research = pd.DataFrame([row("2023-12", "XEL", 194), row("2023-12", "AAPL", 1), row("2026-11", "AAPL", 1)])
+    live = pd.DataFrame([row("2026-12", "XEL", 181), row("2026-12", "AAPL", 1)])
+    got = feed.missing_history(live, research_top=research, bars_dir=bars)
+    assert list(got["key"]) == ["XEL"] and list(got.iloc[0]["years"]) == [2024, 2025, 2026]
+    assert feed.missing_history(None, research_top=research, bars_dir=bars).empty
+    assert feed.missing_history(research, research_top=research, bars_dir=bars).empty        # no live month yet
+    # the REFRESH hook downloads exactly that plan, and reports problems instead of raising
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path / "bot"), FakeNotifier(),
+                      sb.AlpacaProvider(get=lambda p, q: {"bars": [], "next_page_token": None}))
+    try:
+        calls = []
+        monkeypatch.setattr(feed, "missing_history", lambda live_top, **k: got)
+        monkeypatch.setattr(stockdata, "download_bars15", lambda plan, verbose=True: calls.append(plan) or
+                            {"jobs": 3, "refused": []})
+        assert bot.provider.backfill_history(bot) == [] and calls == [got]
+        monkeypatch.setattr(stockdata, "download_bars15", lambda plan, verbose=True:
+                            {"jobs": 3, "refused": [{"key": "XEL", "year": 2025, "error": "HTTP 500"}]})
+        assert bot.provider.backfill_history(bot) == ["history backfill refused XEL 2025: HTTP 500"]
+
+        def boom(plan, verbose=True):
+            raise stockdata.StockDataError("the market is open: bars are downloaded only when it is closed")
+        monkeypatch.setattr(stockdata, "download_bars15", boom)
+        (err,) = bot.provider.backfill_history(bot)
+        assert err.startswith("history backfill: StockDataError: the market is open")
+        monkeypatch.setattr(feed, "missing_history", lambda live_top, **k: feed.pd.DataFrame(columns=feed.PLAN_COLUMNS))
+        assert bot.provider.backfill_history(bot) == []                                  # nothing missing: no call
+    finally:
+        bot.close()

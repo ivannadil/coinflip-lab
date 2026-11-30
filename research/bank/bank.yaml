@@ -355,6 +355,19 @@ entries:
     test: tests/test_stockbot.py::test_a_run_that_died_before_its_finish_line_is_reported_once
     status: fixed
     closed: '2026-11-30'
+  - id: B032
+    lane: fix
+    opened: '2026-11-30'
+    source: the dry run of the nightly self-check on a copy of the live ledger, before the merge (2026-11-30, 13:42)
+    what_went_wrong: XEL came back to the top 200 for December 2026 after last being ranked in December 2023. The panel
+      needs every year of a stock's 15-minute history from its first ranked month to its last, and nothing downloads
+      the years in between, so the replay (and the next morning's decision) could not be built.
+    one_change: On a month's last session, REFRESH downloads the history years the new month's stocks lack into the
+      research cache with the research download itself. XEL's 2024 and 2025 were fetched by hand the same day.
+    touches: [code:qlab/stockbot/feed.py, code:qlab/stockbot/bot.py]
+    test: tests/test_stockbot.py::test_a_stock_back_on_the_list_after_years_away_gets_the_years_in_between
+    status: fixed
+    closed: '2026-11-30'
   # ------------------------------------------------------------------------------------------------ watch
   - id: W001
     lane: watch

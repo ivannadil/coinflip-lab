@@ -346,6 +346,21 @@ class AlpacaProvider:
         start = _window_start(T)
         return panel_mod.build_stock_panel(start, T, keys=sorted(keys), history_from=start, source=self._source(bot))
 
+    def backfill_history(self, bot) -> list[str]:
+        """B032: the years of 15-minute history a stock back on the list after years away needs and nobody downloaded
+        (feed.missing_history), fetched into the research cache by the research download itself
+        (qlab.data.stocks.download_bars15: it skips what is stored and refuses while the market is open). Problems are
+        returned as errors, never raised: the panel would fail without the years, so REFRESH waits and retries."""
+        try:
+            plan = feed.missing_history(feed.load_live_top(bot.paths.top200_live))
+            if not len(plan):
+                return []
+            log.info("backfilling 15-minute history: %s", {r.key: list(r.years) for r in plan.itertuples()})
+            res = stocks.download_bars15(plan, verbose=False)
+        except Exception as exc:  # noqa: BLE001 - reported as REFRESH errors
+            return [f"history backfill: {type(exc).__name__}: {str(exc)[:200]}"]
+        return [f"history backfill refused {r['key']} {r['year']}: {r['error']}" for r in res.get("refused") or []]
+
     def refresh(self, bot, session, now) -> dict:
         """Store today's complete data: daily bars (raw and adjusted) and 15-minute bars for the universe, the
         held keys and the funds; raw daily bars for the other members (next month's ranking needs their dollar
@@ -365,6 +380,7 @@ class AlpacaProvider:
             newcomers = bot.universe_keys(nxt) - wanted
             errors += self.store_session(bot, T, sorted(newcomers), [], now=now)
             wanted |= newcomers
+            errors += self.backfill_history(bot)
         bot.cache.note_session(T, sorted(wanted | members), list(panel_mod.FUNDS), complete=not errors)
         return {"stored": len(wanted | members), "errors": errors[:5], "error_count": len(errors),
                 "member_errors": len(member_errors)}

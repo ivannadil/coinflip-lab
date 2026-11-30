@@ -729,3 +729,34 @@ class LiveSource(PanelSource):
 
 def load_live_top(path: Path) -> pd.DataFrame | None:
     return pd.read_csv(path) if Path(path).exists() else None
+
+
+PLAN_COLUMNS = ["key", "ticker", "asof", "years"]
+
+
+def missing_history(live_top: pd.DataFrame | None, research_top: pd.DataFrame | None = None,
+                    bars_dir: Path | None = None) -> pd.DataFrame:
+    """B032 (research/bank): the years of 15-minute history the newest live month's stocks need from the research
+    cache and do not have, as a minute plan. The panel asks for every year from a stock's first ranked month to its
+    last, and the bot's own cache holds only sessions after the research caches end, so a stock that comes back to the
+    list after years away needs the years in between from the research download. Found by the self-check's dry run on
+    2026-11-30: XEL came back in December 2026, last ranked in December 2023, and lacked 2024 and 2025."""
+    research_top = stocks.top200() if research_top is None else research_top
+    bars_dir = stocks.BARS15_DIR if bars_dir is None else Path(bars_dir)
+    empty = pd.DataFrame(columns=PLAN_COLUMNS)
+    if live_top is None or not len(live_top):
+        return empty
+    later = live_top[~live_top["month"].astype(str).isin(set(research_top["month"].astype(str)))]
+    if not len(later):
+        return empty
+    newest = later["month"].astype(str).max()
+    keys = set(later.loc[later["month"].astype(str) == newest, "key"])
+    plan = stocks.minute_plan(pd.concat([research_top, later], ignore_index=True))
+    rows = []
+    for r in plan.itertuples():
+        if r.key not in keys:
+            continue
+        years = [int(y) for y in r.years if int(y) <= RESEARCH_END.year and not (bars_dir / r.key / f"{int(y)}.csv.gz").exists()]
+        if years:
+            rows.append({"key": r.key, "ticker": r.ticker, "asof": r.asof, "years": years})
+    return pd.DataFrame(rows, columns=PLAN_COLUMNS) if rows else empty
