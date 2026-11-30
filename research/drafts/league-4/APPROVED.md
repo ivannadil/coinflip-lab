@@ -132,3 +132,24 @@ other twelve never did. Decided before any re-run:
   committed (D01 is not a finalist). D05's second try, D09, is added: the README had given D05 none because "it shares
   D01's machinery and its result", which the bug made true and the fix made false. D09 is D05.n3's declared settings and
   nothing else, written before any 2020-2021 result exists, like D06.
+
+## The owner's goal for the end of league 4 (2026-11-29, about 21:15 Pacific, while round 2 ran)
+
+> Keep doing your thing. No rush, we have a lot of time. Take your time, do not rush anything, fill anything
+> completely, and finish to completion.
+>
+> However, at the end, I would like a trading bot that takes all this stuff, all these rules, like the most profitable
+> DO 1, DO 2, and DO 3. I don't know about that, but find the most profitable ones. It doesn't have to be one, maybe.
+> Maybe a combination of multiple algorithms and stuff works, but I just want one bot that can run all by itself on
+> every single trading day, make trades automatically, and put each trade into the Discord so I can see it.
+>
+> That's the goal by the end of all this research, so keep that in mind and create that at the end. At the end, make
+> sure there are no bugs, glitches, or anything like that. I want it to run smoothly and perfectly every single day.
+
+How the lab reads it (paper only, as always): finish the evidence path for league 4 (round 2, an independent audit of
+anything that holds up, the one look at 2022 onward, a red-team memo), then build ONE bot that runs every trading day
+from the rules that beat their coin-flip twins on years they were not designed from (combined if more than one), trades
+in the lab's paper simulator next to a coin-flip control, and posts every decision and fill to Discord. "Most
+profitable" is read as most profitable beyond what random stocks of the same riskiness would have made, because round 1
+showed raw profit there came mostly from riskiness. The usual stages still apply: shadow first (decisions posted, no
+fills) for at least ten sessions, then paper. Real money stays outside this project.
