@@ -180,7 +180,7 @@ after), then 400 sessions, then the full panel, each used only if the rule gives
     `rest` half-spread. (Versions 1.0 to 1.2 charged the 09:31 quoted `open` half-spread; version 1.3, never used for a
     run, charged a measured auction gap; see the change lists.)
   - Without a measured value: half of a one-cent spread at the day's open, `0.5 x 0.01 / O[d, k]`.
-- `qlab.stocks.costs.StockCostModel(...)` with `scaled(k)`. Every result is also reported with costs doubled.
+- `qlab.stocks.costs.StockCostModel(..., open_rule="rest_like_close")` with `scaled(k)`; `StockCostModel.measured(path, open_rule=...)` loads the spread table. `open_rule="rest_like_close"` is version 1.4's charge at the open (the default); `open_rule="quoted_open"` is the charge of versions 1.0 to 1.2 (the 09:31 quoted `open` half-spread, else `rest`, else half a cent), kept so that round 1 can be re-costed for information. Every result is also reported with costs doubled.
 
 ## 6. Daily results
 

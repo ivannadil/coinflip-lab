@@ -5,12 +5,18 @@ from qlab.research import league4
 from qlab.research.league import LeagueError, slate
 
 
-def test_reads_the_five_drafts_and_their_nineteen_runs():
+def test_reads_the_five_first_round_drafts_their_nineteen_runs_and_the_second_tries():
     drafts = league4.read_drafts()
-    assert [d["meta"]["id"] for d in drafts] == ["D01", "D02", "D03", "D04", "D05"]
-    runs = slate(drafts)
+    first = [d for d in drafts if not d["meta"].get("second_try")]
+    tries = [d for d in drafts if d["meta"].get("second_try")]
+    assert [d["meta"]["id"] for d in first] == ["D01", "D02", "D03", "D04", "D05"]
+    runs = slate(first)
     assert len(runs) == 19
     assert sum(r["kind"] == "baseline" for r in runs) == 5
+    # second tries: one run each, no neighbours, each answering a first-round draft
+    assert [d["meta"]["id"] for d in tries] == ["D06", "D07", "D08"]
+    assert all(not d["meta"].get("neighbors") for d in tries)
+    assert [d["meta"]["responds_to"] for d in tries] == ["D04", "D01", "D03"]
     assert all(d["meta"]["engine"] == "stocks" and d["meta"]["null"] == "stock_swap" for d in drafts)
 
 

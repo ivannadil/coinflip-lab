@@ -1,11 +1,12 @@
-"""Stock engine for league 4: tests written from research/CONVENTIONS-STOCKS.md (version 1.1) alone.
+"""Stock engine for league 4: tests written from research/CONVENTIONS-STOCKS.md (version 1.4) alone.
 
 Written by an independent tester from the page as committed on 2026-11-29 (commit fb6f7be: version 1.1, with the
-15-minute bars of commit 558fb7b as the panel's source and the volatility-matched twin), with CONVENTIONS-INTRADAY.md
-sections 3, 8 and 9 and CONVENTIONS.md where the page points to them. The package under test (qlab/stocks/) and the
-builder's own tests (tests/test_stocks_build.py) were not read, so a misreading on either side shows up here as a
-disagreement. Each test names the lines of the page it checks: "l.143-146" means lines 143 to 146 of
-CONVENTIONS-STOCKS.md at commit fb6f7be.
+15-minute bars of commit 558fb7b as the panel's source and the volatility-matched twin; the costs at the open updated
+to version 1.4, commit 73691cd), with CONVENTIONS-INTRADAY.md sections 3, 8 and 9 and CONVENTIONS.md where the page
+points to them. The package under test (qlab/stocks/) and the builder's own tests (tests/test_stocks_build.py) were not
+read while the tests were written, so a misreading on either side shows up here as a disagreement. Each test names the
+lines of the page it checks: "l.143-146" means lines 143 to 146 of CONVENTIONS-STOCKS.md at commit fb6f7be, and
+"1.4 l.174-182" lines 174 to 182 at commit 73691cd.
 
 Every expected number is worked out in the test with plain arithmetic from prices written in the test; no engine
 helper is called to make an expected value. Panels are tiny and made up (two to thirty sessions, one to seven keys),
@@ -66,6 +67,12 @@ worse, or accepts every reading where none is worse:
   R20 SPY's daily excess return (l.227-229) comes from the panel's ref["SPY"] ((1 + night) x (1 + day) - 1, less
       the night's T-bill accrual, which the test sets to zero); day 0, which has no SPY night, is left out of the
       regression. Where the engine finds SPY when the panel has none is not tested.
+  R21 Version 1.4 charges an order at the official open what the closing auction pays (1.4 l.179-181, change 1 at
+      l.309-314), and that is the default tested. The page does not name the option that keeps round 1's rule; its
+      name and values, StockCostModel(..., open_rule="quoted_open") and measured(path, open_rule=...), with the
+      default "rest_like_close", are taken from the coordinator's message of 2026-11-29. One test covers it.
+Version 1.2's clarifications (1.4 l.272-293) settle R7, R8, R9 (aux), R17 (n - 1) and R18 the way these tests read
+them, or in cases they leave untested.
 """
 from __future__ import annotations
 
@@ -266,10 +273,11 @@ def _layouts(table: dict) -> list:
     return [moment, moment_int, year, year_int, {"note": "test table", "keys": moment}]
 
 
-def measured(table: dict) -> StockCostModel:
+def measured(table: dict, **options) -> StockCostModel:
     """A cost model that reads the measured half-spreads in `table` ({key: {year: (open_bp, rest_bp)}}), found by
-    trying the forms of reading R1 on a one-bar trade at a price of 100 and keeping the first that does not charge
-    the one-cent rule."""
+    trying the forms of reading R1 on a one-bar trade at a price of 100 (bars 2 to 3: `rest` under every rule for
+    the open) and keeping the first that does not charge the one-cent rule. `options` (open_rule, reading R21) go to
+    the constructor or to measured(path, ...) as they are."""
     key, by_year = next(iter(table.items()))
     year, (_, rest) = next(iter(by_year.items()))
     assert abs(measured_rate(rest) - cent(100.0)) > 1e-6, "the probe needs a rate other than the one-cent rule's"
@@ -278,11 +286,12 @@ def measured(table: dict) -> StockCostModel:
     hold(W, N, p, key, (0, 2), (0, 3), 1.0)
     params = inspect.signature(StockCostModel).parameters
     names = [n for n in params if "table" in n.lower()] or [n for n in params if "spread" in n.lower()]
-    makers = [functools.partial(StockCostModel, **{name: layout}) for name in names for layout in _layouts(table)]
+    makers = [functools.partial(StockCostModel, **{name: layout}, **options) for name in names
+              for layout in _layouts(table)]
     if callable(getattr(StockCostModel, "measured", None)):
         path = Path(tempfile.mkdtemp()) / "half_spread_bps_stocks.json"
         path.write_text(json.dumps(_layouts(table)[-1]))
-        makers.append(functools.partial(StockCostModel.measured, path))
+        makers.append(functools.partial(StockCostModel.measured, path, **options))
     tried = []
     for maker in makers:
         try:
@@ -667,11 +676,9 @@ def test_run_without_a_cost_model_charges_the_default_costs():
     close(arr(engine.run(W, N, p, costs=None), "daily_cost"), [0.0, 2 * cent(80.0), 0.0])
 
 
-def test_a_measured_table_charges_open_at_bar_0_and_rest_for_later_bars_and_the_close():
-    """l.161-163: `open` for the opening auction (bar 0), `rest` for later bars and the close; a key without a
-    measured value keeps the one-cent rule."""
-    model = measured({"AAA": {2024: (3.0, 1.2)}})
-    O_, R_ = measured_rate(3.0), measured_rate(1.2)                    # 3.35 bp and 1.55 bp
+def _open_and_rest_case(model):
+    """Trades at the open, in later bars and at the close, for AAA (measured: `open` 3.0 bp, `rest` 1.2 bp in 2024)
+    and BBB (no measured value: half a cent over 50 at any time of day). Returns the daily costs."""
     days = MARCH[:4]
     p = make(days, {"AAA": [flat(100.0)] * 4, "BBB": [flat(50.0)] * 4})
     W, N = empty(p)
@@ -680,34 +687,57 @@ def test_a_measured_table_charges_open_at_bar_0_and_rest_for_later_bars_and_the_
     hold(W, N, p, "AAA", (1, 6), (1, "close"), 0.4)                  # in at bar 6, out at the close (paid on day 2)
     hold(W, N, p, "BBB", (1, "close"), (2, 0), 0.2)                  # over the night, out at the open of day 2
     hold(W, N, p, "AAA", (2, 0), (2, 1), 0.25)                       # in at the open, out at bar 1
-    res = go(W, N, p, costs=model)
+    return arr(go(W, N, p, costs=model), "daily_cost")
+
+
+def test_a_measured_table_charges_the_open_like_the_close_rest_everywhere():
+    """1.4 l.174-182 and its change 1 (l.309-314): an order at the official open (bar 0) pays what the closing
+    auction pays, max(floor, `rest`) + 0.35 bp; later bars and the close pay the same; the 09:31 quoted `open` value
+    (3.0 bp here, kept in the table) is not used; a key without a measured value keeps the one-cent rule. The default
+    rule and open_rule="rest_like_close" (reading R21) give the same costs."""
+    table = {"AAA": {2024: (3.0, 1.2)}}
+    R_ = measured_rate(1.2)                                          # 1.55 bp, at the open as anywhere else
+    want = [0.5 * R_ + 0.5 * R_ + 2 * 0.3 * cent(50.0),
+            0.4 * R_,
+            0.4 * R_ + 0.2 * cent(50.0) + 0.2 * cent(50.0) + 0.25 * R_ + 0.25 * R_,
+            0.0]
+    close(_open_and_rest_case(measured(table)), want)
+    close(_open_and_rest_case(measured(table, open_rule="rest_like_close")), want)
+
+
+def test_the_quoted_open_option_keeps_round_1s_charge_at_the_open():
+    """1.4 l.179-181 (versions 1.0 to 1.2 charged the 09:31 quoted `open` half-spread at bar 0), kept as an explicit
+    option, open_rule="quoted_open" (reading R21): bar 0 pays max(floor, `open`) + 0.35 bp, later bars and the
+    close `rest`, a key without a measured value the one-cent rule."""
+    O_, R_ = measured_rate(3.0), measured_rate(1.2)                    # 3.35 bp and 1.55 bp
     want = [0.5 * O_ + 0.5 * R_ + 2 * 0.3 * cent(50.0),
             0.4 * R_,
             0.4 * R_ + 0.2 * cent(50.0) + 0.2 * cent(50.0) + 0.25 * O_ + 0.25 * R_,
             0.0]
-    close(arr(res, "daily_cost"), want)
+    close(_open_and_rest_case(measured({"AAA": {2024: (3.0, 1.2)}}, open_rule="quoted_open")), want)
 
 
-@pytest.mark.parametrize("year, open_bp, rest_bp", [
-    (2016, 4.0, 2.0),            # before the first sampled year: 2019
-    (2019, 4.0, 2.0),
-    (2020, 4.0, 2.0),            # one year from 2019, three from 2023
-    (2021, 4.0, 2.0),            # two years from each: the earlier wins
-    (2022, 6.0, 3.0),            # one year from 2023
-    (2023, 6.0, 3.0),
-    (2025, 6.0, 3.0),            # after the last sampled year: 2023
+@pytest.mark.parametrize("year, rest_bp", [
+    (2016, 2.0),                 # before the first sampled year: 2019
+    (2019, 2.0),
+    (2020, 2.0),                 # one year from 2019, three from 2023
+    (2021, 2.0),                 # two years from each: the earlier wins
+    (2022, 3.0),                 # one year from 2023
+    (2023, 3.0),
+    (2025, 3.0),                 # after the last sampled year: 2023
 ])
-def test_a_year_without_a_sample_uses_the_nearest_sampled_year_and_the_earlier_on_a_tie(year, open_bp, rest_bp):
-    """l.162-163: the key's year, or the nearest sampled year (the earlier on a tie)."""
+def test_a_year_without_a_sample_uses_the_nearest_sampled_year_and_the_earlier_on_a_tie(year, rest_bp):
+    """1.4 l.176-180: `rest` for the key's year, or the nearest sampled year (the earlier on a tie), at the open as
+    in later bars. The table's `open` values (4.0 and 6.0 bp) are not used."""
     model = measured({"AAA": {2019: (4.0, 2.0), 2023: (6.0, 3.0)}})
     p = make(sessions(f"{year}-03-04", 3), {"AAA": [flat(100.0)] * 3})
     W, N = empty(p)
-    hold(W, N, p, "AAA", (1, 0), (1, 2), 1.0)                          # in at the open (open), out at bar 2 (rest)
-    close(arr(go(W, N, p, costs=model), "daily_cost"), [0.0, measured_rate(open_bp) + measured_rate(rest_bp), 0.0])
+    hold(W, N, p, "AAA", (1, 0), (1, 2), 1.0)                          # in at the open, out at bar 2: `rest` both
+    close(arr(go(W, N, p, costs=model), "daily_cost"), [0.0, 2 * measured_rate(rest_bp), 0.0])
 
 
 def test_the_floor_applies_to_a_measured_half_spread():
-    """l.159-160: max(floor, half_spread) + extra, measured half-spreads included."""
+    """l.159-160 (1.4 l.174-175): max(floor, half_spread) + extra, measured half-spreads included."""
     model = measured({"AAA": {2024: (0.10, 0.05)}})
     p = make(MARCH[:3], {"AAA": [flat(100.0)] * 3})
     W, N = empty(p)
