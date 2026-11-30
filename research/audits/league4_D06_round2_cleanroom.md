@@ -1,29 +1,200 @@
 # Clean-room audit: league 4, D06 (night winners over 252 nights), round 2
 
-Paper trading only. Written 2026-11-29 by the independent auditor.
+Paper trading only. Written 2026-11-29 by the independent auditor. It was first done under conventions 1.4 (about
+21:07) and redone the same evening under 1.5, after the lab re-ran round 2.
 
 **Scope.** D06's daily net excess returns on league 4's round 2. The scored sessions are 2020-01-02 to 2021-12-31,
 with history from 2016-01-04, starting flat.
 
-**Sources used for the rebuild.** `research/drafts/league-4/D06-night-winners-one-year.md` and D04's draft, for the
-rules D06 inherits. `RECONCILIATION.md`, for D04 items 1 to 4 and D06 item 1 only. `research/CONVENTIONS-STOCKS.md`
-v1.4, sections 1 to 6. `research/CONVENTIONS.md`, for the T-bill and Newey-West rules. The raw files in `data/` and
-`research/audits/league4-inputs/`.
+**Sources used for the rebuild.**
+- `research/drafts/league-4/D06-night-winners-one-year.md`, and D04's draft for the rules D06 inherits.
+- `RECONCILIATION.md`, for D04 items 1 to 4 and D06 item 1 only.
+- `research/CONVENTIONS-STOCKS.md` sections 1 to 6. For 1.5 I used the page's "Changes from version 1.4 to 1.5";
+  the body of sections 1 to 6 is unchanged.
+- `research/CONVENTIONS.md`, for the T-bill and Newey-West rules.
+- The raw files in `data/` and `research/audits/league4-inputs/`.
 
-**How it was done.** Plain pandas and numpy; `qlab` was not imported. Every table is cut at 2021-12-31 straight
-after it is read. Nothing under `qlab/` or `research/reports/` was opened before my numbers were saved
-(2026-11-29 20:56 PST):
-- JSON sha256 `fcf998a0ae8b24a1f119c4c4010c105d838164ffad4623bea47e2fdb9b2057a3`;
-- script sha256 `eeb5ec4f73fa122c7225a36e3ec52ac1dcbb7daf90e16ade3ae55a82bfb32bc0`.
-
-The comparison and an extra twin check were appended to the JSON afterwards. They changed no saved number.
+**How it was done.**
+- Plain pandas and numpy; `qlab` is never imported. Every table is cut at 2021-12-31 straight after it is read.
+- The 1.5 rules were written from the page alone; I opened nothing under `qlab/` for them. During the 1.4 audit,
+  after those numbers were saved, I had read parts of `qlab/research/league4.py` (the runner's start-flat and
+  pass/fail code). That file does not contain the panel or engine logic that 1.5 changes.
 
 **Files.**
-- `league4_D06_round2_cleanroom.py`: about 5 s to run; add `--twins 200` for the extra twin check.
-- `league4_D06_round2_cleanroom.json`: summary, daily series, picks, diagnostics, alternative readings, comparison.
+- `league4_D06_round2_cleanroom.py`: runs under 1.5 by default; `--conventions 1.4` reproduces the first audit bit
+  for bit; `--twins 200` runs the extra twin check.
+- `league4_D06_round2_cleanroom.json`: the 1.5 results at the top level, the first audit under `under_1_4`.
 - This note.
 
-## Verdict
+## Under conventions 1.5 (the re-run of round 2)
+
+**Saved before the comparison.** 2026-11-29 21:46:35 PST:
+- JSON sha256 `9e8917e374b478c26a0ad86a21bf10b82aa7669c6f7b3361dabbc0fe5fec9e93`;
+- script sha256 `bd3c2582116a76671dc98a6bbd49afafe3c83db6a10db029215b5d26f9ceb45a`.
+
+The lab wrote the new `round2.json`, `round2_daily.csv` and `round2.md` at 21:56. After the hash, the script changed
+only in the extra twin function, which now books a twin's night the way section 4 books the rule's. The current
+script reproduces every saved 1.5 number exactly.
+
+### Verdict
+
+**Reproduced within every tolerance.** One trade and one daily value differ, and the cause is an ambiguity in the
+written rules.
+- **The difference:** 2021-08-03, by 1.67e-5 (0.17 bp), from one trade in LB_20210802. The other 504 days agree to
+  2.2e-16.
+- **The trade:** LB_20210802 is bought at the close of 2021-08-02, its last real bar. Under rule 2 it never has a
+  daily bar again; only zero-volume placeholders follow.
+- **What the rules say:** section 4's stopped-trading rule ends the holding "on its last day with a bar: at that
+  day's close price", which here is the purchase close itself. The page does not say whether that purchase is
+  charged and counted.
+- **The two readings:** I charged the closing-auction purchase (3.34 bp on 1/20 of capital) and counted the trade.
+  The lab treats it as no trade.
+- **Under the lab's reading,** which is one of my alternatives saved before the comparison, every daily value and
+  every summary field matches to floating-point rounding.
+
+### Comparison table
+
+The lab's numbers are from `research/reports/league-4/round2.json`, `rows.D06` (run 2026-11-30 05:56 UTC, code
+f701432, data fingerprint 82919bef75bc).
+
+| Field | Mine (primary) | Lab | Difference | Tolerance | Result | Mine under the lab's reading |
+|---|---|---|---|---|---|---|
+| Sessions (first, last) | 505 (2020-01-02, 2021-12-31) | 505 | 0 | | same | 505 |
+| Trades | 10,080 | 10,079 | 1 (0.01%) | 2% | PASS | 10,079 |
+| Mean net excess a year | 21.31025% | 21.31109% | 0.0008 pt | 10% rel. or 0.10 pt | PASS | 21.31109% (diff 1.5e-15) |
+| Mean gross excess a year | 36.81409% | 36.81409% | 8.9e-16 | same | PASS | equal |
+| Cost a year | 15.49436% | 15.49352% | 0.0008 pt | | PASS | equal (bit-identical) |
+| Newey-West t (5 lags) | 1.219765 | 1.219814 | 0.00005 | 0.15 | PASS | equal (diff 9e-15) |
+| Sharpe ratio | 0.802126 | 0.802157 | 0.00003 | | same | equal |
+| Volatility a year | 26.56721% | 26.56722% | 1e-7 | | same | equal |
+| Mean net at double cost | 5.81128% | 5.81294% | 0.0017 pt | | same | equal |
+| Share of sessions with a position | 504/505 | (exposure 0.0715983) | | | same | exposure equal |
+
+**Secondary fields** (mine under the lab's reading):
+- **Equal to rounding:**
+  - win rate 0.534478; average win 1.34858%; average loss -1.36459%; expectancy per trade 8.5538 bp;
+  - top-5 share 0.744227; max drawdown 28.1044%; 109 distinct keys; exposure 0.0715983;
+  - `by_year` 22.917% and 16.147%.
+- **Beta and alpha against SPY:** beta 0.67119 against 0.67118; alpha 5.172% against 5.169%; alpha t 0.4416 against
+  0.4414. The small gap is again SPY's price source.
+- **Twins:**
+  - The lab's 500: p = 0.002 (the rule beat all), mean 12.25%, 95th percentile 16.79%.
+  - Mine, 200 twins (seed 11, from section 9 only): p = 0.005 (beat all), mean 12.49%, 95th percentile 17.80%, best
+    20.68%.
+
+**Daily series.**
+- **Against `round2_runs/D06.json` (full precision):**
+  - One day differs: 2021-08-03, by 1.67e-5. Correlation 0.999999999.
+  - Under the lab's reading: correlation 1.0, and the largest difference is 2.2e-16 (2021-02-25, 2021-06-09,
+    2020-09-09, 2020-09-16, 2021-10-19).
+- **Against `round2_daily.csv` (10 significant digits):** the same single day. Otherwise at most 5.0e-12, which is
+  the CSV's rounding.
+
+### What 1.5 changed for D06
+
+The mean rose from 21.147% to 21.311% a year (+0.164 pt, lab's figures); t went from 1.211 to 1.220. Only two days
+move.
+
+**2021-10-26: +0.597% becomes +0.922% (+32.5 bp).** This is rule 1.
+- On 2021-10-25, 119 universe keys lose their bars: 118 have only a 09:30 bar and AXP has none. That leaves 81
+  eligible.
+- 12 of the 20 picks drop out: BA, CCL, COP, DVN, F, FCX, GE, GNRC, NCLH, NUE, OXY, SPG. Their signals were 24 to
+  36 bp, and their nights averaged +58 bp.
+- 12 lower-ranked keys come in: A, ALGN, AMD, BKNG, ISRG, KLAC, MCHP, MU, NVDA, PYPL, QCOM, XLNX_20220214. Their
+  signals were 18 to 22 bp, and their nights averaged +115 bp (NVDA +3.55%).
+
+**2021-08-03: +0.33 bp under the lab's reading (+0.17 bp under mine).** This is rule 2.
+- Under 1.4, LB_20210802's position was "sold" at a zero-volume placeholder, 79.92, which is its own 08-02 close.
+- Under 1.5 the holding stops trading. The lab books no trade.
+
+**Changed signals, no changed picks.** BIIB's nights of 2020-11-06 and 2020-11-09 drop out of its signal, and so do
+DOW's 62 placeholder nights in the 2019 window. Neither stock reaches the top 20; BIIB's best rank afterwards is
+31st. The first three trades (the hand check) are unchanged.
+
+### Interpretation choices new in 1.5 (fixed before the comparison)
+
+1. **Rule 1 test.** A key-day passes if it has a traded 15-minute bar that starts at or after 15:00 (12:00 on an
+   early close) and before the session's end. That covers 30-minute bars n_bars-2 and n_bars-1.
+   - Alpaca's files hold 3,584 bars after 13:00 on the 2020-2021 early-close days. They lie outside the 7-bar
+     session and are ignored.
+   - The test applies only to key-days with a daily bar, counted after rule 2.
+2. **Rule 2.** Zero-volume rows are dropped when the file is read, before the corporate actions are derived.
+3. **Nights next to a zero-volume gap** are NaN, by section 2's formula. Counting the gap as one night instead
+   changes no pick.
+4. **A stopped holding** pays its purchase and no sale, and is cash from the purchase close (no T-bill deduction).
+   This is the one choice that differs from the lab.
+5. **The ex-date flag** on a day without a daily bar stays 0 (section 2: "1, 0, 0 on days without an event"). Under
+   1.5 this matters for one pick: with a NaN flag, LB_20210802 is not eligible on 2021-08-02.
+
+**Alternative readings under 1.5, saved before the comparison** (mean net a year, t, trades):
+- stopped holding booked as no trade: 21.311%, 1.2198, 10,079. **This is the lab's.**
+- stopped holding booked as a round trip: 21.309%, 1.2197, 10,080;
+- ex-date flag NaN on days without a bar: 21.288%, 1.2184;
+- rule 1 off (rule 2 only): 21.148%, 1.2109;
+- zero-volume gap counted as one night in the signal: unchanged;
+- as under 1.4:
+  - the v1.2 open charge: 7.61%, 0.43;
+  - no ex-date skip: 21.12%, 1.20;
+  - a position carried in from 2019-12-31: 21.64%, 1.24;
+  - close side only: 29.06%, 1.66;
+  - no T-bill subtraction: 21.50%, 1.23.
+
+### Cause of the one difference
+
+**This is an ambiguity in the written rules,** not a lab bug and not a coding error of mine. Section 4's
+stopped-trading rule and its 1.2 notes (E3 to E5) do not say what happens to a purchase made at the close of a key's
+last day with a bar.
+- **The lab's reading:** the holding ends at the price it was bought at, so there is no trade and no cost.
+- **My reading:** the closing-auction order was filled, since LB traded normally that day. Its cost is real and the
+  trade counts.
+- **Neither books the night's real return.** At the 2021-08-03 open, L Brands spun off Victoria's Secret and became
+  Bath & Body Works. The lab's data have no price for that holding.
+- **Size:** one trade at 1/20 of capital, 0.17 bp on one day, 0.0008 points a year.
+
+### Findings under 1.5
+
+1. **Item 3 of the 1.4-to-1.5 change list is wrong.** It says both rules "can only make results worse or leave them
+   unchanged".
+   - In the lab's own re-run every rule's after-cost mean rose:
+     - D06: 21.15% to 21.31%;
+     - D07: 22.63% to 22.78%;
+     - D08: 25.42% to 25.69%;
+     - D09: 34.07% to 34.08%.
+   - For D06 the mechanism is clear. Rule 1 removes eligible keys, so in a top-20 ranking the next keys move up, and
+     on 2021-10-25 the replacements had the better night.
+   - A fix that changes eligibility can move a ranking rule's result either way. The sentence should be corrected;
+     no number depends on it.
+2. **LB_20210802 was bought on the eve of a missed corporate action.**
+   - The draft skips any night that has "a dividend, split or spin-off at the next open". The 2021-08-03 spin-off and
+     rename appear in no data, so the skip could not fire. LB was bought under 1.4 and under 1.5.
+   - Skipping it would give 21.288%, via my NaN-flag reading, which buys the 21st key instead.
+   - Section 1b's list of checked spin-offs does not name Victoria's Secret. The corrections table, or the spell
+     logic, should mark it.
+3. **RCL on 2020-03-13 is caught by rule 1 but missing from the page's list.**
+   - Its 15-minute bars stop at 14:45 ET, yet it traded to the close: the last bar closed at 32.33 and the official
+     close was 28.94.
+   - The page lists 2021-10-25 (119 keys), 2022-01-26, 2022-03-08 and "one key-day in 2016-2019". For 2020-2021 I
+     find 119 on 2021-10-25, which agrees, plus RCL on 2020-03-13.
+   - No effect on D06 (RCL's signal was -14 bp). D07 and D09 read the 15:30 price, so they should be checked.
+4. **Still standing from the 1.4 audit:**
+   - "passes" is judged on mean > 0, while the draft's own Prediction asks for t ≥ 2.0. The net t is now 1.22; the
+     gross t is 2.11.
+   - `by_year` is a compounded return and is not labelled as one: 2021 shows 16.15% compounded against a 16.23% mean,
+     and 2020 shows 22.92% against 26.37%.
+   - `dropped_at_start` still reads 20.
+5. **Checked and fine:** the re-run's spread snapshot (21:36) is byte-identical to my input.
+
+**Not checked:** the look-ahead test, the lab's own twin draws, the field-wide SPA and Reality Check.
+
+## Under conventions 1.4 (the first audit, kept as written at about 21:07)
+
+The lab files this section compares against are now in `research/reports/league-4/round2-withdrawn/`.
+
+**Saved before that comparison.** 2026-11-29 20:56 PST, before `research/reports/` was opened:
+- JSON sha256 `fcf998a0ae8b24a1f119c4c4010c105d838164ffad4623bea47e2fdb9b2057a3`, since moved under `under_1_4`;
+- script sha256 `eeb5ec4f73fa122c7225a36e3ec52ac1dcbb7daf90e16ade3ae55a82bfb32bc0`.
+
+### Verdict
 
 **Reproduced exactly.** Every number in the lab's D06 row equals mine to floating-point rounding (relative
 differences of about 1e-14). The daily series agrees to 2.2e-16 on every session. There is no mismatch to explain.
@@ -33,7 +204,7 @@ There are three side findings below; none of them changes a number:
 - two report fields are labelled in a way that misleads;
 - the cache has data defects that D06 does not touch but other rules might.
 
-## Comparison table
+### Comparison table
 
 The lab's numbers are from `research/reports/league-4/round2.json`, `rows.D06`.
 
@@ -68,7 +239,7 @@ Secondary fields:
   4.98e-12 (2020-03-04), 4.91e-12 (2020-11-24), 4.91e-12 (2020-08-11), 4.89e-12 (2021-12-20) and 4.84e-12
   (2020-06-05). That is the CSV's rounding.
 
-## The first three trades by hand
+### The first three trades by hand
 
 The check reads raw CSV lines with `csv` and `gzip` only; it does not use the panel arrays.
 - **Trades:** the three top-ranked picks at the close of 2020-01-02, each sold at the open of 2020-01-03.
@@ -90,7 +261,7 @@ The check reads raw CSV lines with `csv` and `gzip` only; it does not use the pa
 - **Rank cutoff:** 20th was CMCSA at 13.380 bp; 21st was EA_20260804 at 13.352 bp.
 - **The whole day 2020-01-03:** net -1.47486%, gross -1.41428%, cost 6.10 bp. The lab's value is -0.01474856508.
 
-## Interpretation choices (each fixed before the lab's numbers were read)
+### Interpretation choices (each fixed before the lab's numbers were read)
 
 1. **Universe.**
    - U = 1 when the key is in the top-200 list for d's month and its spell covers d.
@@ -145,7 +316,7 @@ The check reads raw CSV lines with `csv` and `gzip` only; it does not use the pa
 
 The baseline reading is the one that matched.
 
-## Findings (none changes D06's round-2 numbers)
+### Findings (none changes D06's round-2 numbers)
 
 1. **"Passes" depends on which written rule governs. This is an ambiguity in the written rules, not a code bug, but
    it decides the verdict.**

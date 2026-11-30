@@ -346,3 +346,7 @@ unknown parameters. The rule gets the rules view only.
 2. **The fill when a day has a daily bar but no traded bar** (section 2, `fill()`): with no trade anywhere in the day,
    the price is the official open, as the engine always did. (The D08 re-audit read "the official close" there; the
    difference was 5e-8 a year.)
+3. **A purchase at the close of a key's last real session** (the session before it stops trading, section 4) is no
+   trade: the holding would end at that same close, so nothing is bought, charged or counted. This is what the engine
+   does; the D06 re-audit read it the other way (one trade, 2021-08-02, L Brands' last session before its
+   Bath & Body Works rename; 0.17 bp on one day).

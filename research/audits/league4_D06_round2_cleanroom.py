@@ -3,12 +3,18 @@
 
 Scored sessions 2020-01-02 .. 2021-12-31, history from 2016-01-04, starting flat.
 Written from: research/drafts/league-4/D06-night-winners-one-year.md, D04-night-winners-at-night.md,
-RECONCILIATION.md (D04 items 1-4, D06 item 1 only), research/CONVENTIONS-STOCKS.md v1.4 sections 1-6,
+RECONCILIATION.md (D04 items 1-4, D06 item 1 only), research/CONVENTIONS-STOCKS.md sections 1-6 and its change
+lists (v1.4; v1.5 adds two data rules, implemented from the page's 1.4-to-1.5 list only),
 research/CONVENTIONS.md (T-bill, Newey-West). Plain pandas/numpy; qlab is not imported.
 Lockbox: every table is cut at 2021-12-31 straight after it is read.
 
-Usage: .venv/bin/python research/audits/league4_D06_round2_cleanroom.py
-Writes research/audits/league4_D06_round2_cleanroom.json
+Usage: .venv/bin/python research/audits/league4_D06_round2_cleanroom.py [--conventions 1.4|1.5] [--twins N]
+  default 1.5. Writes research/audits/league4_D06_round2_cleanroom.json: the 1.5 results at the top level,
+  the 1.4 results (the first audit) under "under_1_4".
+v1.5 rule 1: a key-day with a daily bar but no traded bar at or after 30-minute bar n_bars-2 (15:00; 12:00 on an
+  early close) has all its bars missing, so P(d,k) is undefined; daily open and close stay.
+v1.5 rule 2: a daily bar with zero volume is no daily bar (no trade that day; a held weight is carried; the move
+  across the gap is counted at the next real session; section 4's stopped-trading rule applies).
 """
 import json
 import math
@@ -30,6 +36,9 @@ PICKS = 20
 MIN_PRESENT = math.ceil(0.95 * WINDOW - 1e-9)   # 240 (RECONCILIATION D04 item 2: guard against fp error)
 FLOOR_BP = 0.15
 EXTRA_BP = 0.35
+CONV = sys.argv[sys.argv.index('--conventions') + 1] if '--conventions' in sys.argv else '1.5'
+assert CONV in ('1.4', '1.5'), CONV
+V15 = CONV == '1.5'
 
 # --------------------------------------------------------------------------------------------
 # Sessions, early closes
@@ -122,6 +131,7 @@ DIV = np.zeros((D, K))
 SPIN = np.zeros((D, K))
 HASBAR = np.zeros((D, K), dtype=bool)
 events = []
+ZERO_VOL = []
 for k in KEYS:
     j = kpos[k]
     dd = pd.read_csv(os.path.join(ROOT, f'data/cache/stocks/daily/{k}.csv.gz'))
@@ -132,6 +142,11 @@ for k in KEYS:
     aa = aa[aa['date'] <= LOCK]
     dd = dd.merge(aa[['date', 'c_all']], on='date', how='left').sort_values('date').reset_index(drop=True)
     dd = dd[dd['date'] >= HIST_FROM].reset_index(drop=True)
+    if V15:                                   # rule 2: a zero-volume daily bar is no daily bar
+        zv = dd['v'] == 0
+        for x in dd.loc[zv, 'date']:
+            ZERO_VOL.append((k, str(x.date())))
+        dd = dd[~zv].reset_index(drop=True)
     pos = dd['date'].map(day_pos)
     assert pos.notna().all(), k
     pos = pos.astype(int).values
@@ -180,7 +195,8 @@ EXDATE_NAN[~HASBAR] = np.nan     # alternative reading: no daily bar -> unknown 
 # --------------------------------------------------------------------------------------------
 # P(d,k): any trade in 30-minute bars 0..L(d) = 15-minute bars starting before 15:30 (12:30 early)
 # --------------------------------------------------------------------------------------------
-PFIN = np.zeros((D, K), dtype=bool)
+PFIN = np.zeros((D, K), dtype=bool)      # a trade in 30-minute bars 0..L(d), L(d) = n_bars - 2
+LATE = np.zeros((D, K), dtype=bool)      # a trade in 30-minute bar n_bars-2 or later (v1.5 rule 1)
 for k in KEYS:
     j = kpos[k]
     for y in (2020, 2021):
@@ -194,10 +210,19 @@ for k in KEYS:
         b = b[(b['date'] <= LOCK) & b['c'].notna() & (b['v'] > 0)]
         b = b[b['date'].isin(day_pos.keys())]
         b = b[b['mins'] >= 570]
-        cut = np.where(b['date'].isin(early), 570 + 30 * (7 - 1), 570 + 30 * (13 - 1))   # bars 0..L(d)
-        b = b[b['mins'] < cut]
-        for d in b['date'].unique():
+        nb = np.where(b['date'].isin(early), 7, 13)
+        endP = 570 + 30 * (nb - 1)               # end of bar L(d): 15:30 (12:30 on an early close)
+        late0 = 570 + 30 * (nb - 2)              # start of bar n_bars - 2: 15:00 (12:00)
+        sess_end = 570 + 30 * nb                 # 16:00 (13:00); later prints are outside the session
+        m = b['mins'].values
+        for d in b.loc[m < endP, 'date'].unique():
             PFIN[day_pos[d], j] = True
+        for d in b.loc[(m >= late0) & (m < sess_end), 'date'].unique():
+            LATE[day_pos[d], j] = True
+PFIN_14 = PFIN.copy()
+RULE1 = HASBAR & ~LATE                   # read only on 2020-2021 sessions, where the bars were loaded
+if V15:
+    PFIN = PFIN & ~RULE1
 
 # --------------------------------------------------------------------------------------------
 # T-bill
@@ -245,10 +270,13 @@ def side_cost(key, i):
     return (max(FLOOR_BP, hs) + EXTRA_BP) * 1e-4, src
 
 
+
 # --------------------------------------------------------------------------------------------
 # Picks at the close of each scored session with a next session
 # --------------------------------------------------------------------------------------------
-def make_picks(exflag):
+def make_picks(exflag, pfin=None, s_arr=None):
+    pfin = PFIN if pfin is None else pfin
+    s_arr = S if s_arr is None else s_arr
     picks = {}
     elig_n = {}
     for i in range(i_s0, i_s1 + 1):
@@ -256,39 +284,106 @@ def make_picks(exflag):
             picks[i] = []
             elig_n[i] = 0
             continue
-        el = U[i] & PFIN[i] & np.isfinite(S[i]) & (exflag[i + 1] == 0)
+        el = U[i] & pfin[i] & np.isfinite(s_arr[i]) & (exflag[i + 1] == 0)
         idx = np.where(el)[0]
-        order = sorted(idx, key=lambda j: (-S[i, j], KEYS[j]))
+        order = sorted(idx, key=lambda j: (-s_arr[i, j], KEYS[j]))
         picks[i] = [KEYS[j] for j in order[:PICKS]]
         elig_n[i] = len(idx)
     return picks, elig_n
 
 
-def run(picks, cost_mult=1.0):
-    rows = []
-    anomalies = []
-    for i in range(i_s0, i_s1 + 1):
-        g = 0.0
-        cb = 0.0
-        cs = 0.0
-        held = picks.get(i - 1, []) if i - 1 >= i_s0 else []
-        for k in held:
+def signal(nightx):
+    finx = np.isfinite(nightx)
+    nzx = np.where(finx, nightx, 0.0)
+    cn = np.vstack([np.zeros((1, K)), np.cumsum(finx, axis=0)])
+    cs_ = np.vstack([np.zeros((1, K)), np.cumsum(nzx, axis=0)])
+    out_ = np.full((D, K), np.nan)
+    for i in range(D):
+        a = max(0, i - WINDOW + 1)
+        c_ = cn[i + 1] - cn[a]
+        out_[i] = np.where(c_ >= MIN_PRESENT, (cs_[i + 1] - cs_[a]) / np.where(c_ > 0, c_, 1), np.nan)
+    return out_
+
+
+def run(picks, cost_mult=1.0, stop_rule='buy_cost_only', buy_cost=None, sell_cost=None, rf_on=True,
+        sell_side=True, first_buy=None):
+    """Book every pick: bought at the close of session i, sold at the next official open it can be filled at.
+    Section 4 (with the 1.2 notes): a new weight in a key with no daily bar that day is zeroed; a held weight on a
+    session without a daily bar is carried with return 0 and the move across the gap is counted at the next real
+    session; no daily bar on 5 sessions in a row ends the holding at the close of its last day with a bar (cash from
+    then; at zero if that close is below half the close 20 sessions earlier, on the same share basis).
+    stop_rule says how such an ending is charged (the page does not say): 'buy_cost_only' (default: the purchase was
+    filled and is charged, the ending is not a fill), 'round_trip' (the ending also pays a sale), 'no_trade'."""
+    first_buy = i_s0 if first_buy is None else first_buy
+    bc = buy_cost or (lambda k, i: side_cost(k, i)[0])
+    sc = sell_cost or (lambda k, i: side_cost(k, i)[0])
+    rfn = RF_NIGHT if rf_on else np.zeros(D)
+    n = i_s1 - i_s0 + 1
+    g = np.zeros(n)
+    cb = np.zeros(n)
+    cs = np.zeros(n)
+    nh = np.zeros(n, dtype=int)
+    notes = []
+    trades = 0
+    w = 1.0 / PICKS
+    for i in range(first_buy, i_s1):
+        for k in picks.get(i, []):
             j = kpos[k]
-            w = 1.0 / PICKS
-            if not HASBAR[i - 1, j]:
-                anomalies.append((str(DAYS[i - 1].date()), k, 'no daily bar on the buy day'))
-            if not HASBAR[i, j] or not np.isfinite(NIGHT[i, j]):
-                anomalies.append((str(DAYS[i].date()), k, 'no bar or no night on the sale day'))
+            t = i + 1 - i_s0
+            if not HASBAR[i, j]:
+                notes.append((str(DAYS[i].date()), k, 'no daily bar on the buy day: new weight zeroed'))
                 continue
-            g += w * (NIGHT[i, j] - RF_NIGHT[i])
-            cb += w * side_cost(k, i - 1)[0] * cost_mult
-            cs += w * side_cost(k, i)[0] * cost_mult
-        night_net = g - cb
-        bar0 = -cs
-        net = (1 + night_net) * (1 + bar0) - 1
-        rows.append((DAYS[i], net, g, cb + cs, len(held)))
-    df = pd.DataFrame(rows, columns=['date', 'net', 'gross', 'cost', 'n_held']).set_index('date')
-    return df, anomalies
+            if HASBAR[i + 1, j]:
+                assert np.isfinite(NIGHT[i + 1, j]), (k, DAYS[i + 1])
+                trades += 1
+                g[t] += w * (NIGHT[i + 1, j] - rfn[i + 1])
+                cb[t] += w * bc(k, i) * cost_mult
+                if sell_side:
+                    cs[t] += w * sc(k, i + 1) * cost_mult
+                nh[t] += 1
+                continue
+            nxt = [x for x in range(i + 1, min(i + 6, D)) if HASBAR[x, j]]
+            if nxt:                                       # carried over the gap, sold at the next real open
+                m = nxt[0]
+                trades += 1
+                gap = O[m, j] / ((C[i, j] - DIV[m, j] - SPIN[m, j]) / SPLIT[m, j]) - 1
+                for x in range(i + 1, m):
+                    g[x - i_s0] += w * (0.0 - rfn[x])
+                    nh[x - i_s0] += 1
+                g[m - i_s0] += w * (gap - rfn[m])
+                nh[m - i_s0] += 1
+                cb[t] += w * bc(k, i) * cost_mult
+                if sell_side:
+                    cs[m - i_s0] += w * sc(k, m) * cost_mult
+                notes.append((str(DAYS[i].date()), k, f'carried over a session without a daily bar; sold at the '
+                              f'open of {DAYS[m].date()}, gap return {gap:.6f}'))
+                continue
+            if i + 5 >= D:                                # the gap runs into the panel's end: held to the end
+                trades += 1
+                for x in range(i + 1, D):
+                    g[x - i_s0] += w * (0.0 - rfn[x])
+                    nh[x - i_s0] += 1
+                cb[t] += w * bc(k, i) * cost_mult
+                notes.append((str(DAYS[i].date()), k, 'no daily bar to the end of the panel: held to the end'))
+                continue
+            spl = float(np.prod(SPLIT[i - 19:i + 1, j])) if i >= 20 else np.nan
+            c20 = C[i - 20, j] / spl if i >= 20 else np.nan
+            failed = not (np.isfinite(c20) and C[i, j] >= 0.5 * c20)
+            notes.append((str(DAYS[i].date()), k, 'stopped trading: no daily bar on the next 5 sessions; the holding '
+                          f'ends at the close of {DAYS[i].date()} ' + ('at zero (failure)' if failed else
+                          f'at that close ({C[i, j]:.2f}; 20 sessions earlier {c20:.2f})') + f'; booked {stop_rule}'))
+            if stop_rule == 'no_trade':
+                continue
+            trades += 1
+            cb[t] += w * bc(k, i) * cost_mult
+            if failed:
+                g[t] += w * (-1.0)
+            if stop_rule == 'round_trip' and sell_side:
+                cs[t] += w * sc(k, i) * cost_mult
+    net = (1 + (g - cb)) * (1 + (-cs)) - 1        # same order of operations as the first (1.4) audit
+    df = pd.DataFrame({'net': net, 'gross': g, 'cost': cb + cs, 'n_held': nh}, index=DAYS[i_s0:i_s1 + 1])
+    df.index.name = 'date'
+    return df, notes, trades
 
 
 def nw_t(x):
@@ -302,20 +397,20 @@ def nw_t(x):
     return x.mean() / math.sqrt(s / n), L
 
 
-def summary(df, picks):
+def summary(df, picks, trades):
     n = len(df)
     t, L = nw_t(df['net'].values)
     tg, _ = nw_t(df['gross'].values)
     m = df['net'].mean()
     sd1 = df['net'].std(ddof=1)
     sd0 = df['net'].std(ddof=0)
-    trades = sum(len(v) for v in picks.values())
     return {
         'first_session': str(df.index[0].date()), 'last_session': str(df.index[-1].date()),
         'sessions': n,
         'sessions_with_a_position': int((df['n_held'] > 0).sum()),
         'share_sessions_with_position': float((df['n_held'] > 0).mean()),
         'trades': trades,
+        'picks_made': int(sum(len(v) for v in picks.values())),
         'pick_sessions': int(sum(1 for v in picks.values() if v)),
         'mean_excess_annual': m * 252,
         'gross_mean_excess_annual': df['gross'].mean() * 252,
@@ -327,7 +422,6 @@ def summary(df, picks):
         'mean_daily_net_bp': m * 1e4, 'mean_daily_gross_bp': df['gross'].mean() * 1e4,
         'exposure_night_share_of_sessions': float((df['n_held'] / PICKS).mean()),
     }
-
 
 
 # --------------------------------------------------------------------------------------------
@@ -352,7 +446,7 @@ def hand_check(keys3, d0='2020-01-02', d1='2020-01-03'):
     for k in keys3:
         rows = {}
         for r in csv.DictReader(gzip.open(os.path.join(ROOT, f'data/cache/stocks/daily/{k}.csv.gz'), 'rt')):
-            if r['t'][:10] <= '2021-12-31':
+            if r['t'][:10] <= '2021-12-31' and not (V15 and float(r['v']) == 0):
                 rows[r['t'][:10]] = r
         alls = {}
         for r in csv.DictReader(gzip.open(os.path.join(ROOT, f'data/cache/stocks/daily_all/{k}.csv.gz'), 'rt')):
@@ -396,19 +490,18 @@ def hand_check(keys3, d0='2020-01-02', d1='2020-01-03'):
         })
     return res
 
-if __name__ == '__main__':
+
+def compute():
+    """Everything saved for one conventions version."""
     picks, elig_n = make_picks(EXDATE)
-    df, anomalies = run(picks)
-    summ = summary(df, picks)
-    df2, _ = run(picks, cost_mult=2.0)
+    df, notes, trades = run(picks)
+    summ = summary(df, picks, trades)
+    df2, _, _ = run(picks, cost_mult=2.0)
     summ['mean_excess_annual_costs_doubled'] = df2['net'].mean() * 252
     summ['t_hac_costs_doubled'] = nw_t(df2['net'].values)[0]
 
-    # sensitivity: NaN exdate flag on days with no daily bar
     picks_nan, _ = make_picks(EXDATE_NAN)
     diff_days = [str(DAYS[i].date()) for i in picks if picks[i] != picks_nan[i]]
-
-    # diagnostics
     cost_src = {}
     for i, ks in picks.items():
         for k in ks:
@@ -423,46 +516,49 @@ if __name__ == '__main__':
     n_picks = pd.Series({str(DAYS[i].date()): len(v) for i, v in picks.items()})
     distinct = sorted({k for v in picks.values() for k in v})
     key_counts = pd.Series([k for v in picks.values() for k in v]).value_counts()
-
+    r1 = (U & RULE1)[i_s0:i_s1 + 1]
+    r1_days = {str(DAYS[i_s0 + i].date()): int(v) for i, v in enumerate(r1.sum(1)) if v}
     out = {
         'rule': 'D06 night_winners_night_only, window 252, min 240, picks 20, ex-date nights skipped',
         'round': 'league-4 round 2 (scored 2020-01-02..2021-12-31, history from 2016-01-04, starting flat)',
-        'conventions': 'CONVENTIONS-STOCKS.md v1.4 (open side charged like the close: max(0.15, rest)+0.35 bp)',
+        'conventions': f'CONVENTIONS-STOCKS.md v{CONV} (open side charged like the close: max(0.15, rest)+0.35 bp)'
+                       + ('; v1.5 rules 1 and 2 applied' if V15 else ''),
         'summary': summ,
         'diagnostics': {
             'keys_in_scored_lists': K,
             'universe_size_min_max': [int(U[i_s0:i_s1 + 1].sum(1).min()), int(U[i_s0:i_s1 + 1].sum(1).max())],
-            'eligible_min_max': [int(min(v for i, v in elig_n.items() if i < i_s1)),
-                                 int(max(elig_n.values()))],
+            'eligible_min_max': [int(min(v for i, v in elig_n.items() if i < i_s1)), int(max(elig_n.values()))],
+            'eligible_on_2021_10_25': int(elig_n[day_pos[pd.Timestamp('2021-10-25')]]),
             'picks_per_session_counts': n_picks.value_counts().to_dict(),
-            'anomalies_no_bar_on_sale_day': anomalies,
+            'booking_notes': notes,
             'cost_source_counts_buy_side': cost_src,
             'universe_keys_with_bar_but_no_1530_price': pf_missing_with_bar,
+            'v15_rule1_universe_key_days_2020_2021_by_date': r1_days if V15 else 'not applied (1.4)',
+            'v15_rule2_zero_volume_bars_dropped': ({k: sum(1 for x in ZERO_VOL if x[0] == k) for k in sorted({x[0] for x in ZERO_VOL})}
+                                                   if V15 else 'not applied (1.4)'),
+            'v15_rule2_zero_volume_bars_from_2019': [x for x in ZERO_VOL if x[1] >= '2019-01-01' and x[0] != 'LB_20210802']
+                                                    + ([('LB_20210802', '2021-08-03 .. 2021-12-31')] if any(x[0] == 'LB_20210802' for x in ZERO_VOL) else []),
             'top20_slots_blocked_by_exdate': exdate_blocked,
             'pick_days_that_change_if_no_bar_flag_is_nan': diff_days,
             'distinct_keys_picked': len(distinct),
             'most_picked_keys': key_counts.head(25).to_dict(),
-            'derived_events_2019_2021': [e for e in events if e[1] >= '2018-12-01'][:0],  # filled below
             'corrections_applied': [e for e in events if e[5] == 'corrected'],
+            'splits_and_spinoffs_2018_12_to_2021': [e for e in events if e[1] >= '2018-12-01' and (e[2] != 1.0 or e[4] > 0)],
         },
         'daily': {str(d.date()): [float(a), float(b), float(c)] for d, a, b, c in
                   zip(df.index, df['net'], df['gross'], df['cost'])},
         'daily_columns': ['net_excess', 'gross_excess', 'cost'],
         'picks': {str(DAYS[i].date()): v for i, v in picks.items()},
     }
-    ev = [e for e in events if e[1] >= '2018-12-01' and (e[2] != 1.0 or e[4] > 0)]
-    out['diagnostics']['splits_and_spinoffs_2018_12_to_2021'] = ev
-    del out['diagnostics']['derived_events_2019_2021']
-    # ---- alternative readings, computed before any lab number was read ----
+
+    # ---- alternative readings (computed before the comparison of this version) ----
     sens = {}
 
-    def _q(name, dfx, pk):
-        t_, _ = nw_t(dfx['net'].values)
+    def _q(name, res, pk):
+        dfx, _, tr = res
         sens[name] = {'mean_excess_annual': dfx['net'].mean() * 252, 'gross_mean_excess_annual': dfx['gross'].mean() * 252,
-                      'cost_annual': dfx['cost'].mean() * 252, 't_hac': t_,
-                      'trades': sum(len(v) for v in pk.values())}
+                      'cost_annual': dfx['cost'].mean() * 252, 't_hac': nw_t(dfx['net'].values)[0], 'trades': tr}
 
-    # (a) open side at the quoted 09:31 'open' half-spread (conventions 1.0-1.2), close side at 'rest'
     def side_cost_open_quoted(key, i):
         op = spreads.get(key, {}).get('open', {})
         yrs = sorted(int(y) for y in op)
@@ -471,65 +567,51 @@ if __name__ == '__main__':
             hs = float(op[str(best)])
         else:
             hs = half_spread_bp(key, DAYS[i].year, O[i, kpos[key]])[0]
-        return (max(FLOOR_BP, hs) + EXTRA_BP) * 1e-4, 'open'
-    _sc = side_cost
-    def _run_open_quoted(pk):
-        rows = []
-        for i in range(i_s0, i_s1 + 1):
-            held = pk.get(i - 1, []) if i - 1 >= i_s0 else []
-            g = sum((NIGHT[i, kpos[k]] - RF_NIGHT[i]) / PICKS for k in held)
-            cb = sum(_sc(k, i - 1)[0] / PICKS for k in held)
-            cs = sum(side_cost_open_quoted(k, i)[0] / PICKS for k in held)
-            rows.append((DAYS[i], (1 + g - cb) * (1 - cs) - 1, g, cb + cs, len(held)))
-        return pd.DataFrame(rows, columns=['date', 'net', 'gross', 'cost', 'n_held']).set_index('date')
-    _q('open_side_quoted_0931_spread_v1.2', _run_open_quoted(picks), picks)
-    # (b) no ex-date skip
+        return (max(FLOOR_BP, hs) + EXTRA_BP) * 1e-4
+    _q('open_side_quoted_0931_spread_v1.2', run(picks, sell_cost=side_cost_open_quoted), picks)
     pk_b, _ = make_picks(np.zeros_like(EXDATE))
-    _q('no_exdate_skip', run(pk_b)[0], pk_b)
-    # (c) a position carried into 2020-01-02 (bought at the 2019-12-31 close), i.e. not starting flat
+    _q('no_exdate_skip', run(pk_b), pk_b)
     pk_c = dict(picks)
     i_prev = i_s0 - 1
     el = U[i_prev] & np.isfinite(S[i_prev]) & (EXDATE[i_prev + 1] == 0)
     pk_c[i_prev] = [KEYS[j] for j in sorted(np.where(el)[0], key=lambda j: (-S[i_prev, j], KEYS[j]))[:PICKS]]
-    def _run_from(pk, start_hold):
-        rows = []
-        for i in range(i_s0, i_s1 + 1):
-            held = pk.get(i - 1, []) if i - 1 >= start_hold else []
-            g = sum((NIGHT[i, kpos[k]] - RF_NIGHT[i]) / PICKS for k in held)
-            cb = sum(side_cost(k, i - 1)[0] / PICKS for k in held)
-            cs = sum(side_cost(k, i)[0] / PICKS for k in held)
-            rows.append((DAYS[i], (1 + g - cb) * (1 - cs) - 1, g, cb + cs, len(held)))
-        return pd.DataFrame(rows, columns=['date', 'net', 'gross', 'cost', 'n_held']).set_index('date')
-    _q('carried_in_from_2019_12_31_close_(P not checked on 2019-12-31)', _run_from(pk_c, i_prev), pk_c)
-    # (d) one side only (sale at the open free)
-    rows = []
+    _q('carried_in_from_2019_12_31_close_(P not checked on 2019-12-31)', run(pk_c, first_buy=i_prev), pk_c)
+    _q('close_side_only', run(picks, sell_side=False), picks)
+    _q('no_rf_subtraction', run(picks, rf_on=False), picks)
+    pk_f = {}
     for i in range(i_s0, i_s1 + 1):
-        held = picks.get(i - 1, []) if i - 1 >= i_s0 else []
-        g = sum((NIGHT[i, kpos[k]] - RF_NIGHT[i]) / PICKS for k in held)
-        cb = sum(side_cost(k, i - 1)[0] / PICKS for k in held)
-        rows.append((DAYS[i], g - cb, g, cb, len(held)))
-    _q('close_side_only', pd.DataFrame(rows, columns=['date', 'net', 'gross', 'cost', 'n_held']).set_index('date'), picks)
-    # (e) no T-bill subtraction (raw night returns)
-    rows = []
-    for i in range(i_s0, i_s1 + 1):
-        held = picks.get(i - 1, []) if i - 1 >= i_s0 else []
-        g = sum(NIGHT[i, kpos[k]] / PICKS for k in held)
-        cb = sum(side_cost(k, i - 1)[0] / PICKS for k in held)
-        cs = sum(side_cost(k, i)[0] / PICKS for k in held)
-        rows.append((DAYS[i], (1 + g - cb) * (1 - cs) - 1, g, cb + cs, len(held)))
-    _q('no_rf_subtraction', pd.DataFrame(rows, columns=['date', 'net', 'gross', 'cost', 'n_held']).set_index('date'), picks)
-    # (f) sessions with no 15:30 price allowed (P not required)
-    def _picks_noP():
-        pk = {}
-        for i in range(i_s0, i_s1 + 1):
-            if i + 1 >= D:
-                pk[i] = []
-                continue
-            el = U[i] & np.isfinite(S[i]) & (EXDATE[i + 1] == 0) & HASBAR[i]
-            pk[i] = [KEYS[j] for j in sorted(np.where(el)[0], key=lambda j: (-S[i, j], KEYS[j]))[:PICKS]]
-        return pk
-    pk_f = _picks_noP()
-    _q('P_not_required', run(pk_f)[0], pk_f)
+        if i + 1 >= D:
+            pk_f[i] = []
+            continue
+        el = U[i] & np.isfinite(S[i]) & (EXDATE[i + 1] == 0) & HASBAR[i]
+        pk_f[i] = [KEYS[j] for j in sorted(np.where(el)[0], key=lambda j: (-S[i, j], KEYS[j]))[:PICKS]]
+    _q('P_not_required', run(pk_f), pk_f)
+    if V15:
+        _q('v15_stopped_holding_booked_no_trade', run(picks, stop_rule='no_trade'), picks)
+        _q('v15_exdate_flag_nan_on_days_without_a_daily_bar', run(picks_nan), picks_nan)
+        _q('v15_stopped_holding_booked_round_trip', run(picks, stop_rule='round_trip'), picks)
+        pk_r2, _ = make_picks(EXDATE, pfin=PFIN_14)
+        _q('v15_rule_2_only_(rule 1 off)', run(pk_r2), pk_r2)
+        # rule 2 read for the signal as a gap night: the first real session after a zero-volume gap gets
+        # O / (last real close, adjusted) - 1 instead of NaN
+        ng = NIGHT.copy()
+        zv_set = {(kpos[k], day_pos[pd.Timestamp(x)]) for k, x in ZERO_VOL if k in kpos and pd.Timestamp(x) in day_pos}
+        for (j, i) in zv_set:
+            m = i + 1
+            while m < D and (j, m) in zv_set:
+                m += 1
+            p_ = i - 1
+            while p_ >= 0 and (j, p_) in zv_set:
+                p_ -= 1
+            if m < D and p_ >= 0 and HASBAR[m, j] and HASBAR[p_, j] and not np.isfinite(ng[m, j]):
+                ng[m, j] = O[m, j] / ((C[p_, j] - DIV[m, j] - SPIN[m, j]) / SPLIT[m, j]) - 1
+        s_g = signal(ng)
+        pk_g, _ = make_picks(EXDATE, s_arr=s_g)
+        _q('v15_zero_volume_gap_counted_as_one_night_in_the_signal', run(pk_g), pk_g)
+        out['diagnostics']['pick_days_changed_by_gap_night_reading'] = [str(DAYS[i].date()) for i in picks if picks[i] != pk_g[i]]
+        out['diagnostics']['pick_days_changed_by_rule_1'] = {str(DAYS[i].date()): {'out': sorted(set(pk_r2[i]) - set(picks[i])),
+                                                              'in': sorted(set(picks[i]) - set(pk_r2[i]))}
+                                                             for i in picks if picks[i] != pk_r2[i]}
     out['sensitivities_before_comparison'] = sens
 
     first = picks[i_s0]
@@ -542,21 +624,36 @@ if __name__ == '__main__':
         h['rank_on_d0'] = first.index(h['key']) + 1
     out['hand_check_first_three_trades'] = hc
     out['first_session_picks_with_S_bp'] = [(k, S[i_s0, kpos[k]] * 1e4) for k in first]
-    if os.path.exists(OUT_JSON):                 # keep the sections appended after the comparison
-        _old = json.load(open(OUT_JSON))
-        for _k in ('comparison_after_saving', 'extra_twin_check_after_comparison'):
-            if _k in _old:
-                out[_k] = _old[_k]
+    return out
+
+
+def save(out):
+    """1.5 results go to the top level; 1.4 results under 'under_1_4'. Sections appended after a comparison
+    (comparison_after_saving, extra_twin_check_after_comparison) are kept on a rerun."""
+    old = json.load(open(OUT_JSON)) if os.path.exists(OUT_JSON) else {}
+    keep_keys = ('comparison_after_saving', 'extra_twin_check_after_comparison')
+    if V15:
+        new = {'conventions_version_of_top_level': '1.5', **out}
+        for k_ in keep_keys:
+            if k_ in old:
+                new[k_] = old[k_]
+        if 'under_1_4' in old:
+            new['under_1_4'] = old['under_1_4']
+    else:
+        prev = old.get('under_1_4', {})
+        for k_ in keep_keys:
+            if k_ in prev:
+                out[k_] = prev[k_]
+        new = dict(old)
+        new['under_1_4'] = out
     with open(OUT_JSON, 'w') as f:
-        json.dump(out, f, indent=1, default=str)
-    print(json.dumps(summ, indent=1))
-    print(json.dumps({k: v for k, v in out['diagnostics'].items() if k not in ('most_picked_keys',)}, indent=1, default=str)[:6000])
+        json.dump(new, f, indent=1, default=str)
 
 
 # --------------------------------------------------------------------------------------------
-# EXTRA (added after the comparison; does not change any number above): an independent stock-swap twin,
-# written from CONVENTIONS-STOCKS.md section 9 only (qlab/stocks/twins.py was not read). Not deciding.
-#   python league4_D06_round2_cleanroom.py --twins 200
+# EXTRA (added after the first comparison; not deciding): an independent stock-swap twin, written from
+# CONVENTIONS-STOCKS.md section 9 only (qlab/stocks/twins.py was not read).
+#   python league4_D06_round2_cleanroom.py [--conventions 1.4|1.5] --twins 200
 # --------------------------------------------------------------------------------------------
 def twin_check(n_twins=200, seed=11):
     picks, _ = make_picks(EXDATE)
@@ -565,11 +662,11 @@ def twin_check(n_twins=200, seed=11):
     for i in range(60, D):
         w = tot[i - 60:i]
         ok = np.isfinite(w).sum(0) >= 40
-        sd = np.nanstd(w, axis=0, ddof=1)
+        with np.errstate(all='ignore'):
+            sd = np.nanstd(w, axis=0, ddof=1)
         VOL[i] = np.where(ok, sd, np.nan)
-    rule_daily, _ = run(picks)
+    rule_daily, _, _ = run(picks)
     rule_mean = rule_daily['net'].mean()
-    # per scored decision day: eligible keys by quintile, the rule's demand per quintile
     plan = {}
     for i in range(i_s0, i_s1):
         uni = np.where(U[i])[0]
@@ -585,8 +682,11 @@ def twin_check(n_twins=200, seed=11):
     rng = np.random.default_rng(seed)
     means = []
     fallback = 0
+    no_next_bar = 0
     for t in range(n_twins):
-        net = np.zeros(i_s1 - i_s0 + 1)
+        gd = np.zeros(i_s1 - i_s0 + 1)
+        cbd = np.zeros(i_s1 - i_s0 + 1)
+        csd = np.zeros(i_s1 - i_s0 + 1)
         for i in range(i_s0, i_s1):
             groups, need = plan[i]
             taken = set()
@@ -603,27 +703,52 @@ def twin_check(n_twins=200, seed=11):
                 k2 = cand[int(rng.integers(len(cand)))]
                 taken.add(k2)
                 keys_t.append(k2)
-            g_ = cb = cs = 0.0
-            for k2 in keys_t:
-                j = k2
-                nt = NIGHT[i + 1, j]
-                g_ += ((nt if np.isfinite(nt) else 0.0) - RF_NIGHT[i + 1]) / PICKS
-                cb += side_cost(KEYS[j], i)[0] / PICKS
-                cs += side_cost(KEYS[j], i + 1)[0] / PICKS if HASBAR[i + 1, j] else 0.0
-            net[i + 1 - i_s0] = (1 + g_ - cb) * (1 - cs) - 1
+            for j in keys_t:                                       # section 4 booking, as for the rule
+                t_ = i + 1 - i_s0
+                cbd[t_] += side_cost(KEYS[j], i)[0] / PICKS
+                if HASBAR[i + 1, j]:
+                    gd[t_] += (NIGHT[i + 1, j] - RF_NIGHT[i + 1]) / PICKS
+                    csd[t_] += side_cost(KEYS[j], i + 1)[0] / PICKS
+                    continue
+                no_next_bar += 1
+                nxt = [x for x in range(i + 1, min(i + 6, D)) if HASBAR[x, j]]
+                if nxt:                                            # carried; the gap is counted at the next bar
+                    m = nxt[0]
+                    for x in range(i + 1, m):
+                        gd[x - i_s0] += (0.0 - RF_NIGHT[x]) / PICKS
+                    gap = O[m, j] / ((C[i, j] - DIV[m, j] - SPIN[m, j]) / SPLIT[m, j]) - 1
+                    gd[m - i_s0] += (gap - RF_NIGHT[m]) / PICKS
+                    csd[m - i_s0] += side_cost(KEYS[j], m)[0] / PICKS
+                elif i + 5 < D:                                     # stopped trading: ends at the close of i
+                    c20 = C[i - 20, j] / float(np.prod(SPLIT[i - 19:i + 1, j]))
+                    if not (np.isfinite(c20) and C[i, j] >= 0.5 * c20):
+                        gd[t_] += -1.0 / PICKS
+        net = (1 + (gd - cbd)) * (1 + (-csd)) - 1
         means.append(net.mean())
     means = np.array(means)
-    return {'n_twins': n_twins, 'seed': seed, 'rule_mean_annual': rule_mean * 252,
+    return {'conventions': CONV, 'n_twins': n_twins, 'seed': seed, 'rule_mean_annual': rule_mean * 252,
             'twin_mean_annual': float(means.mean() * 252), 'twin_p95_annual': float(np.quantile(means, 0.95) * 252),
             'twin_max_annual': float(means.max() * 252),
             'p_value': float((1 + (means >= rule_mean).sum()) / (1 + n_twins)), 'quintile_fallbacks': fallback,
+            'twin_nights_without_a_next_bar': no_next_bar,
             'rule_picks_by_quintile_1_to_5_unknown': [sum(n_.count(g) for _, (gr, n_) in plan.items()) for g in (0, 1, 2, 3, 4, -1)]}
 
 
-if __name__ == '__main__' and '--twins' in sys.argv:
-    res = twin_check(int(sys.argv[sys.argv.index('--twins') + 1]))
-    o = json.load(open(OUT_JSON))
-    o['extra_twin_check_after_comparison'] = res
-    with open(OUT_JSON, 'w') as f:
-        json.dump(o, f, indent=1, default=str)
-    print(json.dumps(res, indent=1))
+if __name__ == '__main__':
+    if '--twins' in sys.argv:
+        res = twin_check(int(sys.argv[sys.argv.index('--twins') + 1]))
+        o = json.load(open(OUT_JSON))
+        if V15:
+            o['extra_twin_check_after_comparison'] = res
+        else:
+            o.setdefault('under_1_4', {})['extra_twin_check_after_comparison'] = res
+        with open(OUT_JSON, 'w') as f:
+            json.dump(o, f, indent=1, default=str)
+        print(json.dumps(res, indent=1))
+    else:
+        out = compute()
+        save(out)
+        print(json.dumps(out['summary'], indent=1))
+        print(json.dumps({k: v for k, v in out['diagnostics'].items()
+                          if k not in ('most_picked_keys', 'corrections_applied', 'splits_and_spinoffs_2018_12_to_2021')},
+                         indent=1, default=str)[:5000])
