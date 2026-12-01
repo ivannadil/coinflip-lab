@@ -341,6 +341,40 @@ class TradingHoursResidualReversal(_ResidualReversal):
             raise ValueError(f"{self.name}: component must be 'trading_hours'")
 
 
+class TradingHoursResidualReversalNews(TradingHoursResidualReversal):
+    """R001 (research/bank/bank.yaml; card research/drafts/bank/R001-news-filter.md): D09's rule with one change.
+    A key that filed an 8-K with any of `news_items` counted for one of the last `news_sessions` sessions (today's up
+    to its 15:30 cut included; qlab/stocks/news.py) is not eligible that session: it is neither bought nor renewed.
+    Everything else is TradingHoursResidualReversal's. "any" stands for an 8-K of any item."""
+    name = "trading_hours_residual_reversal_news"
+    defaults = {**TradingHoursResidualReversal.defaults, "news_items": ("2.02", "4.02", "5.02"), "news_sessions": 5}
+    FLAGS = {"2.02": "sec_202", "4.02": "sec_402", "5.02": "sec_502", "any": "sec_any"}
+
+    def __init__(self, **params):
+        super().__init__(**params)
+        items = tuple(str(i) for i in self.params["news_items"])
+        if not items or any(i not in self.FLAGS for i in items) or ("any" in items and len(items) > 1):
+            raise ValueError(f"{self.name}: news_items must be some of 2.02, 4.02, 5.02, or 'any' alone")
+        if int(self.params["news_sessions"]) < 1:
+            raise ValueError(f"{self.name}: news_sessions must be at least 1")
+        self.params["news_items"] = list(items)
+
+    def news(self, panel) -> np.ndarray:
+        """D x K: True where the key filed a listed 8-K counted for one of the last news_sessions sessions."""
+        D, K = panel.U.shape
+        hit = np.zeros((D, K), dtype=np.int64)
+        for item in self.params["news_items"]:
+            hit |= (_known(panel, self.FLAGS[item], self.name) > 0).astype(np.int64)
+        w = int(self.params["news_sessions"])
+        total = np.cumsum(hit, axis=0)
+        recent = total.copy()
+        recent[w:] -= total[:-w]
+        return recent > 0
+
+    def _extra_eligible(self, panel, R_f, n_f, O_f, C_f, P_f):
+        return ~self.news(panel)
+
+
 # ====================================================================================================== D02
 class RSI2PullbackUptrend(StockStrategy):
     """D02: Connors' two-session RSI pullback in an uptrend, on a total-return index; buy at the close (or, in the
@@ -706,10 +740,14 @@ class PredictedDividendRunUp(StockStrategy):
 # ====================================================================================================== registry
 REGISTRY = {cls.name: cls for cls in (SectorResidualReversal, RSI2PullbackUptrend, DividendRunUp,
                                        NightWinnersNightOnly, TradingHoursResidualReversal, PredictedDividendRunUp)}
+# the improvement bank's rule changes (research/bank): each a new class with its own card, never an edit of a league-4
+# rule that a bot runs
+BANK_RULES = {cls.name: cls for cls in (TradingHoursResidualReversalNews,)}
 
 
 def make(strategy_name: str, params: dict | None = None) -> StockStrategy:
     """The rule a draft names (its `strategy` field), with its params (a neighbour's already merged in)."""
-    if strategy_name not in REGISTRY:
-        raise KeyError(f"no league-4 rule {strategy_name!r}; known: {sorted(REGISTRY)}")
-    return REGISTRY[strategy_name](**dict(params or {}))
+    known = {**REGISTRY, **BANK_RULES}
+    if strategy_name not in known:
+        raise KeyError(f"no league-4 or bank rule {strategy_name!r}; known: {sorted(known)}")
+    return known[strategy_name](**dict(params or {}))

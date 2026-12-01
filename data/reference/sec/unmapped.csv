@@ -1,0 +1,3 @@
+key,ticker,reason
+FRC_20230503,FRC,"First Republic Bank filed its reports with the FDIC, not the SEC (CIK 1132979 has no filings in these years)"
+SBNY_20230314,SBNY,"Signature Bank filed its reports with the FDIC, not the SEC (the SEC's Signature Bank Corp, CIK 1288784, is another entity with no filings in these years)"

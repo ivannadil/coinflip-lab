@@ -69,7 +69,9 @@ KEY_FIELDS = (*DAILY_FIELDS, *ACTION_FIELDS, *UNIVERSE_FIELDS)        # every D 
 FUNDS = tuple(store.UNIVERSE)                                            # the 21 funds
 SECTOR_FUNDS = ("XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY")
 CALENDAR_FLAGS = ("early_close", "fomc", "cpi", "empsit", "opex", "month_end")
-READ_AHEAD = {"exdate": 5, "added": 2, "removed": 2}                    # sessions a per-key flag may be read ahead
+READ_AHEAD = {"exdate": 5, "added": 2, "removed": 2,                   # sessions a per-key flag may be read ahead
+              # SEC 8-K filings (qlab/stocks/news.py, R001): never ahead; a filing counts from its acceptance time
+              "sec_202": 0, "sec_402": 0, "sec_502": 0, "sec_any": 0}
 SECTOR_WINDOW = 120              # sessions of returns behind each month's sector
 SECTOR_MIN_COMMON = 80           # sessions in common needed for a sector
 MAX_PANEL_BYTES = 3 * 2 ** 30    # the builder refuses a panel that would need more
