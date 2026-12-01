@@ -27,7 +27,9 @@ fresh:
     universe: ranks201-400        # the month's S&P 500 members ranked 201 to 400 by the same dollar-volume rule
     from: '2016-04-01'
     to: '2026-11-27'
-    status: needs a download (15-minute bars and quote samples for about 300 stocks); never looked at by league 4
+    status: looked at once on 2026-12-01 (E001, D09 unchanged; R001, D09 with the 8-K filter; one batch). Spent for
+      D09 and every change of it from then on; the guard reads those looks from bank.yaml. Still unseen by every other
+      rule
   - id: live-from-2026-11-30
     universe: top200
     from: '2026-11-30'

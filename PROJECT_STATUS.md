@@ -1,7 +1,8 @@
 # Project status
 
-Last updated: 2026-11-30, morning (the stock bot's first live day; the review's fixes and the improvement bank
-on the owner's "Yes, fix them"). Read `RESEARCH_LOG.md` from 2026-11-29 on.
+Last updated: 2026-12-01, about 00:45 Pacific (R001, the SEC 8-K news filter, built; E001 and R001 looked at once
+each: neither passed). Read `RESEARCH_LOG.md` from 2026-11-29 on. The work is on the branch `research-loop` in the
+second checkout (`~/coinflip-lab-loop`), not merged into this folder and not pushed.
 Everything is paper trading.
 
 ## Where things stand in one paragraph
@@ -272,6 +273,24 @@ mechanism. H007's edge is steady outside volatile markets.
 - **The Saturday sprint** now runs the critic, works the improvement bank and, on the first Saturday of each month,
   the portfolio review (owner's yes; `docs/IMPROVEMENT-LOOP.md`). This Saturday, 2026-12-05, is the first of the month.
 
+## 2026-12-01 (after midnight): R001 built; E001 and R001 looked at once each, and neither passed
+
+On the owner's word before he went to sleep ("keep running and take your time, accept everything automatically using
+your best judgement"), the session building R001 took the two steps that waited on his yes: the SEC download and the
+batch look. Details in `RESEARCH_LOG.md`; the decisions are written down there and in `research/bank/E001-plan.md`.
+- **SEC data** (`data/reference/sec/`): every ranked key's company (695 of 697; First Republic and Signature Bank
+  reported to the FDIC) and 89,608 8-K filings with their acceptance times, from data.sec.gov with a generic program
+  name (287 MB as served, 43 MB stored, in `data/cache/sec/`).
+- **R001** (card `research/drafts/bank/R001-news-filter.md`, committed before any result after the literature scout):
+  D09 without stocks that filed an 8-K with item 2.02, 4.02 or 5.02 in the formation week. Code, look-ahead tests
+  and a clean-room check of the filter's inputs (600 of 600 answers agreed). Full suite: 1,903 passed, 1 skipped.
+- **E001** (D09 unchanged on S&P 500 ranks 201 to 400, 2016-04 to 2026-11): **did not pass.** +10.15% a year after
+  costs over cash, its twins +9.48%, twin p 0.339, t 1.27, beta 1.17. D09 stays UNPROVEN; the live test continues.
+- **R001**: **rejected.** +12.23% a year, its twins +9.79%, twin p 0.092 (bar 0.05), t 1.55 (bar 3); the four
+  neighbours agreed. Beside it: +2.08% a year over D09 on the same stocks, t 1.45, within luck.
+- Ranks 201 to 400 are now spent for D09 and every change of it. R002 to R004 can be tested only on live data. The
+  next change of D09 needs p at most 0.025 and t at least 3 (four changes left).
+
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
@@ -285,8 +304,11 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
      --owner-yes` restarts it, on your word only.
    - Three decisions are yours:
      - the S&P 500 member list ends 2026-08-18 (a 5.5 MB download from GitHub);
-     - E001, the test of D09 on stocks it has never seen (about 0.3 to 0.5 GB from Alpaca's data API);
-     - whether to keep running an unproven rule at all.
+     - ~~E001, the test of D09 on stocks it has never seen~~ looked at on 2026-12-01: it did not pass (twin p 0.339);
+     - whether to keep running an unproven rule at all (now failed twice on fresh evidence: the top 200's final, p
+       0.078, and E001, p 0.339; its own plan keeps it running UNPROVEN unless p is above 0.5);
+     - whether to merge the branch `research-loop` (R001's code and data, E001 and R001's reports) into this folder and
+       push it. Nothing in it changes what the stock bot does.
 1. **Keep the Mac awake at the decision times.** Plugged in, lid open, Claude app running. The window that
    matters most is 12:20 to 12:45 Pacific on trading days (09:20 to 09:45 on an early-close day such as
    11-27); the pre-open window is 05:30 to 06:18. A missed window is logged and skipped. A bot needs at
@@ -320,6 +342,11 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
     `qlab noise-test`.
 
 ## Next (for the next working session)
+
+00. **After the batch look (2026-12-01).** On the owner's yes, fast-forward this folder to `research-loop` (outside
+    12:20 to 14:00 Pacific; the branch's full suite passed), then update `~/Desktop/Claude/coinflip-lab/START-HERE.md`
+    and the report page with E001 and R001. Ranks 201 to 400 are spent for D09: its only fresh evidence now is its own
+    live record.
 
 0. **The stock bot's first week.**
    - Read `qlab stockbot status` each evening: the phases, the self-checks, the incidents. Also read

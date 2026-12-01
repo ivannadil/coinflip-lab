@@ -603,3 +603,73 @@ Lessons are in `research/memory/lessons.yaml`.
 - The one missing year the fix added (COO 2016) and four spread windows were fetched from the live folder, where the
   keys are read: the second checkout has none, and its first try wrote twelve empty quote rows that were removed
   before they could pass for samples.
+
+## 2026-11-30 (night) to 2026-12-01: R001, the SEC 8-K news filter, built; E001 and R001 looked at once each
+
+- **The owner's word.** At about 22:50 Pacific, going to sleep, the owner wrote to the session building R001: "keep
+  running and take your time, accept everything automatically using your best judgement". Two steps were waiting on
+  his yes: the SEC download and the batch look. The session took his word as that yes for both, wrote each call down
+  (here, in `data/reference/sec/README.md` and in `research/bank/E001-plan.md`), and kept the other limits: nothing
+  pushed, nothing merged into the live folder, no heavy run between 12:20 and 14:00.
+- **The SEC data, 22:51 to 23:14** (`data/reference/sec/README.md`). data.sec.gov's company files and EDGAR's entity
+  search answer a generic program name with no email; www.sec.gov refused it (HTTP 403), so nothing uses it. 2,081
+  requests, 287 MB as served, 43 MB gzipped in the cache, at most five a second.
+  - Every key of the top 200 and of ranks 201 to 400 was matched to its SEC company and checked against that
+    company's own filings over its ranked months: 695 of 697. First Republic Bank and Signature Bank reported to the
+    FDIC, so they have nothing to read (65 band stock-months of 25,600).
+  - The checks caught tickers now used by other companies (SE, BBT, PARA, SATS, LB, STI, APC, ADT, SNDK, and the
+    pre-2017 DD and DOW), companies that changed their SEC registrant inside the tested months (Disney, Cigna,
+    Broadcom, Fox, Apache, Bunge, BlackRock, Exxon Mobil, Xerox, WestRock, Baker Hughes, and Johnson Controls, whose
+    number was Tyco's until 2016), and one wrong number of the session's own (Praxair).
+  - 89,608 8-K filings with their acceptance times, which are UTC: item 2.02 results cluster at 06:00 to 09:30 (51.7%)
+    and 16:00 to 17:30 (40.8%) New York time.
+- **The literature scout first** (`research/papers/2026-11-30-reversal-after-news-and-sec-filings.md`). Reversal is
+  weaker after news (ALIVE as a direction, to about 2020, mostly in small stocks); post-earnings drift in large US
+  stocks is DEAD since about 2006-10; most news lands overnight, outside D09's trading-hours signal; drift after 4.02
+  and 5.02 filings is CONTESTED. A weak prior.
+- **R001's card** (commit 2e714ef, `research/drafts/bank/R001-news-filter.md`), before any result: D09 with one change,
+  eligibility. A stock with an 8-K of item 2.02, 4.02 or 5.02 counted for one of the five formation sessions is
+  neither bought nor renewed. A filing counts from the first 15:30 cut after its acceptance (12:30 on an early close).
+  Neighbours: results only, any 8-K, three sessions, ten sessions. Judged only by the bank's bar: twin p at most 0.05
+  (R001 is D09's first rule-lane trial), t at least 3, the neighbours agreeing.
+- **The code** (commit c795b67): `qlab/data/sec.py` (the fetcher and the map), `qlab/stocks/news.py` (the session rule
+  and the flags, read-ahead 0 in the look-ahead test), the class `trading_hours_residual_reversal_news` (kept out of
+  league 4's registry), `qlab/research/r001.py` (`qlab r001 check|run`). The tests check every committed filing against
+  its session's cut, that moving, removing or adding filings after a moment never changes a decision before it, that a
+  planted rule reading the next session's filings fails the look-ahead test, and that the runner records its look
+  before computing and never computes it twice.
+- **A clean-room check before the look** (commit da2391c, `research/audits/R001-filter-cleanroom.md`): an independent
+  auditor rebuilt the filter's inputs from the card and the SEC files alone for 120 edge-case stock-days, the baseline
+  and the four neighbours. All 600 answers agreed with the lab's code. The card now writes down the two readings it
+  asked for, both what the code already did.
+- **The full suite** on da2391c: 1,903 passed, 1 skipped.
+- **The batch look, 00:00 to 00:29 Pacific on 2026-12-01**, from the second checkout with its code at da2391c, each
+  look recorded in the lab's ledger (`lockbox_access`) before it was computed. The checkout has no ledger of its own,
+  so the run pointed the ledger path at `~/coinflip-lab/var/lab.db`; nothing else was read from or written to the
+  live folder. S&P 500 ranks 201 to 400, scored 2016-04-01 to 2026-11-27 (2,681 sessions), after costs, over cash, 500
+  volatility-matched stock-swap twins, the look-ahead test on every run (all passed).
+  - **E001, D09 unchanged: did not pass.** +10.15% a year (before costs +12.20%, at double cost +8.10%); its twins
+    +9.48%; **twin p 0.339** (needs at most 0.05); t 1.27; 5,078 trades; beta to SPY 1.17, alpha -4.67% a year
+    (t -0.98); worst fall 55.9%. By year: 2016 +7.7%, 2017 +19.5%, 2018 -2.3%, 2019 +27.9%, 2020 +29.6%, 2021 +28.4%,
+    2022 -24.7%, 2023 -4.7%, 2024 -2.5%, 2025 +3.9%, 2026 +6.0%. As planned (`research/bank/D09-forward-test.md`):
+    D09 stays UNPROVEN and the live forward test continues; p is under 0.5, so it is not a retire condition.
+  - **R001, D09 with the 8-K filter: rejected.** Baseline +12.23% a year (at double cost +10.18%); its twins +9.79%;
+    **twin p 0.092** (needs at most 0.05); **t 1.55** (needs 3); 5,081 trades; beta 1.15, alpha -2.38% (t -0.50).
+    Neighbours: results only +11.02% (p 0.24), any 8-K +11.08% (p 0.19), three sessions +10.30% (p 0.27), ten
+    sessions +9.94% (p 0.53); all made money after costs, median +10.66%, so they agreed. The filter saw a company for
+    99.7% of the band's stock-sessions and held back 12.5% of them.
+  - **Beside it, not deciding**: R001 minus D09 on the same stocks and sessions, +2.08% a year, t 1.45.
+- **What it means, in plain words.**
+  - On 552 stocks it never traded, D09 did about as well as random stocks of the same jumpiness bought and sold at the
+    same moments (+10.2% against +9.5%). Most of its return is being in the market (beta 1.17). That is the second
+    independent test without evidence that its picks are better than chance (the top 200's final: p 0.078).
+  - The news filter pointed the right way here (+2.1 points a year over D09; four of its five versions made more than
+    D09, the ten-session one slightly less), but by an amount luck often produces, and the filtered rule still did not
+    beat its own twins clearly (p 0.092, against a bar of 0.05). By the card it is rejected. It may not
+    come back as a rescue on these stocks: they are now spent for D09 and every change of it.
+- **The register** (`research/bank/bank.yaml`): E001 done (looks 1); R001 rejected (one trial; the next change of D09
+  needs p at most 0.025, four changes left); R002 to R004 can now be tested only on live data; R001's test data was
+  narrowed to the band it was looked at on, so the guard does not count D09's live record as spent.
+  `STRATEGY_REGISTRY.md` was regenerated from the ledger (read only): 209 trials, 8 lockbox looks.
+- Nothing was pushed, and nothing was merged into the live folder: the stock bot runs D09 unchanged (its behaviour
+  fingerprint test passes on this branch).
