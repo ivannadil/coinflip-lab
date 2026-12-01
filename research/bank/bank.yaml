@@ -426,6 +426,9 @@ entries:
       registered in the same batch, before the look, can still be tested on them.
       2026-11-30, 13:20 Pacific, the owner said to hold the look and add the news filter (R001) to the same batch
       (E001-plan.md, "Changes to this plan").
+      2026-11-30, evening, the download ended (17:37 Pacific) and the data checks before the look fixed a security
+      listed twice (the band is now 552 stocks), Arconic's file after 2020-03-31 and 13 corporate actions, with no
+      result seen (E001-plan.md); the look still waits for R001's card and SEC-filing dates.
   # ------------------------------------------------------------------------------------------------ rule (ideas)
   - id: R001
     lane: rule

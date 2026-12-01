@@ -262,6 +262,13 @@ mechanism. H007's edge is steady outside volatile markets.
   on 2026-04-29, so it cannot mark 2016 to 2026; the owner chose SEC filings instead (8-K items: 2.02 earnings, 4.02
   restatements, 5.02 departures), fetched with a generic program name (the SEC accepted it without an email). The
   data fence now admits Alpaca's news (data only). E001's price download runs tonight.
+- **E001's data, checked before the look (late evening).** The download ended at 17:37 with nothing missing. The
+  conventions' corporate-action checks, run on the band before any result, found errors the top 200 never had and
+  fixed them: the member list names KORS and CPRI (2016 to 2018) and CCE and CCEP (2016) twice, so each now counts
+  once (the band is 552 stocks); Alpaca's ARNC file turns into the spun-off Arconic Corp. on 2020-04-01, so the
+  band's ARNC ends the day before; and 13 corporate actions were corrected by the table's written methods (false
+  nights up to -77% and +24%, from spin-offs such as Sandisk, Ralliant and Vylor, a merger's cash and Under Armour's
+  share classes). Details and what was left as is: `research/bank/E001-plan.md`. The look still waits for R001.
 - **The Saturday sprint** now runs the critic, works the improvement bank and, on the first Saturday of each month,
   the portfolio review (owner's yes; `docs/IMPROVEMENT-LOOP.md`). This Saturday, 2026-12-05, is the first of the month.
 

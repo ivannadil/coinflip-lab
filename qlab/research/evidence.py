@@ -9,9 +9,14 @@ stock-swap twins drawn from the same band.
 
 The look is recorded in the ledger (lockbox_access, id "E001") before it is computed, so it can never be taken twice;
 an interrupted run reuses its saved result.
+
+The checks before the look (2026-11-30 evening, research/bank/E001-plan.md, "Changes to this plan") found two kinds
+of error the top 200 never had, fixed here before any result was seen: the member list names one security twice in
+some months (each counts once, `_once`), and one key's file turns into another company (`DATA_ENDS`).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 
@@ -36,14 +41,39 @@ T_REPORTED = 3.0                    # D09's card hurdle: reported beside the res
 RETIRE_P = 0.5                      # D09-forward-test.md: no better than its twins on fresh stocks
 KB_PER_KEY_YEAR = 150               # the top 200's 15-minute files average about this much
 
+# A key whose file stops being its own security: the band source ends the key's prices (daily and bars) on that day,
+# and the conventions' rule for a stock that stops trading (section 4) ends a holding at that day's close.
+# ARNC_20200405 is Arconic Inc. (Alcoa Inc. before 2016-11-01); when it became Howmet on 2020-04-01, the ticker ARNC
+# passed to the spun-off Arconic Corp., and Alpaca's ARNC history follows it from that day (a night of -77% and then
+# another company's prices). Howmet itself has its own key (HWM) from 2020-04-06.
+DATA_ENDS = {"ARNC_20200405": "2020-03-31"}
+
+
+def _fingerprint(frame: pd.DataFrame) -> str:
+    """One daily file's content: two keys with the same fingerprint are one security."""
+    cols = [c for c in ("o", "h", "l", "c", "v") if c in frame.columns]
+    return hashlib.sha256(pd.util.hash_pandas_object(frame[cols], index=True).to_numpy().tobytes()).hexdigest()
+
+
+def _once(keys: list, fingerprint: dict, start: dict) -> list:
+    """The member list sometimes names one security twice in a month: KORS and CPRI from 2016-04 to 2018-09 (CPRI's
+    listing starts in 2016, years before the rename), CCE and CCEP in 2016-04 and 2016-05, each pair with one daily file.
+    Each security counts once: the key with the earlier spell start (then the smaller key) is kept, in the members'
+    order. The top 200 never had such a pair, so its ranks are unchanged (a test pins them to top200.csv)."""
+    first = {}
+    for k in sorted(keys, key=lambda k: (start.get(k, pd.Timestamp.max), k)):
+        first.setdefault(fingerprint.get(k, k), k)
+    keep = set(first.values())
+    return [k for k in keys if k in keep]
+
 
 def ranked(first: int = 1, last: int = 400, table: pd.DataFrame | None = None) -> pd.DataFrame:
     """Each month's members ranked by the top-200 rule, ranks `first` to `last`. The same steps as
-    qlab.data.stocks.rank (which writes ranks 1 to 200 to top200.csv and is left untouched); a test pins this
-    function's ranks 1 to 200 to that file."""
+    qlab.data.stocks.rank (which writes ranks 1 to 200 to top200.csv and is left untouched), with one security listed
+    twice in a month counted once (`_once`); a test pins this function's ranks 1 to 200 to that file."""
     t = stockdata.spells() if table is None else table
     sessions = cal.sessions(stockdata.DAILY_FROM, stockdata.END)
-    dv = {}
+    dv, fingerprint = {}, {}
     for key in t["key"]:
         path = stockdata.DAILY_DIR / f"{key}.csv.gz"
         if not path.exists():
@@ -51,9 +81,11 @@ def ranked(first: int = 1, last: int = 400, table: pd.DataFrame | None = None) -
         d = stockdata.load_daily(key)
         if len(d):
             dv[key] = (d["c"] * d["v"]).reindex(sessions)
+            fingerprint[key] = _fingerprint(d)
     panel = pd.DataFrame(dv)
     months = pd.period_range(stockdata.FIRST_MONTH, pd.Timestamp(stockdata.END).strftime("%Y-%m"), freq="M")
     ticker_of = dict(zip(t["key"], t["ticker"]))
+    start = dict(zip(t["key"], pd.to_datetime(t["start"])))
     rows = []
     for m in months:
         in_month = sessions[(sessions >= m.start_time) & (sessions <= m.end_time)]
@@ -62,7 +94,7 @@ def ranked(first: int = 1, last: int = 400, table: pd.DataFrame | None = None) -
         day = in_month[0]
         pos = sessions.get_loc(day)
         window = panel.iloc[max(0, pos - stockdata.LOOKBACK):pos]
-        live = [k for k in stockdata.members_on(day, t) if k in panel.columns]
+        live = _once([k for k in stockdata.members_on(day, t) if k in panel.columns], fingerprint, start)
         counts = window[live].notna().sum()
         med = window[live].median()
         ok = med[(counts >= stockdata.MIN_DAYS) & med.notna()].sort_values(ascending=False, kind="mergesort")
@@ -85,14 +117,48 @@ def load_band() -> pd.DataFrame:
     return pd.read_csv(TABLE)
 
 
+def cut_daily(key: str, frame: pd.DataFrame | None) -> pd.DataFrame | None:
+    """A daily file without the rows after its key's DATA_ENDS day."""
+    if frame is None or key not in DATA_ENDS:
+        return frame
+    return frame[pd.DatetimeIndex(frame.index).normalize() <= pd.Timestamp(DATA_ENDS[key])]
+
+
+def cut_bars(data: dict) -> dict:
+    """One year of bars (qlab.stocks.panel.load_year_bars) without the bars of a DATA_ENDS key after its day: prices
+    NaN and counts 0, as for a session with no trades. The arrays are copied; the cache is never changed."""
+    from ..stocks.panel import BAR_COUNT_FIELDS, BAR_FIELDS
+    keys = [str(k) for k in data["keys"]]
+    hits = [(keys.index(k), pd.Timestamp(day)) for k, day in DATA_ENDS.items() if k in keys]
+    if not hits:
+        return data
+    days = pd.to_datetime(np.asarray(data["days"]), unit="s").normalize()
+    out = dict(data)
+    for f in BAR_FIELDS:
+        name = f"k_{f}"
+        if name not in out:
+            continue
+        arr = np.array(out[name], copy=True)
+        for col, day in hits:
+            arr[np.flatnonzero(days > day), :, col] = 0.0 if f in BAR_COUNT_FIELDS else np.nan
+        out[name] = arr
+    return out
+
+
 def band_source():
     from ..stocks.panel import PanelSource
 
     class BandSource(PanelSource):
-        """The research caches, with E001's band in place of the top 200."""
+        """The research caches, with E001's band in place of the top 200 and DATA_ENDS applied."""
 
         def top200(self) -> pd.DataFrame:
             return load_band()
+
+        def daily(self, key: str) -> pd.DataFrame | None:
+            return cut_daily(key, super().daily(key))
+
+        def year_bars(self, year: int, bar_minutes: int) -> dict:
+            return cut_bars(super().year_bars(year, bar_minutes))
     return BandSource()
 
 

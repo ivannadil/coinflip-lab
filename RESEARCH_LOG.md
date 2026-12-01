@@ -586,3 +586,20 @@ Lessons are in `research/memory/lessons.yaml`.
   `docs/IMPROVEMENT-LOOP.md`. The three running edges' daily results correlate at 0.02 to 0.23 (2020 to 2026). The
   Saturday sprint now runs the critic and the bank review, and the monthly portfolio review on first Saturdays.
 
+
+## 2026-11-30 (late evening): E001's data checked before its look
+
+- The download ended at 17:37 Pacific: 3,537 key-years of 15-minute bars, none refused; spreads measured for 492 of
+  553 stocks (the rest take the cost model's written fallback, 0.8% of stock-months). No result was computed.
+- The conventions' corporate-action checks (section 1b) on the band, over its months and the 60 sessions before each
+  (the twins' volatility window): nights beyond 20% (125: deals, earnings and crashes, told apart from data errors by date, volume and whether
+  Alpaca booked an event; seven 2026 ones were matched to news reports),
+  open-to-close moves beyond 20% (51), booked events still beyond 5% (8), and known spin-offs one by one.
+- Fixed before the look: one security listed twice by the member list (KORS and CPRI, CCE and CCEP; counted once,
+  so 24 months take the next stock at rank 400 and the band is 552 stocks); ARNC_20200405's file, which becomes the
+  spun-off Arconic Corp. on 2020-04-01 (it now ends on 2020-03-31); 13 corrections in the table (a merger's cash,
+  Under Armour's share-class swap, and nine spin-offs Alpaca misses or misvalues). Left as in the top 200: bad
+  opening prints with normal closes, spin-off nights within 5%, and errors outside every window that can touch E001.
+- The one missing year the fix added (COO 2016) and four spread windows were fetched from the live folder, where the
+  keys are read: the second checkout has none, and its first try wrote twelve empty quote rows that were removed
+  before they could pass for samples.

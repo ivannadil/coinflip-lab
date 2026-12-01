@@ -71,3 +71,37 @@ Nothing about the rule, the costs or the conditions changes after the look.
   is 2026-04-29, source fiscal.ai). It cannot mark news in 2016 to 2026, so it cannot test the filter here. The look
   stays held while the owner chooses between scheduled-event dates from SEC filings (8-K item 2.02, earnings) and
   looking at E001 alone.
+- **2026-11-30, after that check, the owner: "Use the SEC filings."** The look stays held until R001's card and its
+  SEC-filing dates are committed; then E001 and R001 are looked at once each, in one batch.
+- **2026-11-30, evening, the data checks before the look (no result seen, none computed).** The download ended at
+  17:37 Pacific with every file in place (3,537 key-years, none refused). Spreads were measured for 492 of the 553
+  stocks; the rest take the written fallback (217 of 25,600 stock-months, 0.8%). Then the conventions' checks of
+  corporate actions (section 1b) were run on the band, over every band month, the ten sessions after it and the 60
+  before it (the twins' volatility window): every night beyond plus or minus 20% not shared by more than two band
+  stocks (96 in band months, 29 more in the windows), every open-to-close move beyond 20% (51), every booked event
+  whose night stays beyond 5%, and the known spin-offs of band-size members one by one. Seven 2026 nights, later
+  than the checker's own knowledge, were matched to news reports (Trade Desk, Charter, Moderna, PG&E, Generac,
+  Fair Isaac, Corteva). Found and fixed:
+  1. **One security listed twice.** The member list names KORS and CPRI together from 2016-04 to 2018-09 (CPRI's
+     listing starts in 2016, years before the rename) and CCE and CCEP in 2016-04 and 2016-05, each pair with one
+     daily file. Each security now counts once (the earlier listing is kept), so in those 24 months the next stock
+     by dollar volume enters at rank 400. The top 200 never had such a pair; its ranks are unchanged and still pinned
+     to `top200.csv` by a test. The band now has 552 stocks.
+  2. **A file that becomes another company.** Alpaca's ARNC history follows the ticker to the spun-off Arconic Corp.
+     on 2020-04-01, when Arconic Inc. became Howmet (a night of -77%, then another company's prices). The band's
+     ARNC_20200405 now ends on 2020-03-31, and the conventions' rule for a stock that stops trading ends a holding at
+     that close (it is 0.56 of the close 20 sessions earlier, so not a failure).
+  3. **Thirteen rows in the corrections table**, by its written methods: the $14.50 cash of the Coca-Cola European
+     Partners merger (2016-05-31, both keys); Under Armour's UA and UAA files, which swap share classes on
+     2016-12-07 (each night becomes the class's own, read from the other file); and spin-offs Alpaca misses or
+     misvalues: Conduent (XRX, 2017-01-03), Delphi Technologies (APTV, 2017-12-05), Equitrans (EQT's earlier key,
+     2018-11-13, the same values as EQT's own row), Ingersoll Rand from Trane (TT, 2020-03-02), Sylvamo (IP,
+     2021-10-01), ZimVie (ZBH, 2022-03-01), Sandisk (WDC, 2025-02-24, from Sandisk's own open), Ralliant (FTV,
+     2025-06-30) and Vylor (CTVA, 2026-10-01). The largest false nights removed: -77% (Arconic), -72% (Aptiv), -56%
+     (EQT), -27% (CCE), +24% (Corteva and Under Armour's class A), +14% (Xerox), +12% (Western Digital).
+  Left as they are, as in the top 200: bad opening prints with a normal close (VICI on 2023-01-24, the day the NYSE's
+  opening auction failed; INFO on 2018-07-11; MCO on 2017-02-02), spin-offs whose night stays within 5% (Fortrea, at
+  +2.1%), and errors outside every band month and its windows (WRK 2016-05-16, PNR 2018-05-01, the IR file's history
+  before 2020-03-02, rows of an unrelated security in Newfield's file after its 2019 takeover). The band table, the
+  spread files and the corrections table are committed with the code before the look; a test checks every
+  "SPY's night" row and the Under Armour pair against their methods.
