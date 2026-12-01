@@ -434,7 +434,9 @@ entries:
     lane: rule
     opened: '2026-11-30'
     rule: D09
-    one_change: Leave out stocks that announced earnings during the five formation sessions.
+    one_change: Leave out stocks that filed an SEC 8-K with item 2.02 (results), 4.02 (earlier accounts no longer to be
+      relied on) or 5.02 (a director or officer leaving or joining) during the five formation sessions; such a stock is
+      neither bought nor renewed.
     touches: [component:eligibility]
     mechanism: A fall on news is information and tends to keep going. A fall without news is more often someone
       selling in a hurry, which is what a reversal rule is paid for. Written before any test; the literature scout
@@ -442,7 +444,8 @@ entries:
     mechanism_date: '2026-11-30'
     motivated_by: [top200-2016-2019, top200-2020-2021, top200-2022-2026]
     test_data: [ranks201-400-2016-2026, live-from-2026-11-30]
-    status: idea
+    status: card
+    card: research/drafts/bank/R001-news-filter.md
     trials: 0
     note: Needs a source of past earnings dates (none in the lab yet). It would be a new card tested only on fresh
       data, never a rescue of D09 on the data it failed on. The owner raised it again on 2026-11-30 ("unless it is
@@ -450,7 +453,11 @@ entries:
       has a news feed, but the lab's data fence (qlab/data/minute.py) allows only bars, quotes and corporate actions,
       so reading headlines needs the owner's yes (still data only, never orders). The owner said yes on 2026-11-30
       ("We can hold and add the news filter"); it is to be tested in E001's batch, as its own card, written before
-      either result is seen.
+      either result is seen. 2026-11-30 to 12-01, before any result - the owner chose SEC filings and the three 8-K items
+      (results, restatements, departures), which widens this entry's first wording (earnings only); that wording is the
+      card's first neighbour. The SEC dates and the company map are in data/reference/sec/ (README); the literature
+      scout's note is research/papers/2026-11-30-reversal-after-news-and-sec-filings.md; the card is committed before
+      any run.
   - id: R002
     lane: rule
     opened: '2026-11-30'
