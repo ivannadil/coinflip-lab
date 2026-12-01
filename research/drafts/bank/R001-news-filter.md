@@ -241,3 +241,22 @@ if the SEC's acceptance times stop being available before the decision.
 Every source is from the scout's note, which says how each was read. Only Christensen et al. was read in full; the rest
 are abstracts, records or secondary summaries, and several numbers are marked UNVERIFIED there (Chan's sample and
 sizes, the "nearly 70%" of Jegadeesh et al., Palmrose et al.'s figures). No number from a source sets a parameter.
+
+## Clarifications written before the look (2026-11-30, 23:45 Pacific; no result seen)
+
+The clean-room check of the filter's inputs (`research/audits/R001-filter-cleanroom.md`: 120 stock-days, the baseline
+and the four neighbours, 600 answers) agreed with the lab's code on every answer. It asked for two readings to be
+written down. Both are what the code committed in c795b67 already does, so no rule changes.
+
+1. **Which company a filing belongs to when a key has two registrants.** A filing belongs to the key when its CIK is
+   the key's CIK on the session the filing counts for (`valid_from` to `valid_to`). So the old registrant's last
+   8-Ks, the merger-closing ones that land on or after the switch, are not the key's; the new registrant's are. This
+   touches a few sessions around the switches of APA, AVGO, BG, BLK, CI, DIS, FOX, FOXA, JCI, WRK, XOM and XRX, most of
+   them top-200 keys.
+2. **The neighbour table's shares** were counted with this rule, from the filings' acceptance times and the 15:30 cut,
+   not from EDGAR's filing dates (the sentence under the table says "from the filing dates", meaning the dates the
+   filings count for).
+
+Also noted by the check, with no effect on the rule: a filing accepted between 15:30 and the 15:45 decision counts for
+the next session although it is public at the decision (318 filings), as the rule says; and a key's filings after its
+map row ends never matter once it has left the universe.

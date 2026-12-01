@@ -105,3 +105,12 @@ Nothing about the rule, the costs or the conditions changes after the look.
   before 2020-03-02, rows of an unrelated security in Newfield's file after its 2019 takeover). The band table, the
   spread files and the corrections table are committed with the code before the look; a test checks every
   "SPY's night" row and the Under Armour pair against their methods.
+- **2026-12-01, after midnight Pacific, before either look (no result seen).** R001's card (commit 2e714ef), its SEC
+  filing dates and company map (`data/reference/sec/`, with a README on how they were made and checked), its rule
+  class, its runner (`qlab r001 run`) and their tests are committed, and a clean-room check of the filter's inputs
+  agreed with the lab's code (`research/audits/R001-filter-cleanroom.md`). The owner, going to sleep at about 22:50
+  Pacific on 2026-11-30, wrote: "keep running and take your time, accept everything automatically using your best
+  judgement". On that word the batch look runs tonight, as the 13:30 change above says: E001 first
+  (`qlab evidence run`), then R001, each recorded in the ledger's `lockbox_access` before it is computed, both on
+  2026-12-01 and outside the stock bot's 12:20 to 14:00 window. The second checkout has no ledger of its own, so both
+  write to the lab's (`~/coinflip-lab/var/lab.db`). E001's question, data, rule and five conditions are unchanged.

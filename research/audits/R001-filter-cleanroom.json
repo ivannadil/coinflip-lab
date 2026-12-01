@@ -1,0 +1,842 @@
+{
+ "ADM|2025-02-10": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "ADM|2025-02-11": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "AES|2025-08-07": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "AES|2025-08-08": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "ALL|2022-11-14": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "AME|2024-01-22": {
+  "baseline": true,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "APH|2023-01-31": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "APH|2023-02-01": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "ARNC_20200405|2020-04-15": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": false
+ },
+ "BBY|2020-03-04": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "BBY|2020-03-05": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "BEN|2016-04-21": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": false
+ },
+ "BG|2026-04-29": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "CI|2018-12-27": {
+  "baseline": false,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": false
+ },
+ "CLX|2020-02-10": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "CNC|2021-05-10": {
+  "baseline": true,
+  "n1": false,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "CNP|2024-11-01": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "CNP|2024-11-04": {
+  "baseline": false,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "CTLT_20241222|2023-02-13": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "CTLT_20241222|2023-02-14": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "CTSH|2019-11-06": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "CTSH|2019-11-07": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "CTXS_20221002|2017-02-01": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "DHI|2017-01-24": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "DHI|2017-01-27": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "DHI|2018-07-27": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "DHI|2021-04-22": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "DHI|2021-04-23": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "DIS|2019-03-21": {
+  "baseline": false,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": false
+ },
+ "DOV|2025-10-23": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "DRI|2019-11-15": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": false
+ },
+ "DRI|2024-06-26": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "DRI|2024-06-27": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "DVA|2017-07-07": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": false
+ },
+ "EA_20260804|2026-08-11": {
+  "baseline": true,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "ECL|2022-05-26": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": false
+ },
+ "EG|2024-11-06": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "EIX|2018-12-17": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": false
+ },
+ "ETN|2017-02-27": {
+  "baseline": true,
+  "n1": false,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "ETN|2019-05-03": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "EVRG|2019-02-26": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "FANG|2024-05-07": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "FANG|2024-05-08": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "FAST|2026-10-22": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "GPC|2023-09-15": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": false
+ },
+ "GPS_20220201|2017-08-23": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "HOG_20200621|2017-02-06": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "HOG_20200621|2017-02-07": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "IDXX|2024-12-19": {
+  "baseline": true,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "IP|2024-07-08": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": false
+ },
+ "JBHT|2023-02-10": {
+  "baseline": true,
+  "n1": false,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "JCI|2016-09-06": {
+  "baseline": true,
+  "n1": false,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "JCI|2016-09-07": {
+  "baseline": true,
+  "n1": false,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "JNPR_20250708|2021-03-25": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": false
+ },
+ "KEYS|2026-11-10": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "K_20251210|2022-08-30": {
+  "baseline": true,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "K_20251210|2022-08-31": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "LUV|2023-01-12": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "LUV|2023-07-26": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "LYB|2026-11-05": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "LYB|2026-11-06": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "MCO|2016-07-28": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "MCO|2016-07-29": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "MCO|2025-07-23": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "MLM|2021-08-04": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "MLM|2024-12-30": {
+  "baseline": false,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": false
+ },
+ "MOS|2016-08-11": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "MOS|2016-08-12": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "MYL_20201116|2018-08-15": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "NOV_20210919|2018-02-13": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "NOV_20210919|2018-04-16": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "NOV_20210919|2018-04-19": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "OKE|2018-11-06": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "OKE|2018-11-07": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "OKE|2022-03-08": {
+  "baseline": false,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "ORLY|2021-08-13": {
+  "baseline": false,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": false
+ },
+ "PRU|2018-08-22": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": false
+ },
+ "RJF|2024-09-05": {
+  "baseline": true,
+  "n1": false,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "ROK|2020-02-04": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "ROK|2020-02-05": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "ROST|2022-12-28": {
+  "baseline": true,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "SBAC|2019-11-18": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": false
+ },
+ "SEE_20231217|2018-01-05": {
+  "baseline": true,
+  "n1": false,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "SEE_20231217|2018-01-08": {
+  "baseline": true,
+  "n1": false,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "SEE_20231217|2018-02-21": {
+  "baseline": true,
+  "n1": false,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "SPGI|2016-08-02": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "SPG|2023-05-10": {
+  "baseline": false,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "SPG|2025-05-20": {
+  "baseline": false,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "SRE|2026-03-04": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "SRE|2026-03-05": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "SWKS|2023-11-28": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": false
+ },
+ "SWKS|2026-02-10": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "SWKS|2026-02-11": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "TEL|2018-03-14": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": false
+ },
+ "TEL|2025-07-24": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "TPR|2024-12-10": {
+  "baseline": false,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": false
+ },
+ "TROW|2017-01-05": {
+  "baseline": true,
+  "n1": false,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "TROW|2025-02-19": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "TSN|2021-07-27": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": false
+ },
+ "UAA_20220620|2021-05-04": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "ULTA|2026-11-10": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": false
+ },
+ "VFC_20240331|2019-06-03": {
+  "baseline": false,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "VIAB_20191204|2018-11-23": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "VICI|2024-02-29": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "VMC|2022-08-10": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "VMC|2022-08-11": {
+  "baseline": false,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "VMC|2025-10-20": {
+  "baseline": true,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "VMC|2025-10-21": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "VRSN|2021-02-19": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "VRSN|2021-02-22": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "WEC|2017-07-26": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "WEC|2017-07-27": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "WHR_20240317|2017-08-28": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "WM|2016-08-02": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "WM|2016-08-03": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": true
+ },
+ "WSM|2026-03-24": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "WY|2022-02-03": {
+  "baseline": true,
+  "n1": true,
+  "n2": true,
+  "n3": false,
+  "n4": true
+ },
+ "XEL|2022-06-23": {
+  "baseline": true,
+  "n1": false,
+  "n2": true,
+  "n3": true,
+  "n4": true
+ },
+ "XOM|2026-07-02": {
+  "baseline": false,
+  "n1": false,
+  "n2": false,
+  "n3": false,
+  "n4": false
+ },
+ "XOM|2026-07-08": {
+  "baseline": false,
+  "n1": false,
+  "n2": true,
+  "n3": false,
+  "n4": false
+ }
+}

@@ -12,7 +12,7 @@ below are what a separate yes would have been asked for. Public data, no account
 |---|---|
 | `cik_map.csv` | Every key of `../sp500/top200.csv` and `../sp500/ranks201-400.csv` with its company's CIK (the SEC's company number), one row per key and CIK, with the sessions the row covers (`valid_from` to `valid_to`, both included). 708 rows for 695 keys. |
 | `unmapped.csv` | The two keys with no SEC filings to read, and why. |
-| `filings_8k.csv.gz` | Every 8-K and 8-K/A of the map's 667 CIKs accepted from 2015-10-01: CIK, accession number, form, items, acceptance time (UTC) and filing date. 89,608 rows, 1.4 MB. |
+| `filings_8k.csv.gz` | Every 8-K and 8-K/A of the map's 667 CIKs with an EDGAR filing date from 2015-10-01 (the first accepted at 18:40 New York time on 2015-09-30): CIK, accession number, form, items, acceptance time (UTC) and filing date. 89,608 rows, 1.4 MB. 331 accession numbers appear under two CIKs (co-registrants, mostly at the switches below). |
 
 ## Where it came from
 
