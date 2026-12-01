@@ -3,7 +3,10 @@ lab's notifier adds the PAPER label and footer to every message), and every one 
 the final's conditions it failed. Each builder returns (severity, title, body)."""
 from __future__ import annotations
 
+import re
+
 PREFIX = "Stock bot [SHADOW]"
+HOLDINGS_SHOWN = 25                     # a book's holdings listed one per line in the portfolio message; the rest counted
 
 REASONS = {
     "night_winners_night_only": ("one of the best average nights over the last year", "the night trade ends at the open"),
@@ -103,6 +106,107 @@ def close_book(session: str, per_rule: dict, rules) -> tuple[str, str, str]:
                      f"equity {_money(x['control_equity'])}")
         lines.append(f"  holding {len(x['held'])}" + (f": {_list(x['held'])}" if x["held"] else ""))
     return "INFO", f"{PREFIX}: the close, {session}", _with_labels(lines, rules)
+
+
+def _signed(x: float) -> str:
+    return ("-" if x < 0 else "+") + _money(abs(x))
+
+
+def _since_start(equity: float, start: float, since: str | None, today: float, today_word: str = "today") -> str:
+    gain = equity - start
+    share = f" ({gain / start:+.2%})" if start else ""
+    when = f" on {since}" if since else ""
+    return (f"  {_money(equity)} now: {_signed(gain)}{share} since it started with {_money(start)}{when}; "
+            f"{_signed(today)} {today_word}")
+
+
+def _bot_label(bot_id: str) -> str:
+    """A fund bot's id in words: h004_month_end_rebalancing_flow_v1_coin -> month end rebalancing flow coin-flip
+    control."""
+    coin = bot_id.endswith("_coin")
+    name = re.sub(r"^h\d+_", "", bot_id)
+    name = re.sub(r"(_v\d+)?(_coin)?$", "", name).replace("_", " ").strip()
+    return f"{name} coin-flip control" if coin else name
+
+
+def _holding(session: str, t: str, entry: str, paid: float, close: float | None, change: float | None,
+             split: bool) -> str:
+    if entry == session:
+        return f"    {t}: bought today at {_money(paid)}"
+    if close is None or change is None:
+        return f"    {t}: bought {entry} at {_money(paid)}, no close today"
+    note = ", adjusted for a split" if split else ""
+    return f"    {t}: bought {entry} at {_money(paid)}, closed today at {_money(close)} ({change:+.1%}{note})"
+
+
+def portfolio(session: str, books: list[dict], fund: dict | None, rules) -> tuple[str, str, str]:
+    """Everything held after the close, in plain words (docs/STOCK-BOT.md section 7): each rule's book and its
+    coin-flip control, with every holding's price paid, today's close and the change since it was bought (the price
+    alone, adjusted for splits, dividends not counted), what was sold today, and the fund account from its daily
+    report.
+
+    books: [{"rule": rule, "book": "rule" or "control", "start": dollars, "since": "YYYY-MM-DD" or None, "equity",
+             "pnl" (today), "held": [(ticker, entry_session, price_paid, close or None, change or None, split)],
+             "sold": [(ticker, entry_session, price_paid, sold_at, change, split)]}], oldest holding first.
+    fund: None when there is no fund account to show, {"missing": True} before its report is written, else
+          {"equity", "start", "pnl_day", "holdings": [{"symbol", "bot", "qty", "avg_price", "price"}]}."""
+    lines = []
+    by_rule: dict = {}
+    for b in books:
+        by_rule.setdefault(b["rule"].id, {})[b["book"]] = b
+    for r in rules:
+        pair = by_rule.get(r.id) or {}
+        for book in ("rule", "control"):
+            b = pair.get(book)
+            if b is None:
+                continue
+            if book == "rule":
+                lines.append(f"{r.id}, the rule's own picks:")
+            else:
+                lines.append(f"{r.id}'s coin-flip control (the same rules on random stocks that move about as much):")
+            lines.append(_since_start(b["equity"], b["start"], b.get("since"), b["pnl"]))
+            held = b["held"]
+            if held:
+                lines.append(f"  holding {len(held)}:")
+                lines += [_holding(session, *h) for h in held[:HOLDINGS_SHOWN]]
+                if len(held) > HOLDINGS_SHOWN:
+                    lines.append(f"    and {len(held) - HOLDINGS_SHOWN} more")
+            else:
+                lines.append("  holding nothing: all cash")
+            for t, entry, paid, sold_at, change, split in b["sold"]:
+                note = ", adjusted for a split" if split else ""
+                lines.append(f"  sold today: {t}, bought {entry} at {_money(paid)}, sold at {_money(sold_at)} "
+                             f"({change:+.1%}{note})")
+        if "rule" in pair and "control" in pair:
+            gap = round(pair["rule"]["equity"], 2) - round(pair["control"]["equity"], 2)    # as the two lines show
+            if abs(gap) < 0.005:
+                lines.append(f"  {r.id} is level with its coin-flip control.")
+            else:
+                lines.append(f"  {r.id} is {_money(abs(gap))} {'ahead of' if gap > 0 else 'behind'} its coin-flip "
+                             "control since the start.")
+    if fund is not None:
+        if lines:
+            lines.append("")
+        lines.append("Fund account (the fund bots and their coin-flip controls):")
+        if fund.get("missing"):
+            lines.append("  its report for today is not written yet")
+        else:
+            lines.append(_since_start(fund["equity"], fund["start"], None, fund["pnl_day"]))
+            held = fund["holdings"]
+            if held:
+                lines.append(f"  holding {len(held)}:")
+                for h in held[:HOLDINGS_SHOWN]:
+                    change = h["price"] / h["avg_price"] - 1.0 if h["avg_price"] > 0 else float("nan")
+                    lines.append(f"    {h['symbol']} for the {_bot_label(h['bot'])}: {h['qty']:,.2f} shares bought at "
+                                 f"{_money(h['avg_price'])} on average, {_money(h['price'])} at the close "
+                                 f"({change:+.1%})")
+                if len(held) > HOLDINGS_SHOWN:
+                    lines.append(f"    and {len(held) - HOLDINGS_SHOWN} more")
+            else:
+                lines.append("  no positions: all cash")
+    if not lines:
+        lines.append("Nothing to show yet.")
+    return "INFO", f"{PREFIX}: portfolio after the close, {session}", _with_labels(lines, rules)
 
 
 def alert(severity: str, what: str, body: str, rules) -> tuple[str, str, str]:

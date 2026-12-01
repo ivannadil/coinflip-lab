@@ -155,6 +155,13 @@ cannot write marks to such a ledger. To go back, first drop that column (`ALTER 
   words (for example "fell most against its sector over trading hours"), and the number held after the close; "no
   change" days get one short line.
 - After `CLOSE_BOOK`: fills at the close with prices; today's P&L per rule and for its control twin; positions held.
+- Right after it, the portfolio in plain words (from 2026-12-02, the owner's request of 12-01): each book's value
+  against its start and today; every holding with the price paid, today's official close and the change since it
+  was bought (the price alone, adjusted for any split the close panel shows; dividends not counted); what was sold
+  today; the rule's lead or lag against its coin-flip control; and the fund account from its daily report
+  (`reports/daily/<date>.json`, which the fund tick's `POST_CLOSE` writes before `CLOSE_BOOK`). Not sent for
+  sessions caught up after a sleep (the latest close sends its own); a failure to build it is one alert and never
+  stops the close.
 - On the week's last session, after `CHECK`: the week's summary, with each rule and its control since the start, the
   test against 500 twins, the week's self-checks, the clean-session count and any stop-rule warnings.
 - Alerts (fail closed, errors, missed phases, self-check differences, stop rules) as separate messages, at most one per
@@ -179,7 +186,10 @@ cannot write marks to such a ledger. To go back, first drop that column (`ALTER 
    the bot's own run; the lock and the time budget; a long sleep caught up in full; today's decision first and the quiet
    windows; `run-phase` windows and dry runs; the nightly self-check; stop rules C, D and F and `resume`; the cash
    rate; REFRESH's 15-minute bars.
-8. The whole test suite passes, `qlab bank check` included.
+8. **The portfolio message (2026-12-01)**: its fixed text; split adjustment; sent once a session right after the
+   close message, matching the ledger's marks, holdings and sales and the fund report; a failure to build it is one
+   alert while every phase still finishes; none for sessions caught up after a sleep.
+9. The whole test suite passes, `qlab bank check` included.
 
 ## 9. Commands
 

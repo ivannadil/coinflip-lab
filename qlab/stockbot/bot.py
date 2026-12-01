@@ -60,6 +60,7 @@ log = logging.getLogger("qlab.stockbot")
 @dataclass(frozen=True)
 class BotPaths:
     root: Path
+    fund_reports: Path | None = None    # the fund side's daily reports, read for the portfolio message (live only)
 
     @property
     def state_db(self) -> Path:
@@ -79,11 +80,26 @@ class BotPaths:
 
     @classmethod
     def live(cls) -> "BotPaths":
-        return cls(lab_config.VAR / "stockbot")
+        return cls(lab_config.VAR / "stockbot", lab_config.REPORTS / "daily")
 
 
 def _day(session) -> str:
     return f"{pd.Timestamp(session):%Y-%m-%d}"
+
+
+def _split_since(panel, d: int, j: int, entry) -> float:
+    """The product of key j's split ratios on the panel's days after `entry` up to day d (1.0 when none): a raw price
+    on day d times this compares with a raw price on the entry day. Only the panel's own days are seen, so a split
+    before its first day (a holding older than the close panel's window) is not adjusted."""
+    e = pd.Timestamp(entry)
+    factor = 1.0
+    for i in range(d, -1, -1):
+        if panel.days[i] <= e:
+            break
+        s = float(panel.split[i, j])
+        if np.isfinite(s) and s > 0:
+            factor *= s
+    return factor
 
 
 def _future_end(session, n: int = FUTURE_SESSIONS) -> pd.Timestamp:
@@ -1059,6 +1075,7 @@ class StockBot:
                         x.update({"control_pnl": eq0 * c, "control_ret": c, "control_equity": eq})
                 self.ledger.set_phase(T, "CLOSE_BOOK", "DONE", {"held": 0, "cash": cash}, con=con)
             self.post(T, "CLOSE_BOOK", "close", messages.close_book(_day(T), summary, self.cfg.rules))
+            self._post_portfolio(T)
             for r in self.cfg.rules:
                 self.apply_stop_rules(r, T)
             return {"status": "DONE", "held": 0}
@@ -1068,6 +1085,7 @@ class StockBot:
         d = int(panel.days.get_loc(pd.Timestamp(T)))
         col = {k: j for j, k in enumerate(panel.keys)}
         summary = {}
+        closed = {}                                     # (rule, book) -> what was sold today, for the portfolio message
         with self.ledger.tx() as con:
             for r, book in self.books():
                 W, N = self._window_weights(panel, r.id, book)
@@ -1108,7 +1126,11 @@ class StockBot:
                                   "entry_price": old["entry_price"] if old else price,
                                   "pair": today.get(k, (0, 0, None))[2]}
                     else:
-                        pos.pop(k, None)
+                        old = pos.pop(k, None)
+                        if old and price > 0:
+                            closed.setdefault((r.id, book), []).append(
+                                (self.ticker(k), old["entry_session"], float(old["entry_price"]), price,
+                                 _split_since(panel, d, j, old["entry_session"])))
                 for k in list(pos):
                     if k not in today:
                         pos.pop(k, None)
@@ -1123,9 +1145,79 @@ class StockBot:
                     x.update({"control_pnl": pnl, "control_ret": ret + c, "control_equity": eq})
             self.ledger.set_phase(T, "CLOSE_BOOK", "DONE", {"rules": len(self.cfg.rules), "cash": cash}, con=con)
         self.post(T, "CLOSE_BOOK", "close", messages.close_book(_day(T), summary, self.cfg.rules))
+        self._post_portfolio(T, panel, d, col, closed)
         for r in self.cfg.rules:
             self.apply_stop_rules(r, T)
         return {"status": "DONE", **{k: {"ret": v["ret"]} for k, v in summary.items()}}
+
+    # ---------------------------------------------------------------- the portfolio message
+    def _post_portfolio(self, T, panel=None, d: int | None = None, col: dict | None = None,
+                        closed: dict | None = None) -> None:
+        """Everything held after the close, in plain words, once a session (docs/STOCK-BOT.md section 7). Not for a
+        session caught up after a sleep: the latest close posts its own. It can never fail the close, which is booked
+        before it: a problem is logged and alerted once a day instead."""
+        if self.catching_up:
+            return
+        try:
+            message = messages.portfolio(_day(T), self._portfolio_books(T, panel, d, col, closed or {}),
+                                         self._fund_account(T), self.cfg.rules)
+        except Exception as exc:                              # noqa: BLE001 - a message must never stop the book
+            log.warning("the portfolio message for %s failed: %r", _day(T), exc)
+            self.alert(T, "portfolio_message", "WARNING", f"no portfolio message on {_day(T)}",
+                       f"It could not be built ({type(exc).__name__}: {str(exc)[:200]}). The close is booked as usual.")
+            return
+        self.post(T, "CLOSE_BOOK", "portfolio", message)
+
+    def _portfolio_books(self, T, panel, d, col, closed: dict) -> list[dict]:
+        """Each book after today's close: its mark, its holdings (oldest first) with today's official close and the
+        change since entry (adjusted for splits the close panel shows), and what it sold today."""
+        today = _day(T)
+        since = self.ledger.get_flag("first_session")
+        out = []
+        for r, book in self.books():
+            m = self.ledger.mark(T, r.id, book)
+            if m is None:
+                continue
+            held = []
+            rows = self.ledger.positions(r.id, book)
+            for k in sorted(rows, key=lambda k: (rows[k]["entry_session"], self.ticker(k))):
+                p = rows[k]
+                j = (col or {}).get(k)
+                close = float(panel.C[d, j]) if j is not None and panel.C[d, j] > 0 else None
+                paid = float(p["entry_price"])
+                change, split = None, False
+                if close is not None and p["entry_session"] != today and paid > 0:
+                    f = _split_since(panel, d, j, p["entry_session"])
+                    change, split = close * f / paid - 1.0, f != 1.0
+                held.append((self.ticker(k), p["entry_session"], paid, close, change, split))
+            sold = [(t, entry, paid, at, at * f / paid - 1.0, f != 1.0)
+                    for t, entry, paid, at, f in closed.get((r.id, book), []) if paid > 0]
+            out.append({"rule": r, "book": book, "start": self.start_equity(r), "since": since,
+                        "equity": float(m["equity"]), "pnl": float(m["pnl"]), "held": held, "sold": sold})
+        return out
+
+    def _fund_account(self, T) -> dict | None:
+        """The fund account after its own close (its daily report, written by the fund tick's POST_CLOSE, which runs
+        before CLOSE_BOOK). None where there is no fund side to read (replays, tests, the nightly self-check)."""
+        root = self.paths.fund_reports
+        if root is None:
+            return None
+        path = Path(root) / f"{_day(T)}.json"
+        if not path.exists():
+            return {"missing": True}
+        rep = json.loads(path.read_text())
+        p = rep["portfolio"]
+        holdings = []
+        for group in ("bots", "controls"):
+            for b in rep.get(group) or []:
+                for x in b.get("positions") or []:
+                    qty = float(x["qty"])
+                    if abs(qty) < 1e-12:
+                        continue
+                    holdings.append({"symbol": x["symbol"], "bot": b["id"], "qty": qty,
+                                     "avg_price": float(x["avg_price"]), "price": float(x["value"]) / qty})
+        return {"equity": float(p["end_equity"]), "start": float(p["virtual_start"]), "pnl_day": float(p["pnl_day"]),
+                "holdings": holdings}
 
     # ---------------------------------------------------------------- the cash rate
     def cash_night(self, T) -> float:

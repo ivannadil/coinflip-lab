@@ -1,8 +1,11 @@
 # Project status
 
-Last updated: 2026-12-01, about 00:45 Pacific (R001, the SEC 8-K news filter, built; E001 and R001 looked at once
-each: neither passed). Read `RESEARCH_LOG.md` from 2026-11-29 on. The work is on the branch `research-loop` in the
-second checkout (`~/coinflip-lab-loop`), not merged into this folder and not pushed.
+Last updated: 2026-12-01, about 14:50 Pacific (R001, the SEC 8-K news filter, built; E001 and R001 looked at once
+each: neither passed). Read `RESEARCH_LOG.md` from 2026-11-29 on. That work was merged into this folder and pushed
+at 14:00 Pacific on 2026-12-01 (e0f1c80), after the day's last stock-bot phase, on the owner's "Check bot, merge,
+push". On the owner's request of the same afternoon the stock bot also posts a plain portfolio message after each
+close: every holding with the price paid, the close and the change, both books against their start, and the fund
+account (`docs/STOCK-BOT.md` section 7).
 Everything is paper trading.
 
 ## Where things stand in one paragraph

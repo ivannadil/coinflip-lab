@@ -1039,6 +1039,7 @@ def test_a_long_sleep_is_caught_up_in_full_the_book_is_kept_and_one_summary_is_s
         digests = [m for m in note.sent if "caught up 7 session(s)" in m[1]]
         assert len(digests) == 1 and len(note.sent) <= 3                 # not one message per phase
         assert "2026-10-30" in digests[0][2] and "DECIDE missed" in digests[0][2]
+        assert not any("portfolio after the close" in m[1] + m[2] for m in note.sent)   # no portfolio per caught-up day
         # the decision of 11-10 sells what was due out while the bot slept, and says so
         _run_days(bot, ["2026-11-10"])
         sells = [x for x in bot.ledger.decisions("2026-11-10", "D09") if x["book"] == "rule" and x["action"] == "sell"]
@@ -1663,5 +1664,166 @@ def test_a_stock_back_on_the_list_after_years_away_gets_the_years_in_between(tmp
         assert err.startswith("history backfill: StockDataError: the market is open")
         monkeypatch.setattr(feed, "missing_history", lambda live_top, **k: feed.pd.DataFrame(columns=feed.PLAN_COLUMNS))
         assert bot.provider.backfill_history(bot) == []                                  # nothing missing: no call
+    finally:
+        bot.close()
+
+
+# =====================================================================================================================
+# the portfolio message after the close (the owner's request of 2026-12-01)
+# =====================================================================================================================
+def test_the_portfolio_message_text_is_fixed():
+    cfg = _config(("D09",))
+    d09 = cfg.rules[0]
+    books = [
+        {"rule": d09, "book": "rule", "start": 10000.0, "since": "2026-11-30", "equity": 10023.6427, "pnl": 23.6427,
+         "held": [("SNDK", "2026-11-30", 89.83, 93.87, 93.87 / 89.83 - 1, False),
+                  ("WDC", "2026-11-30", 400.0, 210.0, 210.0 * 2 / 400.0 - 1, True),
+                  ("COIN", "2026-12-01", 109.59, 109.59, None, False)],
+         "sold": [("CRWD", "2026-11-17", 50.0, 52.0, 52.0 / 50.0 - 1, False)]},
+        {"rule": d09, "book": "control", "start": 10000.0, "since": "2026-11-30", "equity": 10020.7649,
+         "pnl": 20.7649, "held": [], "sold": []},
+    ]
+    fund = {"equity": 10020.14, "start": 10000.0, "pnl_day": -2.5,
+            "holdings": [{"symbol": "IEF", "bot": "h004_month_end_rebalancing_flow_v1_coin", "qty": 21.713,
+                          "avg_price": 91.31, "price": 92.22}]}
+    sev, title, body = messages.portfolio("2026-12-01", books, fund, cfg.rules)
+    assert sev == "INFO" and title == "Stock bot [SHADOW]: portfolio after the close, 2026-12-01"
+    assert body == (
+        "D09, the rule's own picks:\n"
+        "  $10,023.64 now: +$23.64 (+0.24%) since it started with $10,000.00 on 2026-11-30; +$23.64 today\n"
+        "  holding 3:\n"
+        "    SNDK: bought 2026-11-30 at $89.83, closed today at $93.87 (+4.5%)\n"
+        "    WDC: bought 2026-11-30 at $400.00, closed today at $210.00 (+5.0%, adjusted for a split)\n"
+        "    COIN: bought today at $109.59\n"
+        "  sold today: CRWD, bought 2026-11-17 at $50.00, sold at $52.00 (+4.0%)\n"
+        "D09's coin-flip control (the same rules on random stocks that move about as much):\n"
+        "  $10,020.76 now: +$20.76 (+0.21%) since it started with $10,000.00 on 2026-11-30; +$20.76 today\n"
+        "  holding nothing: all cash\n"
+        "  D09 is $2.88 ahead of its coin-flip control since the start.\n"
+        "\n"
+        "Fund account (the fund bots and their coin-flip controls):\n"
+        "  $10,020.14 now: +$20.14 (+0.20%) since it started with $10,000.00; -$2.50 today\n"
+        "  holding 1:\n"
+        "    IEF for the month end rebalancing flow coin-flip control: 21.71 shares bought at $91.31 on average, "
+        "$92.22 at the close (+1.0%)\n"
+        "\n"
+        "D09 is UNPROVEN (failed the final: t of at least 3).")
+    _, _, body = messages.portfolio("2026-12-01", books[:1], {"missing": True}, cfg.rules)
+    assert "Fund account (the fund bots and their coin-flip controls):\n  its report for today is not written yet" in body
+    assert "coin-flip control (the same rules" not in body and "ahead of" not in body      # one book: no comparison
+    _, _, body = messages.portfolio("2026-12-01", books, None, cfg.rules)
+    assert "Fund account" not in body
+    _, _, body = messages.portfolio("2026-12-01", [dict(books[0], equity=9990.0), books[1]], None, cfg.rules)
+    assert "  D09 is $30.76 behind its coin-flip control since the start." in body
+    _, _, body = messages.portfolio("2026-12-01", [dict(books[0], equity=10000.0), dict(books[1], equity=10000.001)],
+                                    None, cfg.rules)
+    assert "  D09 is level with its coin-flip control." in body
+    many = dict(books[1], held=[(f"K{i:02d}", "2026-11-30", 10.0, 11.0, 0.1, False) for i in range(30)])
+    _, _, body = messages.portfolio("2026-12-01", [many], None, cfg.rules)
+    assert "holding 30:" in body and "    K24:" in body and "    K25:" not in body and "    and 5 more" in body
+    assert messages._bot_label("h007_month_end_treasuries_tlt_v1") == "month end treasuries tlt"
+
+
+def test_a_price_after_a_split_is_put_on_the_entry_days_scale():
+    from types import SimpleNamespace
+    days = pd.DatetimeIndex(["2026-11-20", "2026-11-23", "2026-11-24", "2026-11-25"])
+    split = np.ones((4, 2))
+    split[2, 0] = 2.0                                   # key 0 splits 2-for-1 before the open of 11-24
+    split[3, 1] = 3.0
+    p = SimpleNamespace(days=days, split=split)
+    assert sb._split_since(p, 3, 0, "2026-11-20") == 2.0          # bought before the split
+    assert sb._split_since(p, 3, 0, "2026-11-23") == 2.0          # bought at the last close before it
+    assert sb._split_since(p, 3, 0, "2026-11-24") == 1.0          # bought at the split day's close: already new shares
+    assert sb._split_since(p, 1, 0, "2026-11-20") == 1.0          # as of 11-23 nothing has split yet
+    assert sb._split_since(p, 3, 1, "2026-11-20") == 3.0
+    assert sb._split_since(p, 3, 0, "2026-11-02") == 2.0          # bought before the panel: only its own days are seen
+
+
+def _fund_report(folder: Path, session: str) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    rep = {"session": session, "portfolio": {"end_equity": 10031.5, "virtual_start": 10000.0, "pnl_day": 4.25},
+           "bots": [{"id": "h004_month_end_rebalancing_flow_v1", "positions": []}],
+           "controls": [{"id": "h007_month_end_treasuries_tlt_v1_coin",
+                         "positions": [{"symbol": "TLT", "qty": 12.5, "avg_price": 80.0, "value": 1025.0},
+                                       {"symbol": "IEF", "qty": 0.0, "avg_price": 90.0, "value": 0.0}]}]}
+    (folder / f"{session}.json").write_text(json.dumps(rep))
+
+
+def test_the_portfolio_message_follows_the_close_once_and_matches_the_book(research, costs, tmp_path, ten_days):
+    shutil.copy(Path(ten_days) / "state.db", tmp_path / "state.db")
+    T = "2026-11-19"
+    _fund_report(tmp_path / "fund", T)
+    note = FakeNotifier()
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path, tmp_path / "fund"), note,
+                      sb.ReplayProvider(research), costs=costs)
+    try:
+        _run_days(bot, [T])
+        titles = [m[1] for m in note.sent]
+        at = titles.index(f"Stock bot [SHADOW]: the close, {T}")
+        assert titles.index(f"Stock bot [SHADOW]: portfolio after the close, {T}") == at + 1
+        body = note.sent[at + 1][2]
+        d = research.days.get_loc(pd.Timestamp(T))
+        col = {k: j for j, k in enumerate(research.keys)}
+        held_somewhere = False
+        for book, head in (("rule", "D09, the rule's own picks:\n"), ("control", "D09's coin-flip control (")):
+            assert head in body
+            m = bot.ledger.mark(T, "D09", book)
+            assert f"  {messages._money(m['equity'])} now: " in body
+            pos = bot.ledger.positions("D09", book)
+            held_somewhere |= bool(pos)
+            for k, p in pos.items():
+                t, paid = bot.ticker(k), messages._money(p["entry_price"])
+                if p["entry_session"] == T:
+                    assert f"    {t}: bought today at {paid}\n" in body
+                else:
+                    j = col[k]
+                    close = float(research.C[d, j])
+                    change = close * sb._split_since(research, d, j, p["entry_session"]) / p["entry_price"] - 1
+                    assert (f"    {t}: bought {p['entry_session']} at {paid}, closed today at "
+                            f"{messages._money(close)} ({change:+.1%}") in body
+        assert held_somewhere
+        gone = 0                                             # every stock that left a book at today's close is named
+        for book in ("rule", "control"):
+            left = set(bot.ledger.positions("D09", book))
+            keys = {f["key"] for f in bot.ledger.fills(T, "CLOSE_BOOK")
+                    if f["book"] == book and f["side"] == "sell" and f["key"] not in left}
+            for k in keys:
+                assert f"  sold today: {bot.ticker(k)}, bought " in body
+            gone += len(keys)
+        assert gone and body.count("  sold today: ") == gone
+        assert ("Fund account (the fund bots and their coin-flip controls):\n"
+                "  $10,031.50 now: +$31.50 (+0.32%) since it started with $10,000.00; +$4.25 today\n"
+                "  holding 1:\n"
+                "    TLT for the month end treasuries tlt coin-flip control: 12.50 shares bought at $80.00 on average, "
+                "$82.00 at the close (+2.5%)") in body
+        sent = list(note.sent)
+        _run_days(bot, [T])                                          # once a session, however often the phases run
+        assert note.sent == sent
+    finally:
+        bot.close()
+
+
+def test_a_portfolio_message_that_cannot_be_built_never_stops_the_close(research, costs, tmp_path, ten_days,
+                                                                         monkeypatch):
+    shutil.copy(Path(ten_days) / "state.db", tmp_path / "state.db")
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(messages, "portfolio", broken)
+    note = FakeNotifier()
+    bot = sb.StockBot(_config(("D09",), unproven=()), sb.BotPaths(tmp_path), note, sb.ReplayProvider(research),
+                      costs=costs)
+    try:
+        T = "2026-11-19"
+        _run_days(bot, [T])
+        _run_days(bot, [T])
+        for phase in clock.PHASES:
+            assert bot.ledger.phase_status(T, phase) == "DONE", phase
+        titles = [m[1] for m in note.sent]
+        assert f"Stock bot [SHADOW]: the close, {T}" in titles
+        assert not any("portfolio after the close" in t for t in titles)
+        assert sum(f"no portfolio message on {T}" in t for t in titles) == 1
+        assert bot.ledger.mark(T, "D09", "rule") is not None
     finally:
         bot.close()
