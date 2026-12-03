@@ -305,13 +305,13 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
    - Keep the Mac awake through 13:55 Pacific.
    - Moving it to paper needs ten clean sessions and your yes. Its stop rules can suspend it; `qlab stockbot resume
      --owner-yes` restarts it, on your word only.
-   - Three decisions are yours:
+   - Decisions that are yours:
      - the S&P 500 member list ends 2026-08-18 (a 5.5 MB download from GitHub);
      - ~~E001, the test of D09 on stocks it has never seen~~ looked at on 2026-12-01: it did not pass (twin p 0.339);
      - whether to keep running an unproven rule at all (now failed twice on fresh evidence: the top 200's final, p
        0.078, and E001, p 0.339; its own plan keeps it running UNPROVEN unless p is above 0.5);
-     - whether to merge the branch `research-loop` (R001's code and data, E001 and R001's reports) into this folder and
-       push it. Nothing in it changes what the stock bot does.
+     - ~~whether to merge the branch `research-loop`~~ merged into this folder and pushed on 2026-12-01 (e0f1c80); the
+       portfolio message followed (eec543d).
 1. **Keep the Mac awake at the decision times.** Plugged in, lid open, Claude app running. The window that
    matters most is 12:20 to 12:45 Pacific on trading days (09:20 to 09:45 on an early-close day such as
    11-27); the pre-open window is 05:30 to 06:18. A missed window is logged and skipped. A bot needs at
@@ -346,10 +346,9 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
 ## Next (for the next working session)
 
-00. **After the batch look (2026-12-01).** On the owner's yes, fast-forward this folder to `research-loop` (outside
-    12:20 to 14:00 Pacific; the branch's full suite passed), then update `~/Desktop/Claude/coinflip-lab/START-HERE.md`
-    and the report page with E001 and R001. Ranks 201 to 400 are spent for D09: its only fresh evidence now is its own
-    live record.
+00. ~~After the batch look (2026-12-01)~~ Done on 2026-12-01: `research-loop` was fast-forwarded into this folder and
+    pushed (e0f1c80), and START-HERE and the report page show E001 and R001. Ranks 201 to 400 are spent for D09: its
+    only fresh evidence now is its own live record.
 
 0. **The stock bot's first week.**
    - Read `qlab stockbot status` each evening: the phases, the self-checks, the incidents. Also read
@@ -357,14 +356,9 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
    - Triage new incidents into the bank (`qlab bank incidents`).
    - The first Friday summary, with the test against 500 twins, is due 2026-12-04 at about 16:50 New York.
 
-1. Read Monday 2026-11-30, the last session of both November windows: `Q status`,
-   `reports/daily/2026-11-30.md`, `reports/ops/notes.md`, `var/logs/tick.log`. H004 (SPY) and H007 (TLT)
-   hold through the close and then go flat; at PRE_CLOSE (15:20 to 15:45 New York) every bot's overnight
-   target is flat, so H004's control sells its 21.713 IEF in the closing auction and H007's control stays
-   flat. Check that PRE_CLOSE ran, that the IEF sale was booked at the official close, and that the decision
-   check found no difference. After that close each bot has 5 sessions since promotion, so `Q monitor` gives
-   its first numbers (controls included, since the 11-27 fix). Then every bot is flat until the close of
-   12-23 (H004's December window and H007's control) and of 12-28 (H007). (The scheduled research sprint may
+1. ~~Read Monday 2026-11-30~~ Done: PRE_CLOSE ran with 1 order (H004's control selling its IEF), POST_CLOSE
+   booked 1 fill, and the decision check found 0 differences (`var/logs/tick.log`). Every fund bot is flat
+   until the close of 12-23 (H004's December window and H007's control) and of 12-28 (H007). (The scheduled research sprint may
    only diagnose live-side problems and list them here; fixing the live code is for a session the owner is
    watching.)
 2. If the owner says go on `docs/INTRADAY-PLAN.md` and the Alpaca paper keys are stored: build the minute-data
