@@ -137,8 +137,37 @@ def _control_entry(entry: dict, seed: int) -> dict:
     }
 
 
+def _refuse_stock_card(hyp_id: str) -> None:
+    """The replication rule for stock cards (research/drafts/stock-gates/APPROVED.md, reading 6; SPEC.md section 3).
+    A card whose engine is "stocks" is never promoted on the top 200 alone: it needs the ledger status
+    PASSED_REPLICATION and a PASSED_REPLICATION verdict of its one replication look on ranks 201 to 400. Even then it is
+    refused for now: the stock bot's config changes only on the owner's yes, so a stock card has no promotion path
+    yet. Anything that is not a stock card returns here untouched and goes through promote() as before."""
+    try:
+        card = cards.find(hyp_id)
+    except Exception:  # noqa: BLE001 - no card, or one that does not parse: the steps below refuse it as before
+        return
+    if card.meta.get("engine") != "stocks":
+        return
+    con = ledger.connect()
+    try:
+        status = ledger.get_status(con, hyp_id)
+        look = ledger.latest_verdict(con, hyp_id, "replication")
+    finally:
+        con.close()
+    verdict = look["verdict"] if look else None
+    if status != "PASSED_REPLICATION" or verdict != "PASSED_REPLICATION":
+        raise PipelineError(
+            f"{hyp_id} is a stock card, and a stock card is never promoted on the top 200 alone: it needs a passed "
+            f"replication look on ranks 201-400, recorded in the ledger (status {status}; replication verdict "
+            f"{verdict or 'none'})")
+    raise PipelineError(f"{hyp_id}: a stock card has no promotion path yet (the stock bot's config changes only on "
+                        "the owner's yes)")
+
+
 def promote(hyp_id: str, capital_fraction: float = 0.20, with_control: bool = True, control_seed: int = 11) -> list[dict]:
     """Add a hypothesis that passed its lockbox, audit and red team to the bot list, in shadow."""
+    _refuse_stock_card(hyp_id)                   # before anything else is checked or written
     con = ledger.connect()
     status = ledger.get_status(con, hyp_id)
     if status != "PASSED_LOCKBOX":

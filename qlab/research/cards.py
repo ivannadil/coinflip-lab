@@ -13,7 +13,7 @@ import yaml
 from .. import config
 
 REQUIRED = ["id", "title", "family", "status", "novelty", "strategy", "params", "null", "t_hurdle"]
-NULL_KINDS = {"shift", "custom", "paired_night_day", "n/a"}
+NULL_KINDS = {"shift", "custom", "paired_night_day", "n/a", "stock_swap"}   # stock_swap: for engine: stocks only
 CARD_DIR = config.RESEARCH / "hypotheses"
 
 
