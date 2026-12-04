@@ -46,6 +46,12 @@ and red-teamers the card and the data, never your conclusion.
    - `Q status`. If the `today:` line says trading session, reply "Research sprint skipped: the market is
      open today. It runs on days the market is closed." and stop. (A missed weekend run can start late, and
      research must not refresh data or load the machine during a session.)
+   - **One sprint a week.** If `var/SPRINT_RUNNING` exists and was written less than 24 hours ago, reply
+     "Research sprint skipped: this week's run is still going (started <the time in that file>)." and stop.
+     If `reports/weekly/` holds a write-up dated in the last six days, reply "Research sprint skipped: this
+     week's sprint already ran (<that file>)." and stop. A `var/SPRINT_RUNNING` older than 24 hours was left
+     by a run that died: delete it, name it under "Needs you", and go on. (Added 2026-12-04 on the owner's
+     yes, when he asked for that week's sprint to run early, on the Friday after the close.)
    - `git status --short`. If it lists changes you did not make, do not build on them or discard them: name
      them under "Needs you" and work only in new files.
    - Check what you have: a tool for starting agents, web search, and a way to open web pages. Without web
