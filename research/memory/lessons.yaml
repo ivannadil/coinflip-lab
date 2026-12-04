@@ -50,3 +50,8 @@ lessons:
     text: >-
       No market exposure (beta -0.02). Its small edge was steady in rising, falling and choppy markets (+3% to +8% a
       year after the market) and absent in volatile ones (+1.9%, t 0.4).
+  - id: h004_month_end_rebalancing_flow_v1
+    date: '2026-12-04'
+    source: research/reviews/review-2026-12-04.md
+    text: 'Weekly critic: above the 95th percentile of its own history for a window this long: suspect a bug or luck
+      before reading anything into it.'
