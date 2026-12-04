@@ -1,12 +1,10 @@
 # Project status
 
-Last updated: 2026-12-01, about 14:50 Pacific (R001, the SEC 8-K news filter, built; E001 and R001 looked at once
-each: neither passed). Read `RESEARCH_LOG.md` from 2026-11-29 on. That work was merged into this folder and pushed
-at 14:00 Pacific on 2026-12-01 (e0f1c80), after the day's last stock-bot phase, on the owner's "Check bot, merge,
-push". On the owner's request of the same afternoon the stock bot also posts a plain portfolio message after each
-close: every holding with the price paid, the close and the change, both books against their start, and the fund
-account (`docs/STOCK-BOT.md` section 7).
-Everything is paper trading.
+Last updated: 2026-12-04, evening Pacific, by the weekly research sprint (run early on the owner's request, counted as
+the sprint of Saturday 12-05): one new card, H037 (the earnings-announcement premium in the top 200), registered and
+coded but **not run**, because stock data cannot meet gates G1 and G5 as written; the first monthly review
+(`reports/monthly/2026-12.md`); the week's write-up `reports/weekly/2026-12-04.md`. Before that: R001 and E001 on
+2026-12-01 (neither passed; see below). Everything is paper trading.
 
 ## Where things stand in one paragraph
 
@@ -124,7 +122,7 @@ See `STRATEGY_REGISTRY.md` (generated) and `RESEARCH_LOG.md`.
 - Rejected before the lockbox, second batch (2026-11-28): H013, H017, H018, H019, H020, H022.
 - Passed everything to 2021, then failed its lockbox look: H005 (FOMC day).
 - In shadow: H004 (20% of virtual capital), H007 (10%), each with a coin-flip control bot.
-- Parked: H014 and H015 (need minute bars), H016 (too few observations).
+- Parked: H014 and H015 (need minute bars), H016 (too few observations), H037 (waits on the stock-gate ruling, 2026-12-04).
 
 Lockbox figures (T4, 2022-01-03 to 2026-11-20, one look each): H004 +4.9% a year, Sharpe 0.75, t 1.9, beat
 86% of twins. H007 +1.0% a year, Sharpe 0.19, t 0.4, beat 90% of twins. H005 -0.2% a year.
@@ -294,9 +292,29 @@ batch look. Details in `RESEARCH_LOG.md`; the decisions are written down there a
 - Ranks 201 to 400 are now spent for D09 and every change of it. R002 to R004 can be tested only on live data. The
   next change of D09 needs p at most 0.025 and t at least 3 (four changes left).
 
+## 2026-12-04: weekly sprint (early); H037 waits on a gate ruling
+
+- Four literature notes (`research/papers/2026-12-04-*`). The earnings-announcement premium is CONTESTED in large US
+  stocks since 2010 (about 0 to 30 bp per report); the Treasury auction cycle, insider purchases and short-term
+  momentum were dropped before a card because ten years could not prove them.
+- **H037** (`research/hypotheses/H037-earnings-announcement-premium.md`, AWAITING_DATA): buy a top-200 stock five
+  sessions before its report date predicted from last year's 8-K, sell after the report. About 570 trades a year.
+  Code `qlab/stocks/earnings_rules.py`, 12 tests. Not run: G1 needs 10 years before 2022 and G5 a profit before 2016,
+  and stock data starts in 2016. The proposal: `research/drafts/stock-gates/PROPOSAL.md`.
+- Live week: H004's +6.10% is SPY's rally while its rule held SPY; H007 -0.07% (watch stays); D09 -1.03% against its
+  control's -0.26% after 5 sessions (inside its range; live p 0.88). Monthly review: no kill rule near; no ledger
+  backups exist; free disk 17 GB.
+
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
+
+00a. **The stock-gate ruling (new 2026-12-04).** Gates G1 and G5 cannot be met by any stock card (data from 2016).
+    Choose A (recommended: a stock G1/G5, a ranks 201-400 replication look, a stock noise test first), B or C in
+    `research/drafts/stock-gates/PROPOSAL.md`. H037 runs once this is decided.
+00b. **Ledger backups (new).** None exist; the brief asks for a daily copy kept 14 days (`var/lab.db`, `var/paper.db`,
+    `var/stockbot/state.db`). It touches the live side, so it needs your yes and a session you watch.
+00c. **Disk (new).** 17 GB free on 12-04, from 42 GB on 11-27; the minute-bar cache is 6.3 GB.
 
 0a. **One research-loop choice left:** whether any bot should send its orders to your Alpaca paper account instead of the built-in simulator (item 5; today the Alpaca keys are used for market data only). The weekly critic and the bank review are in the Saturday sprint since 2026-11-30, on your yes.
 0. **The stock bot (shadow, UNPROVEN), live since Monday 2026-11-30.**

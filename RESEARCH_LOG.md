@@ -673,3 +673,35 @@ Lessons are in `research/memory/lessons.yaml`.
   `STRATEGY_REGISTRY.md` was regenerated from the ledger (read only): 209 trials, 8 lockbox looks.
 - Nothing was pushed, and nothing was merged into the live folder: the stock bot runs D09 unchanged (its behaviour
   fingerprint test passes on this branch).
+
+## 2026-12-04 (after the close): weekly sprint, run early; H037 registered, not run; first monthly review
+
+- **The owner's request** (2026-12-04): run this week's sprint early, as the sprint of Saturday 12-05 with the monthly
+  review; no 150-minute limit (usage checked before each step; stop at half the weekly allowance); favour ideas with
+  out-of-sample support, many independent bets on data the lab holds, low costs, and a different kind from the
+  rejected ones. Started 13:56 Pacific after the stock bot's CHECK and the fund tick's POST_CLOSE were both DONE.
+- **Checks.** Data refresh: all series usable. Full suite passed before any change. `qlab bank check` passes; no
+  incident waits.
+- **Live week** (critic `research/reviews/review-2026-12-04.md`): H004 +6.10% over 9 sessions, above its range; the
+  rule held SPY from the 11-20 close to 11-30 and SPY rose 6.25% (one night +5.0%), so luck in the market, not a bug.
+  H007 -0.07% (watch stays). D09 -1.03% over 5 sessions, control -0.26%, live p 0.88; five of five self-checks
+  matched; measured half-spread 0.63 times the model over 9 buys.
+- **Reading** (four notes, 2026-12-04-*): earnings-announcement premium CONTESTED (about 0 to 30 bp per report in
+  large US stocks since 2010); Treasury auction cycle WEAKENED (since 2010 mostly inside month-end, overlapping H007);
+  insider purchases WEAKENED for large caps after the filing; short-term momentum CONTESTED after its sample.
+- **Chosen:** one card. H037, the earnings-announcement premium (family event_risk_premium, novelty transplant, t
+  hurdle 2.0, four neighbours, stock-swap twin), memory checked: D03, D08, R001, H005, H006, H013, H023, H025, H027,
+  H028, D04, D06. Dropped before a card, for power: auctions (overlap and decay), insider buys (50 to 90 events a
+  year), short-term momentum (12 bets a year). The week's card count: R001 (12-01) and H037, two of six.
+- **Not run, on purpose.** G1 (10 years before 2022) and G5 (a profit before 2016) cannot be met by stock data, which
+  starts 2016-01-04; G5 would reject H037 by the calendar. H037 is AWAITING_DATA until the owner rules
+  (`research/drafts/stock-gates/PROPOSAL.md`: A, a stock G1/G5 with a ranks 201-400 replication look and a stock noise
+  test; B, league-style conditions; C, wait). No gate was changed.
+- **Built:** `qlab/stocks/earnings_rules.py` (class `predicted_earnings_window`, not imported by the live side) and
+  `tests/test_h037_earnings.py` (12 tests: by-hand entries and exits, quiet and cycle checks, places, the look-ahead
+  test with a planted leak caught, filings after a moment never change earlier decisions). Signal count on positions
+  only (no returns): 2,833 trades 2017-2021, 6.1 nights each, 94.3% of exits on a real report session. The class's
+  default late cap (2) disagreed with the card (5) and was set to 5 before the commit.
+- **Monthly review** (`reports/monthly/2026-12.md`): no kill rule near; H004 and H007 partly one bet; D09 mostly the
+  market; no ledger backups exist; free disk 17 GB (42 GB on 11-27). Noise test not due (last 2026-11-21).
+- **Bank:** W001 to W004 at 5 sessions, each with what was seen.
