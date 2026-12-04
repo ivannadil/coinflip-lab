@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Coin-Flip Lab daily backup (owner's yes, 2026-12-04). PAPER TRADING ONLY.
+  At 21:30 local time: python -m qlab.backup copies the three ledgers (research record, fund paper book, stock bot
+  book) and the small running output git does not keep, to ~/coinflip-lab-backups/<day>/ and to
+  ~/Desktop/Claude/coinflip-lab/backups/<day>/ (iCloud keeps that one off the Mac). Each place keeps 14 days.
+  If the Mac is asleep at 21:30, launchd runs it when the Mac wakes. It never reads the keys file.
+  ops/install-backup.sh replaces __REPO__ with the project folder; ops/uninstall.sh removes it.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.coinfliplab.backup</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>__REPO__/.venv/bin/python</string>
+        <string>-m</string>
+        <string>qlab.backup</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>__REPO__</string>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>21</integer>
+        <key>Minute</key>
+        <integer>30</integer>
+    </dict>
+    <key>RunAtLoad</key>
+    <false/>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>StandardOutPath</key>
+    <string>__REPO__/var/logs/backup.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>__REPO__/var/logs/backup.err.log</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>QLAB_HOME</key>
+        <string>__REPO__</string>
+    </dict>
+</dict>
+</plist>
