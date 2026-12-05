@@ -14,6 +14,13 @@ the afternoon's thin after-hours bars, and the panel builder drops them by the c
 
 The key id and secret are read from the environment or from .env, sent to Alpaca's data host
 only, and never logged, printed or placed in an error message.
+
+Added 2026-12-05 on the owner's yes of 2026-12-04, 20:31 Pacific ("Yes, allow it", quoted in
+research/drafts/options-1/APPROVED.md, section 2): three of Alpaca's options market-data paths on
+the same data host, for the options bot (research/drafts/options-1/SPEC.md, section 13), and
+nothing else. Every listed option symbol must be an OCC option symbol. The trading host and every
+trading path (orders, positions, exercise, do-not-exercise, the account, the contract list
+/v2/options/contracts) stay refused, as do the other options paths (bars, quotes, latest, meta).
 """
 from __future__ import annotations
 
@@ -45,7 +52,11 @@ class MinuteDataError(RuntimeError):
 
 
 _SYMBOL = re.compile(r"[A-Z][A-Z0-9.\-]{0,9}")
-_PATH = re.compile(r"/v2/stocks/[A-Z][A-Z0-9.\-]{0,9}/(bars|quotes)|/v2/stocks/bars|/v1/corporate-actions|/v1beta1/news")
+# What the data host may be asked for, and nothing else. The first form, stock bars and quotes of one ticker, is the
+# original; the comments below say when and on whose yes each later path came in. The last three (the options chain,
+# options snapshots and options trades) were added 2026-12-05 on the owner's yes of 2026-12-04 ("Yes, allow it").
+_PATH = re.compile(r"/v2/stocks/[A-Z][A-Z0-9.\-]{0,9}/(bars|quotes)|/v2/stocks/bars|/v1/corporate-actions|/v1beta1/news"
+                   r"|/v1beta1/options/snapshots/[A-Z][A-Z0-9.\-]{0,9}|/v1beta1/options/snapshots|/v1beta1/options/trades")
 # the second form: Alpaca's multi-symbol bars (`symbols=A,B,C`), the stock bot's way to read many tickers' bars in a
 # few requests; the third: the market-data corporate-actions endpoint (declared dividends, splits and spin-offs, past
 # and upcoming), for the ex-dates `known["exdate"]` may show ahead (docs/STOCK-BOT.md section 3). Both name their
@@ -53,12 +64,29 @@ _PATH = re.compile(r"/v2/stocks/[A-Z][A-Z0-9.\-]{0,9}/(bars|quotes)|/v2/stocks/b
 # the fourth, since 2026-11-30 on the owner's yes ("We can hold and add the news filter"): Alpaca's news headlines,
 # for the news filter tested with E001 (research/bank/E001-plan.md). Still market data on the data host, never orders.
 _MULTI = ("/v2/stocks/bars", "/v1/corporate-actions", "/v1beta1/news")
+# the fifth to seventh, since 2026-12-05 on the owner's yes of 2026-12-04 ("Yes, allow it", 20:31 Pacific;
+# research/drafts/options-1/APPROVED.md, section 2), for the options bot (research/drafts/options-1/SPEC.md, section
+# 13): Alpaca's options market data on the same data host, and only these three paths: the chain
+# (/v1beta1/options/snapshots/<TICKER>, the ticker checked as above), the snapshots by contract and the historical
+# trades (both naming their contracts in `symbols`, and every one of them must be an OCC option symbol). Still refused:
+# the trading host and every trading path (orders, positions, exercise, do-not-exercise, the account, the contract
+# list /v2/options/contracts), the other options paths (bars, quotes, latest, meta) until a later yes, and any options
+# path with "..".
+_OCC = re.compile(r"[A-Z]{1,6}[0-9]{6}[CP][0-9]{8}")
+_OPTION_MULTI = ("/v1beta1/options/snapshots", "/v1beta1/options/trades")
 
 
 def _symbol(symbol: str) -> str:
     """A ticker and nothing else: it becomes part of a URL and of a folder name."""
     if not isinstance(symbol, str) or not _SYMBOL.fullmatch(symbol):
         raise MinuteDataError(f"not a ticker symbol: {symbol!r}")
+    return symbol
+
+
+def _option_symbol(symbol: str) -> str:
+    """An OCC option symbol and nothing else (a root of 1 to 6 capitals, YYMMDD, C or P, 8 strike digits)."""
+    if not isinstance(symbol, str) or not _OCC.fullmatch(symbol):
+        raise MinuteDataError(f"not an OCC option symbol: {symbol!r}")
     return symbol
 
 
@@ -107,12 +135,20 @@ def _get(path: str, params: dict, session=None) -> dict:
     import requests
     if not _PATH.fullmatch(path):
         raise MinuteDataError("refusing a request outside Alpaca's stock bars, quotes and corporate-actions API")
+    if path.startswith("/v1beta1/options/") and ".." in path:
+        raise MinuteDataError("refusing a request outside Alpaca's stock bars, quotes and corporate-actions API")
     if path in _MULTI:
         names = str((params or {}).get("symbols") or "").split(",")
         if names == [""]:
             raise MinuteDataError(f"{path} needs its symbols")
         for name in names:
             _symbol(name)
+    if path in _OPTION_MULTI:
+        names = str((params or {}).get("symbols") or "").split(",")
+        if names == [""]:
+            raise MinuteDataError(f"{path} needs its symbols")
+        for name in names:
+            _option_symbol(name)
     url = DATA_HOST + path
     key, secret = _credentials()
     headers = {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret, "accept": "application/json"}
