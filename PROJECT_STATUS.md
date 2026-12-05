@@ -1,11 +1,12 @@
 # Project status
 
-Last updated: 2026-12-05, about 01:15 Pacific (the push line at about 07:50), by the options-bot session, on the owner's request of 2026-12-04 and
+Last updated: 2026-12-05, about 09:40 Pacific, by the options-bot session. On the owner's request of 2026-12-04 and
 his "continue your work and accept everything" (about 22:15): **the options bot is built, tested, reviewed and
 merged into this folder (00:53:47, fast-forward, locks held); it runs in shadow, UNPROVEN, from Monday 2026-12-07,
 first decision 15:45 New York (12:45 Pacific).** Two cards, O01 (the weekly at-the-money SPY put) and O02 (the
 one-session put), each against a control holding SPY at the put's delta. Pushed to GitHub at about 07:50 Pacific
-on his "push it" (GitHub main = this folder's main); no order is possible. See
+on his "push it" (later commits wait for his yes); no order is possible. On his "add the options bot to the
+evening check-in" (that morning) the evening review reads it too: step 6 of `prompts/evening-review.md`. See
 "2026-12-05 (overnight): the options bot" below and `reports/options/2026-12-06.md`.
 
 Before that: 2026-12-04, about 19:15 Pacific, by the stock-batch-2 session, on the owner's "Yes, this weekend": **the
@@ -71,7 +72,7 @@ passes. Nothing is pushed. Weekly usage after that night: about half of the Fabl
 | launchd tick job | **installed and loaded** (2026-11-21); **reinstalled 2026-11-23** at app priority (`ProcessType Interactive`, was `Background`), every 2 minutes (was 5) | first live day below; after the reinstall, three runs under the new job exited 0 with an empty error log |
 | Live runs read the clock after start-up and before each decision; a run over 3 minutes warns | working (2026-11-23) | tests: a 13-minute start-up still runs the closing phase; a cutoff passing mid-phase refuses the order; one slow-run warning a day |
 | Live price lookups (Yahoo through yfinance) | working on past data | official opens for 2026-11-20 match the cache; latest-price and VIX calls return and are rejected as stale on a weekend, as they should be. Never used inside a live window yet |
-| Daily Claude check-ins | **two desktop scheduled tasks created** (2026-11-21): `coinflip-morning-check`, `coinflip-evening-review` | see "Check-in test" below |
+| Daily Claude check-ins | **two desktop scheduled tasks created** (2026-11-21): `coinflip-morning-check`, `coinflip-evening-review`; since 2026-12-05 the evening review also reads the options bot (its step 6) | see "Check-in test" below |
 | Weekly research sprint | **desktop scheduled task created** (2026-11-21): `coinflip-weekly-research`, Saturdays about 10:00 Pacific | first real run 2026-11-28: started 10:22 Pacific, committed three strategy classes (e0a6cb5), then lost its connection at 12:50 when the Mac slept on battery. No card, no run, no write-up. It has not yet completed a run |
 | Promoted rules are frozen and checked | working | each bot entry carries a behaviour fingerprint; a test fails and `Q status` says CHANGED if strategy code a listed bot uses is edited (tested with a planted edit) |
 | Monthly review prompt; headless wrapper | written, not scheduled | wrapper syntax check only. The terminal `claude` on this Mac is not signed in, so the headless route cannot run until the owner signs it in |
@@ -487,10 +488,10 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
     as "older than 20 minutes", say so; never change the rule quietly), the spreads at 15:45, the fill check. Follow-ups
     from its review: the stock bot's own corporate-actions read (`qlab/stockbot/feed.py`) may filter on the payment
     date (D09 does not read ex-date flags, so its decisions are unaffected); and the options bot's stored quotes
-    (`var/optionsbot/inputs/`) are not in the nightly backup yet. The daily Claude check-ins
-    (`prompts/morning-check.md`, `prompts/evening-review.md`) do not read the options bot yet: it posts its own Discord
-    messages, but adding `qlab optionsbot status` to the evening review would put it in the evening note (a change to
-    a scheduled task's instructions: ask the owner first).
+    (`var/optionsbot/inputs/`) are not in the nightly backup yet. ~~The check-ins do not read the options bot~~ Done
+    for the evening review on the owner's "add the options bot to the evening check-in" (2026-12-05): its step 6
+    reads `qlab optionsbot status` and the day's options-bot messages, and the task's own prompt (`coinflip-evening-
+    review`) allows that one `optionsbot` command. The morning check (`prompts/morning-check.md`) still does not.
 
 00. ~~After the batch look (2026-12-01)~~ Done on 2026-12-01: `research-loop` was fast-forwarded into this folder and
     pushed (e0f1c80), and START-HERE and the report page show E001 and R001. Ranks 201 to 400 are spent for D09: its
