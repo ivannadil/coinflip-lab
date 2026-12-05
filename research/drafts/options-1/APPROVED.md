@@ -35,6 +35,27 @@ How it is done: in a separate worktree, with a test that the trading endpoints a
 `git merge --ff-only` when `pgrep -f "qlab.cli (tick|stockbot)"` finds nothing, never between 12:20 and 14:00 Pacific
 on a trading day and never after 05:30 Pacific on Monday 2026-12-07.
 
+## 2a. Going ahead overnight (Friday 2026-12-04, about 22:15 Pacific)
+
+The owner wrote in this session, going to sleep:
+
+> going to sleep now, continue your work and accept everything, no rush take your time it wont go to sleep, dont stop
+> till everythings done
+
+How this session reads it, written down before acting on it:
+- It covers finishing the task as the parent session set it: building and testing the bot in its worktree, the
+  independent tests and review, a dry run on a copy, and the fast-forward merge into the live folder at a safe hour
+  (no `qlab.cli tick` or `stockbot` process running; never 12:20 to 14:00 Pacific on a trading day; never after 05:30
+  Pacific on Monday 2026-12-07), so that the existing tick starts the bot in shadow from Monday.
+- It does not cover, and none of these will be done: a push to GitHub; any order of any kind; any trading endpoint;
+  connecting his Alpaca paper account; any spending (such as the $99-a-month OPRA feed); any change to a scheduled
+  job's definition.
+- No bulk historical download is needed (section 3), so none is made.
+
 ## 3. The historical download (Phase 2b): not asked yet
 
-Recorded here when asked, with the source, the measured size and his exact answer.
+Not needed, so not asked, and nothing was downloaded. Alpaca keeps option bars and trades since February 2024 but no
+historical quotes (`research/papers/2026-12-04-options-alpaca-market-data.md`), so a replay could only show trade-price
+results: a backtest number, which the owner asked not to have, and no test of the bid/ask fill model. The bot's own
+daily reads (a chain snapshot at the decision, marks after the close, trades for the fill check) are covered by
+section 2.
