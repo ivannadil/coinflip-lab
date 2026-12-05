@@ -486,7 +486,10 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
     as "older than 20 minutes", say so; never change the rule quietly), the spreads at 15:45, the fill check. Follow-ups
     from its review: the stock bot's own corporate-actions read (`qlab/stockbot/feed.py`) may filter on the payment
     date (D09 does not read ex-date flags, so its decisions are unaffected); and the options bot's stored quotes
-    (`var/optionsbot/inputs/`) are not in the nightly backup yet.
+    (`var/optionsbot/inputs/`) are not in the nightly backup yet. The daily Claude check-ins
+    (`prompts/morning-check.md`, `prompts/evening-review.md`) do not read the options bot yet: it posts its own Discord
+    messages, but adding `qlab optionsbot status` to the evening review would put it in the evening note (a change to
+    a scheduled task's instructions: ask the owner first).
 
 00. ~~After the batch look (2026-12-01)~~ Done on 2026-12-01: `research-loop` was fast-forwarded into this folder and
     pushed (e0f1c80), and START-HERE and the report page show E001 and R001. Ranks 201 to 400 are spent for D09: its
