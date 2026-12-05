@@ -2,7 +2,7 @@
 id: H037
 title: Own a top-200 stock from five sessions before its predicted earnings report through the session that carries the report
 family: event_risk_premium
-status: AWAITING_DATA
+status: CARD
 novelty: transplant
 engine: stocks
 strategy: predicted_earnings_window
@@ -16,7 +16,7 @@ params:
   cycle_min: 50
   cycle_max: 75
   places: 40
-'null': custom
+'null': stock_swap
 t_hurdle: 2.0
 drafted: '2026-12-04'
 registered: '2026-12-04'
@@ -58,15 +58,8 @@ memory_checked: [D03, D08, R001, H005, H006, H013, H023, H025, H027, H028, D04, 
 
 ## Blocked on
 
-The lab's gates were written for funds with 20 or more years of history. The stock data starts on 2016-01-04
-(Alpaca). Two gates cannot be met by any stock card as written:
-- **G1** asks for 10 years of history before the lockbox; the stock years before the lockbox are 2016 to 2021 (this
-  rule needs a year of filings first, so 2017 to 2021).
-- **G5** asks for a profit in the development period, which `qlab/config.py` ends on 2015-12-31, before any stock data.
-
-Run as written, the card would be REJECTED by G5 whatever the stocks did, and a rejected idea may not come back. So it
-waits for the owner's ruling on how a stock card meets G1 and G5 (PROJECT_STATUS.md "Needs you"), or for ten years of
-stock history before 2022, which does not exist. Nothing has been computed from prices.
+Nothing since 2026-12-04: the owner chose option A ("Yes, option A", `research/drafts/stock-gates/APPROVED.md`),
+so this card is judged by the stock G1 and G5 and every other gate as written.
 
 ## Mechanism
 
@@ -130,8 +123,8 @@ after 15:30 of the decision day.
 The lab's stock-swap twin (`qlab/stocks/twins.py`, the default of league 4 and E001): the same entry and exit
 moments, each holding swapped for a random stock from the same day's top 200 in the same volatility fifth (history
 included, conventions 1.7). 500 twins. It keeps the timing, the number of holdings and the exposure, and randomises
-the one choice the hypothesis is about: which stocks are about to report. (Listed as `custom` because the card parser
-knows only the fund twins' names.)
+the one choice the hypothesis is about: which stocks are about to report. (Listed as `stock_swap`; it read `custom`
+until 2026-12-04, while the card parser knew only the fund twins' names.)
 
 ## Baseline parameters and why
 
