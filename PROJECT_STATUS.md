@@ -1,6 +1,10 @@
 # Project status
 
-Last updated: 2026-12-04, about 18:15 Pacific, by the stock-gates session, on the owner's "Yes, option A": the stock
+Last updated: 2026-12-04, about 20:15 Pacific, by the stock-batch-2 session, on the owner's "Yes, this weekend": **the
+weekend's second stock batch wrote no card.** Three literature notes found no stock idea with published support after
+its own sample and enough bets on the lab's data that is not a variant of a rejected one, so nothing was tested and the
+ledger is unchanged (214 counted trials, 8 lockbox looks). Write-up `reports/weekly/2026-12-05-stock-batch.md`; see
+"2026-12-04 (night)" below. Earlier that evening (about 18:15), the stock-gates session, on "Yes, option A": the stock
 versions of gates G1 and G5 are built, reviewed and merged (feba986), the stock noise test passed (1 of 200 no-edge
 rules, 0.5%), and **H037, the first stock card, was rejected before its lockbox** (its twins did as well: p 0.367). See
 "2026-12-04 (evening)" below. Before that the same day: the weekly research sprint (run early, counted as the sprint of
@@ -130,6 +134,9 @@ See `STRATEGY_REGISTRY.md` (generated) and `RESEARCH_LOG.md`.
 - Parked: H014 and H015 (need minute bars), H016 (too few observations).
 - Rejected before the lockbox, the first stock card (2026-12-04): H037, the earnings-announcement premium (twins p
   0.367, t 1.79, alpha t 0.59).
+- The weekend's second stock batch (2026-12-04, night): no card. Three families were read and closed before a card
+  for the lab's data: trading windows after earnings reports, month-end cash selling, and other dated SEC filings
+  (`research/papers/2026-12-05-*`).
 
 Lockbox figures (T4, 2022-01-03 to 2026-11-20, one look each): H004 +4.9% a year, Sharpe 0.75, t 1.9, beat
 86% of twins. H007 +1.0% a year, Sharpe 0.19, t 0.4, beat 90% of twins. H005 -0.2% a year.
@@ -332,6 +339,24 @@ On the owner's "Yes, option A" (about 15:20 Pacific; `research/drafts/stock-gate
   the coin-flip-twin gate (G3) passes chance about twice as often as its 5% (9 to 11% on made-up markets), because the
   twins don't carry the report-night jumps. G2 and G8 keep their size. Fixing it would be a gate change (item 00a).
 
+## 2026-12-04 (night): the weekend's second stock batch: three notes, no card
+
+On the owner's "Yes, this weekend" (about 18:15 Pacific), a side session looked for up to four new stock ideas to run
+through the stock gates. It wrote no card. Write-up: `reports/weekly/2026-12-05-stock-batch.md`.
+- **What was read.** Three new literature notes (`research/papers/2026-12-05-*`):
+  - **Trading windows after earnings reports: CONTESTED.** Buybacks restart after a report, but no test found higher
+    returns in the open window. The one sign of employee selling afterwards is an unrepeated draft on all US stocks.
+  - **Month-end cash selling: no usable long side.** Holding winners in the selling window is DEAD. Buying the losers
+    after it is CONTESTED, with a t of about 0.35 to expect on the lab's 60 windows before 2022 even if it is real.
+    Sorted on the window's own fall, it is short-term reversal timed to month-end, on data spent for D01 to D09.
+  - **Other dated SEC filings:** nothing documented after the filing in large US stocks since 2010.
+- **H037's ten-session neighbour** was weighed and not carded. On the same years it would score its t of 2.30 again,
+  under the hurdle of 3 for an idea noticed in data.
+- **Nothing tested**, so no trial, no look, no code. The week's card count stays at R001 and H037, two of six.
+- **The bar in numbers**, from H037's report: about 10 bp per report over the twins for G3, and about 40 bp per report
+  of alpha for G8, against published large-stock estimates of 8 to 15 bp. With five or six years of stock data before
+  2022, the number of years is the binding limit (Needs you 00d).
+
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
@@ -341,7 +366,16 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
     G3 use a twin test that accounts for the rule's own jumpiness (the review's S2)? It would be a gate change, so it
     needs your yes and a fresh noise test. Nothing waits on it today.
 00b. ~~Ledger backups~~ Done on your yes (2026-12-04, fc2b27d): daily at 21:30, 14 days kept (`docs/BACKUPS.md`).
-00c. **Disk (new).** 17 GB free on 12-04, from 42 GB on 11-27; the minute-bar cache is 6.3 GB.
+00c. **Disk (new).** 15 GB free on the evening of 12-04 (17 GB that afternoon, 42 GB on 11-27); the minute-bar cache
+    is 6.3 GB.
+00d. **Data for new stock ideas (optional; from the 12-05 stock batch).** No stock idea worth a card was found with the
+    data the lab holds. What would open new ground, each download on your yes only:
+    - **Longer stock history** (the biggest lever): a US history before 2016 that keeps companies that later failed or
+      left the index. No free source is known; university databases have it under academic-use terms, which you would
+      need to check first.
+    - **Two small SEC data sets:** XBRL company figures (shares outstanding, stock pay, buybacks; about 100 to 150 MB
+      for 2016-2026, an estimate) and the insider-transaction files (about 350 MB). They would allow two contested ideas;
+      not recommended now.
 
 0a. **One research-loop choice left:** whether any bot should send its orders to your Alpaca paper account instead of the built-in simulator (item 5; today the Alpaca keys are used for market data only). The weekly critic and the bank review are in the Saturday sprint since 2026-11-30, on your yes.
 0. **The stock bot (shadow, UNPROVEN), live since Monday 2026-11-30.**
@@ -423,6 +457,10 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
      is rejected and is not to be rescued; its ten-session neighbour did best, which makes a card for it a new idea
      noticed in data (t hurdle 3). For an event-timed stock card, report G3's measured size beside it (RESEARCH_LOG
      2026-12-04) unless the owner rules on the question in Needs you 00a.
+   - The weekend's second stock batch (12-05) closed three more stock families for the lab's data (trading windows
+     after reports, month-end cash selling, other SEC filings) and did not card the ten-session neighbour (it would
+     repeat its t of 2.30 on the same years, under 3). Next: one search for a free pre-2016 stock history that keeps
+     failed and departed companies, and fund ideas that trade through the month (fund rules keep 20+ years).
 4. Review H007's watch flag in writing after the November month-end.
 5. (Covered by item 2: when Alpaca paper keys exist, connect minute data, measure how much history it really
    gives, and re-open H014 and H015.)

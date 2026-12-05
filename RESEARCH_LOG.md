@@ -790,3 +790,52 @@ Lessons are in `research/memory/lessons.yaml`.
   (2022 on) and its ranks 201 to 400 look stay closed: a rejected idea is not looked at again.
 - **Ledger:** 214 trials, 8 lockbox looks; `STRATEGY_REGISTRY.md` regenerated from it. The week's new cards are still
   R001 and H037 (two of six).
+
+## 2026-12-04 (night): the weekend's second stock batch: three notes, no card
+
+- **The owner's word.** "Yes, this weekend" (Friday about 18:15 Pacific) to a second batch of up to four new stock
+  ideas through the stock gates, after his ask for progress "to eventually have a proven trading strategy". Run by a
+  side session from 18:22 (`var/SPRINT_RUNNING` written then, removed at the end). The week's count before it: R001
+  and H037, two of six.
+- **Read first:** the status file, the last two weeks of this log, the registry, `reports/weekly/2026-12-04.md`,
+  the stock-gate spec and approval, H037's card and result, the single-stock notes of 11-29 and 12-04, the sprint
+  checklist. Memory searched (buyback, blackout, month-end, momentum, losers, earnings, dividend, turn of the month):
+  nothing on buybacks or blackout windows; ids checked H003, H004, H007, H009, H014, H031, H037, R001, D01 to D09.
+- **The SEC cache's coverage, checked before choosing:** every form type since 2015-10 for the 667 mapped companies,
+  steady by year: about 8,500 8-Ks, 1,780 10-Qs, 590 10-Ks, 585 proxy statements and 42,000 Form 4s a year in
+  2016-2021 (the index gives no buy or sell direction for Form 4s).
+- **Three literature notes** (`research/papers/2026-12-05-*`, commit 5c93763), each scout reading the registry and the
+  memory's rules first and no results:
+  - `buyback-and-insider-windows-after-earnings.md`: **CONTESTED.** Buybacks more than double in open-window months
+    (Dittmann et al., JAE 2025), but the two return tests found no difference between open window and blackout (State
+    Street, S&P 500 heavy repurchasers, 1994-2018, about 0.18% a month each side; O'Shaughnessy, large stocks,
+    1983-2016, 3.3% against 3.2% a year). Employee selling after the window opens: one 2022 NBER draft (Hartzmark and
+    Solomon, all US stocks, equal-weighted), top 5% by stock pay -1.17% over days 0 to +3 (t -5.5), about 0.92% back
+    over days +4 to +20, nothing below the 80th percentile; left out of the published AER 2025 version; probably
+    smaller in large firms. Needs stock-pay data the lab lacks.
+  - `month-end-cash-selling-in-the-cross-section.md` (the paper read in full this time): losers of months -12 to -2
+    fall about 8 bp a day in [tau-9, tau-4] (S&P 500 members -8.77 bp, t -2.71); T+1 moved it a day later from
+    2024-05-28. Winners inside the window: **DEAD** (+0.65 bp a day over outside it, t 0.39). Buying the losers when
+    the window ends: **CONTESTED** (about +14 bp to tau+4, given back by tau+9; the scout's power estimate t about
+    0.5 over about 118 windows, about 0.35 on the 60 before 2022). The window-return sort (losers beat winners by
+    0.72% over T-3 to T-1, t 4.19, 1995-2013) is short-term reversal timed to month-end: a form of D01 to D09 on
+    spent data.
+  - `dated-sec-filing-events-in-large-stocks.md`: no filing type other than items 2.02, 4.02 and 5.02 has a
+    documented signed return after the filing in large US stocks since 2010 (Ben-Rephael et al., 2010-2018: most of
+    the move comes before the filing). Long-side leads: activist 13Ds (0 to 5 a year in the top 200), item 7.01
+    (2005-2006 evidence only), reversal after marketed share offerings (5 to 20 a year, not separable by form code).
+- **Chosen: no card.** Each candidate failed at least one of the batch's criteria (published support after its own
+  sample, many bets on data the lab holds, cheap, not a variant of a rejected idea); the table is in
+  `reports/weekly/2026-12-05-stock-batch.md`. H037's ten-session neighbour was weighed and not carded: rerun on the
+  same 2017-2021 top 200 it would score its t of 2.30 again, under the hurdle of 3 for an idea noticed in data, so G2
+  would reject it by construction and the trial would only raise the bar.
+- **Nothing tested, nothing built.** No code, no trial, no lockbox look; the ledger still holds 214 counted trials
+  and 8 looks, and `STRATEGY_REGISTRY.md`, regenerated, is unchanged. No download.
+- **The bar in numbers** (from H037's report, for "Toward a proven rule"): beating 95% of its twins needed about
+  +1.5% a year over their mean (twins' 95th percentile +7.48% against a mean of +5.98%), about 10 bp per report over
+  2,829 reports; its alpha (+1.79%, t 0.59) had a standard error of about 3% a year, so t 2 needed about 6% a year,
+  about 40 bp per report.
+- **For the owner, data only** (each download his yes): longer survivorship-free stock history (the biggest lever; no
+  free source known; university databases under academic-use terms he would check); SEC XBRL company figures (about
+  100 to 150 MB for 2016-2026, estimate) and the SEC insider-transaction files (about 350 MB), which would open two
+  contested ideas, not recommended now.
