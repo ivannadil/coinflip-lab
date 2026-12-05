@@ -20,6 +20,11 @@ The run refuses uncommitted research code and records the code commit. Costs use
 result is written to research/reports/noise_test_stocks.json and .md and recorded in the ledger as one verdict row
 (hyp_id NOISE-STOCKS, stage noise_test, PASS or FAIL, the summary as its gates), never as trials: these rules are not
 hypotheses, so they must not change the trial counts G9 uses.
+
+Only the approved setting (200 rules, 100 twins) is the calibration. Any other n or twin count, a smoke run for
+instance, writes its result and saved rules under another name (noise_test_stocks_n<n>_twins<t>) and never writes to
+the ledger. A run that will write its verdict refuses, before any work, a ledger that is new or holds no earlier trial
+(stock_runner.check_ledger: run it from the lab's own folder).
 """
 from __future__ import annotations
 
@@ -46,6 +51,13 @@ BAR_MINUTES = 30
 READ = ("G1", "G2", "G3", "G4", "G5", "G8")      # the gates that need no card
 LIMIT = 0.05
 PLACES = (10, 20, 40)
+
+
+def report_name(n: int, n_twins: int) -> str:
+    """The name of a run's result files and saved rules: NAME for the approved setting, another name for any other."""
+    if (int(n), int(n_twins)) == (N_RULES, N_TWINS):
+        return NAME
+    return f"{NAME}_n{int(n)}_twins{int(n_twins)}"
 
 
 def settings(n: int = N_RULES, seed: int = SETTINGS_SEED) -> list[dict]:
@@ -124,15 +136,22 @@ def _write(path: Path, text: str) -> None:
 def run(n: int = N_RULES, n_twins: int = N_TWINS, out_dir: Path | str | None = None, record: bool = True,
         verbose: bool = True) -> dict:
     """The stock noise test (module docstring). out_dir (default research/reports) holds the result and the saved
-    rules; record=False writes no ledger row (for a timing check)."""
+    rules. Only the approved setting (N_RULES rules, N_TWINS twins) writes the official result and, unless
+    record=False, the ledger's verdict row; any other setting writes under report_name(n, n_twins) and never to the
+    ledger."""
     if int(n) < 1 or int(n_twins) < 1:
         raise PipelineError("the noise test needs at least one rule and one twin")
     code_sha = cards.code_sha()
     if code_sha.endswith("-dirty") or code_sha.startswith("nogit"):
         raise PipelineError(f"research code has uncommitted changes (or no git): commit it before the noise test "
                             f"({code_sha})")
+    name = report_name(n, n_twins)
+    official = name == NAME
+    record = bool(record) and official
+    if record:
+        stock_runner.check_ledger()              # hours of work must not end in a verdict written to a new ledger
     out_dir = Path(out_dir) if out_dir is not None else config.RESEARCH / "reports"
-    parts = out_dir / f"{NAME}_runs"
+    parts = out_dir / f"{name}_runs"
     parts.mkdir(parents=True, exist_ok=True)
     plan = settings(n)
     panel = costs = None
@@ -176,7 +195,8 @@ def run(n: int = N_RULES, n_twins: int = N_TWINS, out_dir: Path | str | None = N
     passed_all = sum(bool(r["passed_all"]) for r in rows)
     summary = {
         "test": "stock noise test (research/drafts/stock-gates/SPEC.md section 5)", "paper_trading": True,
-        "n": len(rows), "n_twins": int(n_twins), "t_hurdle": gates.T_REPLICATION, "gates_read": list(READ),
+        "name": name, "official": official, "n": len(rows), "n_twins": int(n_twins), "t_hurdle": gates.T_REPLICATION,
+        "gates_read": list(READ),
         "passed_all": int(passed_all), "false_pass_rate": passed_all / len(rows),
         "pass_rate_by_gate": {code: sum(bool(r["gates"].get(code)) for r in rows) / len(rows) for code in READ},
         "limit": LIMIT, "ok": passed_all / len(rows) <= LIMIT, "run_at": ledger.now(), "code_sha": code_sha,
@@ -188,8 +208,8 @@ def run(n: int = N_RULES, n_twins: int = N_TWINS, out_dir: Path | str | None = N
         "panel_seconds": panel_seconds, "seconds": round(time.time() - started, 1)}
     report = {**summary, "rows": rows}
     out_dir.mkdir(parents=True, exist_ok=True)
-    _write(out_dir / f"{NAME}.json", json.dumps(_clean(report), indent=1))
-    _write(out_dir / f"{NAME}.md", markdown(_clean(report)))
+    _write(out_dir / f"{name}.json", json.dumps(_clean(report), indent=1))
+    _write(out_dir / f"{name}.md", markdown(_clean(report)))
     if record:
         verdict = "PASS" if summary["ok"] else "FAIL"
         con = ledger.connect()
@@ -217,7 +237,10 @@ def _n(v, how: str) -> str:
 
 def markdown(r: dict) -> str:
     rate = r["false_pass_rate"]
-    L = ["# The stock noise test", "",
+    trial = ([] if r.get("official", True) else
+             [f"**Not the calibration:** a trial setting ({r['n']} rules, {r['n_twins']} twins; the calibration is "
+              f"{N_RULES} rules with {N_TWINS} twins). Nothing from it is written to the ledger.", ""])
+    L = ["# The stock noise test", "", *trial,
          "PAPER research: made-up rules with no edge, scored on past prices. They calibrate the stock gates "
          "(research/drafts/stock-gates/APPROVED.md); they are not hypotheses and are not counted as trials.", "",
          f"{r['n']} rules that hold random top-200 stocks over random windows, scored from "

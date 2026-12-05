@@ -4,6 +4,8 @@ APPROVED.md beside it). Paper research only: nothing here can send an order.
 `qlab research run H0xx` hands a card whose `engine` is "stocks" to run_prelock here (runner.run_prelock); fund cards
 never come here. The order is enforced in code, as in the fund runner:
   - the card, the research code, every tracked file and the data a run reads are committed before it starts;
+  - the ledger is the lab's own: a run refuses a ledger file that did not exist before it, or one with no earlier
+    trial (from a worktree or a copy, qlab would start a new, empty ledger and count nothing that came before);
   - the panel holds sessions up to STOCK_LAST_PRE_LOCKBOX and never later, and the costs use the spreads measured up
     to 2021 only (the cut table is kept beside the report and is what the data fingerprint hashes);
   - each trial (the baseline, then each declared neighbour) is recorded in the ledger as soon as its numbers exist,
@@ -17,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
@@ -51,6 +54,7 @@ TRIAL_KEYS = ("mean_excess_annual", "sharpe", "t_hac", "sr_daily", "trades", "fi
 MIN_SLICE_SESSIONS = 60                         # as the fund runner's slices: fewer sessions are not summarised
 SPREADS_LAST_YEAR = int(END[:4])                # 2021: no spread measured after it is charged before the lockbox
 SPREADS_SNAPSHOT = "half_spread_bps_stocks.to2021.json"   # the cut table a run charged, kept in its folder
+LAB_FOLDER = "~/coinflip-lab"                   # where the lab's own ledger (var/lab.db) lives on this Mac
 
 # The rules a stock card may name, by its `strategy` field. Each class is listed here on purpose; league 4's registry
 # (qlab.stocks.rules.REGISTRY) is not changed, and the noise test's no-edge rule is never listed.
@@ -161,6 +165,30 @@ def check_data_committed() -> None:
     for path in data_files():
         if not Path(path).exists() or not cards.is_committed(path):
             raise PipelineError(f"{Path(path).name} is not committed: the commit proves the data came before the run")
+
+
+def check_ledger() -> None:
+    """The run's ledger must be the lab's own (review S3): a ledger file that does not exist yet, or one that holds no
+    earlier trial, is refused, and the check opens it read-only so that it never creates or changes one. Run from a
+    worktree or a copy of the lab, qlab would otherwise start a new, empty ledger beside that copy: the run's trials and
+    verdict would be counted nowhere else, and G9 would read a trial count of a few instead of the lab's."""
+    path = Path(config.DB_PATH)
+    where = (f"run it from the lab's own folder ({LAB_FOLDER}), whose var/lab.db holds every trial so far, not from a "
+             "worktree or a copy")
+    if not path.exists():
+        raise PipelineError(f"the ledger {path} does not exist: {where}")
+    try:
+        con = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            n = con.execute("SELECT COUNT(*) FROM trials WHERE kind!='lockbox'").fetchone()[0]
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        if "no such table" not in str(exc):          # locked, or not a ledger at all: say so, do not guess
+            raise PipelineError(f"cannot read the ledger {path} ({exc}): {where}") from exc
+        n = 0
+    if not n:
+        raise PipelineError(f"the ledger {path} holds no earlier trial: {where}")
 
 
 # ====================================================================================================== data and costs
@@ -322,6 +350,7 @@ def run_prelock(hyp_id: str, rerun: bool = False, n_twins: int = N_TWINS) -> dic
     strategy, neighbours = card_rules(card)
     code_sha = check_repository()
     check_data_committed()
+    check_ledger()                               # before ledger.connect(), which would create a missing ledger
     meta = card.meta
     con = ledger.connect()
     try:

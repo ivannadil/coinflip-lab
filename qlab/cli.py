@@ -136,7 +136,8 @@ def cmd_noise_stocks(args) -> int:
         print(f"  refused: {exc}")
         return 1
     print(json.dumps({k: v for k, v in out.items() if k != "rows"}, indent=1, default=str))
-    print(f"  report: research/reports/{stock_noise.NAME}.md")
+    print(f"  report: research/reports/{out.get('name', stock_noise.NAME)}.md"
+          + ("" if out.get("official", True) else " (a trial setting: not the calibration, nothing in the ledger)"))
     return 0 if out["ok"] else 1
 
 

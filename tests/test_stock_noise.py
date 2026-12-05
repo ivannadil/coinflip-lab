@@ -7,8 +7,11 @@ plain re-implementation of the spec's words; its weights do not move when every 
 the trading flags stay; it obeys the engine's weight rules, passes the look-ahead test (a planted leak is caught), and
 no registry a card or a bot can name lists it. The driver: the 200 settings drawn as written, each rule scored as
 written (seed i, no look-ahead test, T_REPLICATION, the six gates read), each rule saved as it ends and a stopped run
-resumed, one ledger verdict row and never a trial, refusals of uncommitted code and of mixed saves, and the command
-line (plain `qlab noise-test` unchanged).
+resumed, one ledger verdict row and never a trial, refusals of uncommitted code and of mixed saves, only the
+approved setting (200 rules, 100 twins) writing the official result and the ledger row (any other setting writes under
+its own name), a run that writes its verdict refusing a new or empty ledger before any work, and the command line
+(plain `qlab noise-test` unchanged). The tests make a small setting "approved" for a moment, so that the official path
+runs on made-up data in seconds.
 """
 from __future__ import annotations
 
@@ -19,7 +22,7 @@ import numpy as np
 import pytest
 
 from qlab import cli, config
-from qlab.research import cards, gates, league4, runner, stock_noise, stock_runner
+from qlab.research import cards, gates, league4, ledger, runner, stock_noise, stock_runner
 from qlab.stocks import engine, leak
 from qlab.stocks.costs import StockCostModel
 from qlab.stocks.noise_rules import RandomStockWindows
@@ -218,10 +221,16 @@ def test_the_settings_are_drawn_as_written():
 # ====================================================================================================== the driver
 @pytest.fixture()
 def noise_lab(tmp_path, monkeypatch):
+    """A temporary ledger that already holds an earlier trial (as the lab's does), a made-up panel, simple costs."""
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "lab.db")
     monkeypatch.setattr(config, "RESEARCH", tmp_path / "research")
     for name in ("VAR", "LOGS", "REPORTS"):
         monkeypatch.setattr(config, name, tmp_path / name.lower())
+    con = ledger.connect()
+    ledger.record_trial(con, hyp_id="H001", family="an_earlier_family", kind="baseline", label="baseline",
+                        strategy="earlier", params={}, data_until="2021-12-31", data_fingerprint="-", code_sha="-",
+                        card_sha="-", metrics={"sr_daily": 0.01})
+    con.close()
     base = full_span_panel(n_keys=10, seed=6)
     state = {"code": "abc1234", "fingerprint": "synthetic", "built": 0, "calls": [], "hurdles": [], "fail_at": None,
              "snapshots": []}
@@ -252,16 +261,23 @@ def noise_lab(tmp_path, monkeypatch):
     return state, tmp_path
 
 
-def db(tmp_path, sql):
-    con = sqlite3.connect(tmp_path / "lab.db")
+def approve(monkeypatch, n: int, n_twins: int) -> None:
+    """Make (n, n_twins) the approved setting for one test (the real one is 200 rules with 100 twins)."""
+    monkeypatch.setattr(stock_noise, "N_RULES", n)
+    monkeypatch.setattr(stock_noise, "N_TWINS", n_twins)
+
+
+def db(tmp_path, sql, path=None):
+    con = sqlite3.connect(path or tmp_path / "lab.db")
     try:
         return con.execute(sql).fetchall()
     finally:
         con.close()
 
 
-def test_the_driver_scores_each_rule_as_written_and_records_one_verdict(noise_lab):
+def test_the_driver_scores_each_rule_as_written_and_records_one_verdict(noise_lab, monkeypatch):
     state, tmp = noise_lab
+    approve(monkeypatch, 3, 6)
     out_dir = tmp / "out"
     rep = stock_noise.run(n=3, n_twins=6, out_dir=out_dir, verbose=False)
     plan = stock_noise.settings(3)
@@ -272,6 +288,7 @@ def test_the_driver_scores_each_rule_as_written_and_records_one_verdict(noise_la
     assert state["hurdles"] == [gates.T_REPLICATION] * 3 and state["built"] == 1
     assert state["snapshots"] == [out_dir / "noise_test_stocks_runs" / stock_runner.SPREADS_SNAPSHOT]
     assert rep["n"] == 3 and rep["limit"] == 0.05 and rep["gates_read"] == ["G1", "G2", "G3", "G4", "G5", "G8"]
+    assert rep["official"] is True and rep["name"] == "noise_test_stocks"
     assert set(rep["pass_rate_by_gate"]) == set(rep["gates_read"])
     assert rep["passed_all"] == sum(r["passed_all"] for r in rep["rows"])
     assert rep["ok"] == (rep["passed_all"] / 3 <= 0.05) and rep["code_sha"] == "abc1234"
@@ -281,17 +298,59 @@ def test_the_driver_scores_each_rule_as_written_and_records_one_verdict(noise_la
         assert r["gates"]["G1"] is (r["trades"] >= 60)
     saved = json.loads((out_dir / "noise_test_stocks.json").read_text())
     assert saved["passed_all"] == rep["passed_all"] and len(saved["rows"]) == 3
-    assert (out_dir / "noise_test_stocks.md").read_text().startswith("# The stock noise test")
-    assert sorted(p.name for p in (out_dir / "noise_test_stocks_runs").glob("rule_*.json")) == [
+    md = (out_dir / "noise_test_stocks.md").read_text()
+    assert md.startswith("# The stock noise test") and "Not the calibration" not in md
+    assert sorted(p.name for p in (out_dir / "noise_test_stocks_runs").iterdir()) == [
         "rule_000.json", "rule_001.json", "rule_002.json"]
     verdict = "PASS" if rep["ok"] else "FAIL"
     assert db(tmp, "SELECT hyp_id, stage, verdict FROM verdicts") == [("NOISE-STOCKS", "noise_test", verdict)]
-    assert db(tmp, "SELECT COUNT(*) FROM trials") == [(0,)]
+    assert db(tmp, "SELECT hyp_id FROM trials") == [("H001",)]           # never a trial
     assert db(tmp, "SELECT COUNT(*) FROM hypotheses") == [(0,)]
     summary = json.loads(db(tmp, "SELECT gates FROM verdicts")[0][0])[0]
     assert summary["n"] == 3 and summary["code_sha"] == "abc1234" and "rows" not in summary
     stock_noise.run(n=3, n_twins=6, out_dir=out_dir, verbose=False)     # a finished test run again: nothing new
     assert len(state["calls"]) == 3 and db(tmp, "SELECT COUNT(*) FROM verdicts") == [(1,)]
+
+
+def test_only_the_approved_setting_is_the_calibration():
+    assert (stock_noise.N_RULES, stock_noise.N_TWINS) == (200, 100)
+    assert stock_noise.report_name(200, 100) == "noise_test_stocks"
+    assert stock_noise.report_name(2, 10) == "noise_test_stocks_n2_twins10"
+    assert stock_noise.report_name(200, 99) != "noise_test_stocks" != stock_noise.report_name(199, 100)
+
+
+@pytest.mark.parametrize("n,n_twins", [(2, 4), (2, 100)])
+def test_any_other_setting_writes_under_its_own_name_and_never_to_the_ledger(noise_lab, n, n_twins):
+    state, tmp = noise_lab
+    out_dir = tmp / "out"
+    rep = stock_noise.run(n=n, n_twins=n_twins, out_dir=out_dir, verbose=False)        # record=True by default
+    name = f"noise_test_stocks_n{n}_twins{n_twins}"
+    assert rep["official"] is False and rep["name"] == name
+    assert (out_dir / f"{name}.json").exists() and (out_dir / f"{name}_runs" / "rule_001.json").exists()
+    assert "Not the calibration" in (out_dir / f"{name}.md").read_text()
+    assert not (out_dir / "noise_test_stocks.json").exists() and not (out_dir / "noise_test_stocks_runs").exists()
+    assert db(tmp, "SELECT COUNT(*) FROM verdicts") == [(0,)]
+
+
+def test_a_run_that_writes_its_verdict_refuses_a_new_or_empty_ledger_before_any_work(noise_lab, monkeypatch):
+    state, tmp = noise_lab
+    approve(monkeypatch, 2, 4)
+    missing = tmp / "elsewhere" / "lab.db"
+    monkeypatch.setattr(config, "DB_PATH", missing)
+    with pytest.raises(runner.PipelineError, match="does not exist: run it from the lab's own folder"):
+        stock_noise.run(n=2, n_twins=4, out_dir=tmp / "out", verbose=False)
+    assert not missing.exists() and state["built"] == 0 and not (tmp / "out").exists()
+    empty = tmp / "empty.db"
+    monkeypatch.setattr(config, "DB_PATH", empty)
+    ledger.connect().close()                                     # the tables, and no trial in them
+    with pytest.raises(runner.PipelineError, match="holds no earlier trial: run it from the lab's own folder"):
+        stock_noise.run(n=2, n_twins=4, out_dir=tmp / "out", verbose=False)
+    assert state["built"] == 0 and db(tmp, "SELECT COUNT(*) FROM verdicts", path=empty) == [(0,)]
+    # a run that writes no verdict needs no ledger: a timing check with record=False, or a trial setting
+    stock_noise.run(n=2, n_twins=4, out_dir=tmp / "scratch", verbose=False, record=False)
+    monkeypatch.setattr(config, "DB_PATH", missing)
+    stock_noise.run(n=1, n_twins=4, out_dir=tmp / "scratch", verbose=False)
+    assert not missing.exists() and db(tmp, "SELECT COUNT(*) FROM verdicts", path=empty) == [(0,)]
 
 
 def test_the_evidence_of_a_rule_without_a_card(noise_lab):
@@ -310,8 +369,9 @@ def test_the_evidence_of_a_rule_without_a_card(noise_lab):
         assert ev["first_scoreable"] == first and ev["metrics"]["first"] == first
 
 
-def test_a_stopped_run_continues_where_it_stopped(noise_lab):
+def test_a_stopped_run_continues_where_it_stopped(noise_lab, monkeypatch):
     state, tmp = noise_lab
+    approve(monkeypatch, 4, 4)
     out_dir = tmp / "out"
     state["fail_at"] = 3
     with pytest.raises(KeyboardInterrupt):
@@ -319,29 +379,35 @@ def test_a_stopped_run_continues_where_it_stopped(noise_lab):
     parts = out_dir / "noise_test_stocks_runs"
     assert sorted(p.name for p in parts.glob("rule_*.json")) == ["rule_000.json", "rule_001.json"]
     assert not (out_dir / "noise_test_stocks.json").exists()
-    assert not (tmp / "lab.db").exists() or db(tmp, "SELECT COUNT(*) FROM verdicts") == [(0,)]
+    assert db(tmp, "SELECT COUNT(*) FROM verdicts") == [(0,)]
     state["fail_at"] = None
     state["calls"].clear()
     rep = stock_noise.run(n=4, n_twins=4, out_dir=out_dir, verbose=False)
     assert [c["seed"] for c in state["calls"]] == [2, 3]          # only the rules not saved
     assert [r["i"] for r in rep["rows"]] == [0, 1, 2, 3]
-    assert db(tmp, "SELECT COUNT(*) FROM verdicts") == [(1,)] and db(tmp, "SELECT COUNT(*) FROM trials") == [(0,)]
+    assert db(tmp, "SELECT COUNT(*) FROM verdicts") == [(1,)] and db(tmp, "SELECT COUNT(*) FROM trials") == [(1,)]
 
 
-def test_saved_rules_of_another_commit_twin_count_or_data_are_refused(noise_lab):
+def test_saved_rules_of_another_commit_twin_count_or_data_are_refused(noise_lab, monkeypatch):
     state, tmp = noise_lab
+    approve(monkeypatch, 2, 4)
     out_dir = tmp / "out"
     stock_noise.run(n=2, n_twins=4, out_dir=out_dir, verbose=False, record=False)
-    with pytest.raises(runner.PipelineError, match="another code commit, twin count or setting"):
-        stock_noise.run(n=2, n_twins=5, out_dir=out_dir, verbose=False, record=False)
     state["code"] = "def5678"
     with pytest.raises(runner.PipelineError, match="another code commit"):
-        stock_noise.run(n=3, n_twins=4, out_dir=out_dir, verbose=False, record=False)
+        stock_noise.run(n=2, n_twins=4, out_dir=out_dir, verbose=False, record=False)
     state["code"] = "abc1234"
+    part = out_dir / "noise_test_stocks_runs" / "rule_000.json"
+    kept = part.read_text()
+    part.write_text(json.dumps({**json.loads(kept), "n_twins": 5}))
+    with pytest.raises(runner.PipelineError, match="twin count"):
+        stock_noise.run(n=2, n_twins=4, out_dir=out_dir, verbose=False, record=False)
+    part.write_text(kept)
+    approve(monkeypatch, 3, 4)                                   # one more rule to run, on data that changed
     state["fingerprint"] = "other-data"
     with pytest.raises(runner.PipelineError, match="data changed"):
         stock_noise.run(n=3, n_twins=4, out_dir=out_dir, verbose=False, record=False)
-    assert not (tmp / "lab.db").exists()
+    assert db(tmp, "SELECT COUNT(*) FROM verdicts") == [(0,)]
 
 
 def test_uncommitted_research_code_is_refused(noise_lab):
@@ -353,11 +419,12 @@ def test_uncommitted_research_code_is_refused(noise_lab):
     assert state["built"] == 0 and not (tmp / "out").exists()
 
 
-def test_record_false_writes_no_ledger_row_and_only_into_the_folder_given(noise_lab):
+def test_record_false_writes_no_ledger_row_and_only_into_the_folder_given(noise_lab, monkeypatch):
     state, tmp = noise_lab
+    approve(monkeypatch, 1, 4)
     rep = stock_noise.run(n=1, n_twins=4, out_dir=tmp / "scratch", verbose=False, record=False)
-    assert rep["n"] == 1 and (tmp / "scratch" / "noise_test_stocks.json").exists()
-    assert not (tmp / "lab.db").exists()
+    assert rep["n"] == 1 and rep["official"] and (tmp / "scratch" / "noise_test_stocks.json").exists()
+    assert db(tmp, "SELECT COUNT(*) FROM verdicts") == [(0,)]
     assert not (tmp / "research").exists()
 
 
@@ -376,15 +443,23 @@ def test_the_progress_line_says_what_each_rule_did(noise_lab, capsys):
 def test_plain_noise_test_is_unchanged_and_stocks_goes_to_the_driver(monkeypatch, capsys):
     called = {}
     monkeypatch.setattr(runner, "noise_test", lambda n=200, seed=0: called.setdefault("fund", n) and {"ok": True})
-    monkeypatch.setattr(stock_noise, "run", lambda n, n_twins: called.setdefault("stocks", (n, n_twins)) and
-                        {"ok": True, "rows": []})
+
+    def fake_run(n, n_twins):
+        called.setdefault("stocks", (n, n_twins))
+        name = stock_noise.report_name(n, n_twins)
+        return {"ok": True, "rows": [], "name": name, "official": name == stock_noise.NAME}
+    monkeypatch.setattr(stock_noise, "run", fake_run)
     assert cli.main(["noise-test"]) == 0 and called == {"fund": 200}
     assert cli.main(["noise-test", "--n", "50"]) == 0 and called == {"fund": 200}   # setdefault keeps the first
     called.clear()
     assert cli.main(["noise-test", "--n", "50"]) == 0 and called == {"fund": 50}
     called.clear()
+    capsys.readouterr()
     assert cli.main(["noise-test", "--stocks"]) == 0 and called == {"stocks": (200, 100)}
+    assert "report: research/reports/noise_test_stocks.md\n" in capsys.readouterr().out
     called.clear()
     assert cli.main(["noise-test", "--stocks", "--n", "3", "--twins", "7"]) == 0 and called == {"stocks": (3, 7)}
+    out = capsys.readouterr().out
+    assert "research/reports/noise_test_stocks_n3_twins7.md" in out and "not the calibration" in out
     called.clear()
     assert cli.main(["noise-test", "--twins", "7"]) == 2 and called == {}

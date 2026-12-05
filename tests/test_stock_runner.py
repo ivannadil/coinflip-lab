@@ -6,8 +6,8 @@ Covered: every precondition refuses before anything is written; each trial is re
 (the baseline before the neighbours are computed, every trial before the gates); the kinds and labels; the halves come
 from gates.stock_halves; the panel never runs past 2021-12-31; the report keeps the fund report's top-level keys, its
 Markdown is the stock page, prelock_daily.csv is written, and runner.run_fdr works on it; a rerun is counted; fund
-cards never reach this runner. The costs never charge a spread measured after 2021 (review S1). And the fund
-runner: run_lockbox and refresh_derived refuse a
+cards never reach this runner. A ledger that is new or holds no earlier trial is refused (review S3), and the costs
+never charge a spread measured after 2021 (review S1). And the fund runner: run_lockbox and refresh_derived refuse a
 stock card, a fund card with the stock_swap twin is refused, and every committed fund report still renders exactly as
 committed.
 """
@@ -392,6 +392,45 @@ def test_fund_cards_never_reach_the_stock_runner(sandbox, monkeypatch):
     with pytest.raises(runner.PipelineError, match="not runnable"):
         runner.run_prelock("H950")
     assert called == []
+
+
+# ====================================================================================================== the ledger
+def test_a_ledger_that_did_not_exist_before_the_run_is_refused_and_not_created(sandbox, monkeypatch):
+    state, tmp = sandbox
+    missing = tmp / "a-worktree" / "var" / "lab.db"
+    monkeypatch.setattr(config, "DB_PATH", missing)
+    with pytest.raises(runner.PipelineError,
+                       match=r"does not exist: run it from the lab's own folder \(~/coinflip-lab\)"):
+        runner.run_prelock("H950")
+    assert not missing.exists() and not missing.parent.exists()
+    assert state["built"] == [] and state["snapshots"] == []
+
+
+def test_a_ledger_with_no_earlier_trial_is_refused(sandbox, monkeypatch):
+    state, tmp = sandbox
+    empty = tmp / "empty.db"
+    monkeypatch.setattr(config, "DB_PATH", empty)
+    con = ledger.connect()                                       # the tables, a hypothesis and a lockbox row only
+    ledger.upsert_hypothesis(con, "H001", "t", "f", "x")
+    ledger.record_trial(con, hyp_id="H001", family="f", kind="lockbox", label="lockbox", strategy="s", params={},
+                        data_until="2026-11-27", data_fingerprint="-", code_sha="-", card_sha="-", metrics={})
+    con.close()
+    before = empty.read_bytes()
+    with pytest.raises(runner.PipelineError, match="holds no earlier trial: run it from the lab's own folder"):
+        runner.run_prelock("H950")
+    assert empty.read_bytes() == before                          # read only: nothing registered, nothing counted
+    assert state["built"] == [] and state["snapshots"] == []
+
+
+def test_the_ledger_check_passes_the_lab_s_kind_of_ledger_and_says_when_it_cannot_read_one(sandbox, monkeypatch):
+    state, tmp = sandbox
+    stock_runner.check_ledger()                                  # the sandbox's ledger holds an earlier trial
+    other = tmp / "not-a-ledger.db"
+    other.write_text("this is not a SQLite file")
+    monkeypatch.setattr(config, "DB_PATH", other)
+    with pytest.raises(runner.PipelineError, match="cannot read the ledger"):
+        runner.run_prelock("H950")
+    assert other.read_text() == "this is not a SQLite file" and state["built"] == []
 
 
 # ====================================================================================================== the costs
