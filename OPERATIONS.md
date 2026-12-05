@@ -230,8 +230,9 @@ A then counts its peak from that day; rule C keeps the whole record.
 | "the ledger could not be read" | nothing decided or booked | keep a copy of `var/optionsbot/state.db`, restore the last backup copy, and let the bot catch up |
 | A kill rule asks the owner | the bot keeps running in shadow | the owner decides |
 
-Backups: the nightly backup (docs/BACKUPS.md) does not copy `var/optionsbot/` yet; until it does, copy that folder
-by hand while no options-bot run holds `var/optionsbot/lock`.
+Backups: the nightly backup (docs/BACKUPS.md) copies `var/optionsbot/state.db` once it exists (from the bot's first
+run). The inputs folder (`var/optionsbot/inputs/`, the decisions' stored quotes) is not in it; copy it by hand while no
+options-bot run holds `var/optionsbot/lock`.
 
 ## Uninstall everything
 

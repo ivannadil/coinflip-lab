@@ -6,6 +6,8 @@ together, and they cannot be rebuilt:
     var/lab.db              every research trial, its verdict and every lockbox look: the count of tries
     var/paper.db            the fund bots' paper book
     var/stockbot/state.db   the stock bot's book, its decisions and its self-checks
+    var/optionsbot/state.db the options bot's books, decisions and checks (optional: added 2026-12-05; it exists from
+                            the bot's first run, and until then its absence is no failure)
 
 Each ledger is copied with SQLite's online backup, which is consistent even while the tick writes, and then checked
 with PRAGMA integrity_check. A separate archive, extras.tar.gz, holds the small running output that git does not keep:
@@ -45,6 +47,8 @@ from pathlib import Path
 from . import config
 
 LEDGERS = {"lab.db": "var/lab.db", "paper.db": "var/paper.db", "stockbot-state.db": "var/stockbot/state.db"}
+# copied and checked whenever they exist; a missing one is recorded as "missing" and does not make the copy fail
+OPTIONAL_LEDGERS = {"optionsbot-state.db": "var/optionsbot/state.db"}
 EXTRAS = ("reports/daily", "reports/ops", "var/logs/notifications.jsonl", "var/stockbot/top200_live.csv",
           "var/stockbot/cache/today")
 NEVER = {".env"}
@@ -120,7 +124,8 @@ def _replace(tmp: Path, final: Path) -> None:
 
 
 def make_backup(root: Path, dest: Path, day: str | None = None) -> dict:
-    """Write <dest>/<day>/: the three ledgers, extras.tar.gz and manifest.json. Returns the manifest."""
+    """Write <dest>/<day>/: the three ledgers (and each optional one that exists), extras.tar.gz and manifest.json.
+    Returns the manifest."""
     root, dest = Path(root), Path(dest)
     day = day or datetime.now().strftime("%Y-%m-%d")
     if not DAY.match(day):
@@ -131,6 +136,13 @@ def make_backup(root: Path, dest: Path, day: str | None = None) -> dict:
         shutil.rmtree(tmp)
     tmp.mkdir()
     ledgers = {name: copy_ledger(root / rel, tmp / name) for name, rel in LEDGERS.items()}
+    for name, rel in OPTIONAL_LEDGERS.items():
+        try:                         # an optional ledger that cannot be copied fails the run, never the others' copies
+            ledgers[name] = {**copy_ledger(root / rel, tmp / name), "optional": True}
+        except Exception as exc:  # noqa: BLE001
+            (tmp / name).unlink(missing_ok=True)
+            ledgers[name] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"[:200],
+                             "source": str(root / rel), "optional": True}
     extras = pack_extras(root, tmp / "extras.tar.gz")
     files = {p.name: {"bytes": p.stat().st_size, "sha256": _sha256(p)} for p in sorted(tmp.iterdir()) if p.is_file()}
     manifest = {
@@ -141,7 +153,7 @@ def make_backup(root: Path, dest: Path, day: str | None = None) -> dict:
         "ledgers": ledgers,
         "extras": extras,
         "files": files,
-        "ok": all(v["status"] == "ok" for v in ledgers.values()),
+        "ok": all(v["status"] == "ok" or (v.get("optional") and v["status"] == "missing") for v in ledgers.values()),
     }
     (tmp / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
     _replace(tmp, dest / day)

@@ -5,13 +5,14 @@ The 2026-12-04 research sprint found that.
 
 ## What is copied, and why
 
-Three small files hold everything the lab cannot rebuild:
+Three small files hold everything the lab cannot rebuild, and a fourth once the options bot has run:
 
 | File | What it holds |
 |---|---|
 | `var/lab.db` | every research trial, its verdict and every lockbox look. This is the count of tries that keeps the lab honest. |
 | `var/paper.db` | the fund bots' paper book |
 | `var/stockbot/state.db` | the stock bot's book, its decisions and its self-checks |
+| `var/optionsbot/state.db` | the options bot's books, decisions and checks. Optional (added 2026-12-05): it exists from the bot's first run, and until then the manifest lists it as `missing` without failing the copy. A copy that exists and fails its check still fails it. |
 
 Each one is copied with SQLite's online backup, which stays consistent even while the tick is writing. Then it is
 checked with `PRAGMA integrity_check`. Alongside them, `extras.tar.gz` holds the small running output git does not
@@ -50,7 +51,8 @@ Two things are never copied:
    ```
    It must print `ok`. `manifest.json` in the same folder has each file's sha256.
 3. Keep the damaged file aside, then copy the good one in. The names map back as follows: `lab.db` to `var/lab.db`,
-   `paper.db` to `var/paper.db`, `stockbot-state.db` to `var/stockbot/state.db`.
+   `paper.db` to `var/paper.db`, `stockbot-state.db` to `var/stockbot/state.db`, `optionsbot-state.db` to
+   `var/optionsbot/state.db`.
    ```bash
    mv var/lab.db var/lab.db.damaged
    cp ~/coinflip-lab-backups/<day>/lab.db var/lab.db
@@ -60,7 +62,8 @@ Two things are never copied:
    ops/install.sh --yes
    ops/install-backup.sh --yes
    ```
-   Then check with `.venv/bin/python -m qlab.cli status` and `.venv/bin/python -m qlab.cli stockbot status`.
+   Then check with `.venv/bin/python -m qlab.cli status`, `.venv/bin/python -m qlab.cli stockbot status` and
+   `.venv/bin/python -m qlab.cli optionsbot status`.
 
 Anything recorded after the copy was taken is not in it. Write down what the restore lost in `RESEARCH_LOG.md`. For
 `lab.db`, this matters most: a trial that ran after the copy still counts. List it by hand from the research log, so

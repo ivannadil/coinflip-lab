@@ -151,3 +151,41 @@ def test_the_source_ledgers_are_never_written(lab, tmp_path):
     before = {p: backup._sha256(lab / p) for p in backup.LEDGERS.values()}
     backup.make_backup(lab, tmp_path / "dest", day="2026-12-04")
     assert {p: backup._sha256(lab / p) for p in backup.LEDGERS.values()} == before
+
+
+def test_the_options_bots_ledger_is_copied_and_checked_when_it_exists(lab, tmp_path):
+    """Added 2026-12-05: var/optionsbot/state.db is an optional ledger, copied and checked whenever it exists."""
+    _db(lab / "var/optionsbot/state.db", 3)
+    m = backup.make_backup(lab, tmp_path / "dest", day="2026-12-07")
+    day = tmp_path / "dest/2026-12-07"
+    assert _count(day / "optionsbot-state.db") == 3
+    assert m["ledgers"]["optionsbot-state.db"] == {"status": "ok", "integrity": "ok", "optional": True,
+                                                   "source": str(lab / "var/optionsbot/state.db")}
+    assert m["files"]["optionsbot-state.db"]["sha256"] == backup._sha256(day / "optionsbot-state.db")
+    assert m["ok"] is True
+    before = backup._sha256(lab / "var/optionsbot/state.db")
+    backup.make_backup(lab, tmp_path / "dest", day="2026-12-08")
+    assert backup._sha256(lab / "var/optionsbot/state.db") == before          # the source is never written
+
+
+def test_a_missing_options_ledger_is_recorded_and_does_not_fail_the_copy(lab, tmp_path, monkeypatch):
+    """Until the options bot's first run (Monday 2026-12-07) its ledger does not exist: that is no failure."""
+    m = backup.make_backup(lab, tmp_path / "dest", day="2026-12-05")
+    assert m["ledgers"]["optionsbot-state.db"]["status"] == "missing" and m["ledgers"]["optionsbot-state.db"]["optional"]
+    assert m["ok"] is True and not (tmp_path / "dest/2026-12-05/optionsbot-state.db").exists()
+    assert json.loads((tmp_path / "dest/2026-12-05/manifest.json").read_text())["ok"] is True
+    monkeypatch.setattr(backup, "_warn", lambda *a: pytest.fail(f"no warning expected: {a}"))
+    code = backup.main(["--root", str(lab), "--dest", str(tmp_path / "dest"), "--no-mirror", "--day", "2026-12-06"])
+    assert code == 0 and "optionsbot-state.db missing" in (lab / "var/logs/backup.log").read_text()
+
+
+def test_a_damaged_options_ledger_fails_the_run_but_the_other_ledgers_are_still_copied(lab, tmp_path, monkeypatch):
+    (lab / "var/optionsbot").mkdir(parents=True)
+    (lab / "var/optionsbot/state.db").write_bytes(b"this is not a database" * 200)
+    sent = []
+    monkeypatch.setattr(backup, "_warn", lambda title, body: sent.append(title))
+    code = backup.main(["--root", str(lab), "--dest", str(tmp_path / "dest"), "--no-mirror", "--day", "2026-12-07"])
+    m = json.loads((tmp_path / "dest/2026-12-07/manifest.json").read_text())
+    assert code == 1 and sent == ["Backup failed"] and m["ok"] is False
+    assert m["ledgers"]["optionsbot-state.db"]["status"] in ("error", "corrupt")
+    assert _count(tmp_path / "dest/2026-12-07/lab.db") == 5 and _count(tmp_path / "dest/2026-12-07/paper.db") == 2
