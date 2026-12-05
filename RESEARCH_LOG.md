@@ -749,3 +749,44 @@ Lessons are in `research/memory/lessons.yaml`.
   - H037's card was unblocked before any run (01e96c7): status CARD, the twin field `stock_swap`. Its rules,
     parameters, neighbours, hurdle and stretches are unchanged.
 - **Next:** the stock noise test on real data, then H037 and its four neighbours if it passes.
+
+## 2026-12-04 (evening): the stock noise test passed; H037 rejected before its lockbox
+
+- **The merge.** The branch `stock-gates` (feba986; full suite 2,321 passed, 1 skipped) was fast-forwarded into this
+  folder at 17:43:54 Pacific with the tick's and the stock bot's locks held (0.04 s). The next tick exited 0 with an
+  empty error log; `qlab status` and `qlab stockbot status` still say every bot's rules are unchanged.
+- **The stock noise test passed** (`qlab noise-test --stocks`, 17:46 to 17:54 Pacific, code feba986, data
+  701573fad735; `research/reports/noise_test_stocks.md`, committed 12e9f59). 200 no-edge rules hold random top-200
+  stocks over random windows (half scored from 2016-04-01, half from 2017-01-03), each beside 100 stock-swap twins,
+  costs from the spreads measured up to 2021. **1 of 200 passed all six gates read: 0.5%, against the limit of 5%.**
+  By gate: G1 100%, G2 19.5%, G3 4.0%, G4 91%, G5 32%, G8 0.5%. G2 passes often because random stocks rose in 2016 to
+  2021; G3 and G8 are what stop luck. The one rule that got through (rule 126: +11.41% a year, t 3.32, twin p 0.010,
+  alpha t above 2) is the kind of false pass the 5% allows. In the ledger as one verdict row (NOISE-STOCKS, PASS), not
+  as trials. It took 8.4 minutes, not the 4 hours estimated: the twins are scored from the trades directly.
+- **H037, the earnings-announcement premium: REJECTED before its lockbox** (`qlab research run H037`, 17:54 to 17:56
+  Pacific, code 12e9f59, card 7a0eb282b435; ledger trials 213 to 217, each recorded before any gate;
+  `research/reports/H037/prelock.md`, committed 50d2a75). Each month's top 200, scored 2017-01-03 to 2021-12-31, after
+  costs (2.2 bp a side on average), in excess of cash:
+  - +6.28% a year (before costs +6.91%), Sharpe 0.76, **t 1.79** (needs 2.0). 2,829 trades in 302 stocks, 6.1 nights
+    each, 34% of capital invested on average. Beta to SPY 0.26, **alpha +1.79% a year, t 0.59** (needs 2).
+  - **Its 500 twins** (the same trades moved to random top-200 stocks of the same volatility) made +5.98% a year on
+    average. The rule beat 63% of them: **p 0.367** (needs 0.05; unmatched twins p 0.473). The gap, about 0.3% a year,
+    is about 2 bp per report. In these stocks and years the premium was about zero: the bottom of the published range
+    (0 to 30 bp).
+  - **G5:** first half (2017 to 2019) +2.30% a year, second half (2020 to 2021) +12.24%; 4 of 5 years up, but 2020
+    alone was 52% of the profit (limit 40%). By year: 2017 +3.2%, 2018 -11.4%, 2019 +16.4%, 2020 +17.2%, 2021 +8.0%.
+  - G9: deflated Sharpe 0.348 with 32 trials in the family (needs 0.95). G10: q 0.367 in a batch of one.
+  - Passed: G0 (the look-ahead test at 1,095 decision points, every one of the rule's 1,015 changes of holding
+    included), G1 (2,829 trades over the whole stretch), G4 (+5.66% at double costs), G6, and G7 (every neighbour made
+    money: entering two sessions ahead +2.17%, ten sessions ahead +9.85% with t 2.30, giving up two sessions after the
+    predicted date +6.57%, ten sessions after +6.51%).
+  - The review's caveat about G3 for event-timed rules (S2) did not come into play: G3 failed by a wide margin.
+- **What it means, in plain words.** Owning a top-200 stock over its earnings report made money in 2017 to 2021, but
+  no more than owning a random stock of the same jumpiness over the same days. The money came from being partly in a
+  rising market, not from the reports.
+- **What may not happen next.** The ten-session neighbour did best (+9.85%, t 2.30), but it was never compared with
+  twins, and picking the best of five settings after seeing them is the forking-paths error the lab exists to avoid.
+  It is not a rescue of H037. A card for it would be a new hypothesis noticed in data (t hurdle 3). H037's lockbox
+  (2022 on) and its ranks 201 to 400 look stay closed: a rejected idea is not looked at again.
+- **Ledger:** 214 trials, 8 lockbox looks; `STRATEGY_REGISTRY.md` regenerated from it. The week's new cards are still
+  R001 and H037 (two of six).

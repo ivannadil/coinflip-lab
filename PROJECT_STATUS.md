@@ -1,10 +1,11 @@
 # Project status
 
-Last updated: 2026-12-04, evening Pacific, by the weekly research sprint (run early on the owner's request, counted as
-the sprint of Saturday 12-05): one new card, H037 (the earnings-announcement premium in the top 200), registered and
-coded but **not run**, because stock data cannot meet gates G1 and G5 as written; the first monthly review
-(`reports/monthly/2026-12.md`); the week's write-up `reports/weekly/2026-12-04.md`. Before that: R001 and E001 on
-2026-12-01 (neither passed; see below). Everything is paper trading.
+Last updated: 2026-12-04, about 18:15 Pacific, by the stock-gates session, on the owner's "Yes, option A": the stock
+versions of gates G1 and G5 are built, reviewed and merged (feba986), the stock noise test passed (1 of 200 no-edge
+rules, 0.5%), and **H037, the first stock card, was rejected before its lockbox** (its twins did as well: p 0.367). See
+"2026-12-04 (evening)" below. Before that the same day: the weekly research sprint (run early, counted as the sprint of
+Saturday 12-05) registered H037 and wrote the first monthly review (`reports/monthly/2026-12.md`) and the week's
+write-up `reports/weekly/2026-12-04.md`. Everything is paper trading.
 
 ## Where things stand in one paragraph
 
@@ -44,6 +45,10 @@ passes. Nothing is pushed. Weekly usage after that night: about half of the Fabl
 | Statistics (Newey-West t, coin-flip twins, bootstrap, PSR and DSR, PBO, Holm and BH, alpha regression) | working | each against a known answer |
 | Research pipeline (cards, ledger, gates, lockbox-once, reports, promotion) | working | integration test; 79 trials and 3 lockbox looks recorded |
 | Gate calibration | passing | 1 of 200 no-edge strategies passed G1 to G5 and G8 (0.5%; limit 5%) |
+| Stock gates (option A, 2026-12-04): a stock G1 and G5 (`gates.pre_lockbox_stocks`), every other gate as for funds; a stock card is never promoted without a passed ranks 201-400 replication look | working | 254 tests written from the spec alone (55 planted faults, all caught); a mutation pass on the code (72 faults, 69 caught, then tests for the other 3); an independent review (`research/audits/stock-gates-review.md`, no blockers) |
+| The counted runner for stock cards (`qlab research run H0xx` hands a stock card to `qlab/research/stock_runner.py`) | working | first used on H037 (2026-12-04); refuses an uncommitted card, code, tracked file or data file, and a new or empty ledger |
+| Stock gate calibration (`qlab noise-test --stocks`) | passing | 1 of 200 no-edge stock rules passed G1 to G5 and G8 (0.5%; limit 5%), 2026-12-04 (`research/reports/noise_test_stocks.md`) |
+| Daily backups of the three ledgers at 21:30, 14 days kept, in ~/coinflip-lab-backups and the Desktop folder (docs/BACKUPS.md); added 2026-12-04 on the owner's yes | installed | see `docs/BACKUPS.md` |
 | Paper simulator, risk manager, tick, reports, dashboard, Discord sender | working | 100 tests; 10-session replay with the real bot list, 40 of 40 phases, all decisions matched on final data (re-run 2026-11-21 after the report change) |
 | `Q status` as the check-ins' fact sheet (calendar, tick age, data freshness, alerts, each bot's ladder and last decisions, disk) | working | tests for holidays, the early close, stale data and alert roll-up |
 | Daily report and digest say what each bot decided (shadow bots included) | working | test; seen on the replayed October month-end |
@@ -57,7 +62,7 @@ passes. Nothing is pushed. Weekly usage after that night: about half of the Fabl
 | Promoted rules are frozen and checked | working | each bot entry carries a behaviour fingerprint; a test fails and `Q status` says CHANGED if strategy code a listed bot uses is edited (tested with a planted edit) |
 | Monthly review prompt; headless wrapper | written, not scheduled | wrapper syntax check only. The terminal `claude` on this Mac is not signed in, so the headless route cannot run until the owner signs it in |
 
-Tests: 180 passing (`.venv/bin/python -m pytest`).
+Tests: 2,321 passed, 1 skipped (`.venv/bin/python -m pytest`, 2026-12-04 on feba986).
 
 **First live day (Monday 2026-11-23):**
 - PRE_OPEN, POST_OPEN and POST_CLOSE ran. The two coin-flip controls bought IEF and TLT at the official open.
@@ -122,7 +127,9 @@ See `STRATEGY_REGISTRY.md` (generated) and `RESEARCH_LOG.md`.
 - Rejected before the lockbox, second batch (2026-11-28): H013, H017, H018, H019, H020, H022.
 - Passed everything to 2021, then failed its lockbox look: H005 (FOMC day).
 - In shadow: H004 (20% of virtual capital), H007 (10%), each with a coin-flip control bot.
-- Parked: H014 and H015 (need minute bars), H016 (too few observations), H037 (waits on the stock-gate ruling, 2026-12-04).
+- Parked: H014 and H015 (need minute bars), H016 (too few observations).
+- Rejected before the lockbox, the first stock card (2026-12-04): H037, the earnings-announcement premium (twins p
+  0.367, t 1.79, alpha t 0.59).
 
 Lockbox figures (T4, 2022-01-03 to 2026-11-20, one look each): H004 +4.9% a year, Sharpe 0.75, t 1.9, beat
 86% of twins. H007 +1.0% a year, Sharpe 0.19, t 0.4, beat 90% of twins. H005 -0.2% a year.
@@ -305,15 +312,35 @@ batch look. Details in `RESEARCH_LOG.md`; the decisions are written down there a
   control's -0.26% after 5 sessions (inside its range; live p 0.88). Monthly review: no kill rule near; no ledger
   backups exist; free disk 17 GB.
 
+## 2026-12-04 (evening): the stock gates built; the stock calibration passed; H037 rejected
+
+On the owner's "Yes, option A" (about 15:20 Pacific; `research/drafts/stock-gates/APPROVED.md`):
+- **The stock gates.** A stock card now needs at least 60 trades over every session it can score before 2022 (instead
+  of 10 years), and two date-fixed halves both above zero after costs, with at least 55% of years up and no year above
+  40% of the profit (instead of a profit before 2016). Every other gate is the fund one. A stock card is never
+  promoted on the top 200 alone: it needs a passed look at S&P 500 ranks 201 to 400 first.
+- **How it was built.** The interface was written first (`SPEC.md`). One agent built the code, another wrote 254
+  tests from the spec without seeing it, a mutation pass and an independent review followed (no blockers; two small
+  fixes: pre-lockbox costs use spreads measured up to 2021 only, and runs refuse a new or empty ledger). Merged into
+  this folder at 17:43 Pacific with the bots' locks held; the next tick ran clean and every bot's rules are unchanged.
+- **The stock calibration passed:** 1 of 200 no-edge stock rules got through (0.5%; limit 5%).
+- **H037 was rejected before its lockbox:** +6.28% a year after costs, but its twins (random stocks of the same
+  jumpiness over the same days) made +5.98% (p 0.367); t 1.79 (needs 2); alpha t 0.59; 2020 was 52% of the profit.
+  The premium in these stocks and years was about 2 bp per report: about zero. Its lockbox and its ranks 201 to 400
+  look stay closed. Details in `RESEARCH_LOG.md`.
+- **A caveat recorded before the run, for future stock cards:** for a rule that holds stocks over their own reports,
+  the coin-flip-twin gate (G3) passes chance about twice as often as its 5% (9 to 11% on made-up markets), because the
+  twins don't carry the report-night jumps. G2 and G8 keep their size. Fixing it would be a gate change (item 00a).
+
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
-00a. **The stock-gate ruling (new 2026-12-04).** Gates G1 and G5 cannot be met by any stock card (data from 2016).
-    Choose A (recommended: a stock G1/G5, a ranks 201-400 replication look, a stock noise test first), B or C in
-    `research/drafts/stock-gates/PROPOSAL.md`. H037 runs once this is decided.
-00b. **Ledger backups (new).** None exist; the brief asks for a daily copy kept 14 days (`var/lab.db`, `var/paper.db`,
-    `var/stockbot/state.db`). It touches the live side, so it needs your yes and a session you watch.
+00a. ~~The stock-gate ruling~~ Done: "Yes, option A" (2026-12-04); built, calibrated and used on H037 (rejected). One
+    optional question it left, not urgent: for stock rules that hold stocks over their own earnings reports, should
+    G3 use a twin test that accounts for the rule's own jumpiness (the review's S2)? It would be a gate change, so it
+    needs your yes and a fresh noise test. Nothing waits on it today.
+00b. ~~Ledger backups~~ Done on your yes (2026-12-04, fc2b27d): daily at 21:30, 14 days kept (`docs/BACKUPS.md`).
 00c. **Disk (new).** 17 GB free on 12-04, from 42 GB on 11-27; the minute-bar cache is 6.3 GB.
 
 0a. **One research-loop choice left:** whether any bot should send its orders to your Alpaca paper account instead of the built-in simulator (item 5; today the Alpaca keys are used for market data only). The weekly critic and the bank review are in the Saturday sprint since 2026-11-30, on your yes.
@@ -392,6 +419,10 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
      and bond sides (the class `rebalance_flow_side` exists since e0a6cb5; no card is written). Each needs its
      own card and a t hurdle of 3, because they were noticed in data. Both are month-end ideas.
    - Done on 2026-11-28: H013 (rejected) and the trend reference sleeve (H022, rejected).
+   - Stock cards can run since 2026-12-04 (option A): `qlab research run H0xx` on a card with `engine: stocks`. H037
+     is rejected and is not to be rescued; its ten-session neighbour did best, which makes a card for it a new idea
+     noticed in data (t hurdle 3). For an event-timed stock card, report G3's measured size beside it (RESEARCH_LOG
+     2026-12-04) unless the owner rules on the question in Needs you 00a.
 4. Review H007's watch flag in writing after the November month-end.
 5. (Covered by item 2: when Alpaca paper keys exist, connect minute data, measure how much history it really
    gives, and re-open H014 and H015.)
