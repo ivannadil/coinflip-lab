@@ -140,7 +140,8 @@ def test_quote_problem_says_why_a_quote_cannot_be_filled():
     assert "not a usable quote" in e.quote_problem(_q(bid=0.0, ask=0.0), m, "buy", 1, 20)
     assert "not a usable quote" in e.quote_problem(_q(bid=-0.01, ask=0.05), m, "buy", 1, 20)
     assert e.quote_problem(_q(t=m), m, "sell", 1, 20) is None                                  # at the moment
-    assert e.quote_problem(_q(t=m + pd.Timedelta(seconds=1)), m, "sell", 1, 20) == "stamped after the decision moment"
+    assert e.quote_problem(_q(t=m + pd.Timedelta(seconds=5)), m, "sell", 1, 20) is None    # the 5 s clock allowance
+    assert e.quote_problem(_q(t=m + pd.Timedelta(seconds=6)), m, "sell", 1, 20) == "stamped after the decision moment"
     assert e.quote_problem(_q(t=m - pd.Timedelta(minutes=20)), m, "sell", 1, 20) is None
     assert e.quote_problem(_q(t=m - pd.Timedelta(minutes=20, seconds=1)), m, "sell", 1, 20) == "older than 20 minutes"
     assert e.quote_problem(_q(t=(m - pd.Timedelta(minutes=3)).tz_convert("UTC")), m, "sell", 1, 20) is None
@@ -537,7 +538,7 @@ def _scramble_case(session: str, reference_bars_extra: bool = True):
     q = chain(session, 728.4, exps, range(675, 736), m)
     for i, sym in enumerate(sorted(q)):                                   # a third of the chain stamped after m
         if i % 3 == 0:
-            q[sym] = {**q[sym], "t": m + pd.Timedelta(seconds=1 + i)}
+            q[sym] = {**q[sym], "t": m + pd.Timedelta(seconds=6 + i)}         # beyond the 5 s clock allowance
     held = sorted(s for s in q if e.parse_occ(s).expiry == exps[0])[40]
     states = [e.BookState(100000.0), e.BookState(100600.0, put(held)),
               e.BookState(100600.0, put(sorted(q)[100], 6.0)), e.BookState(100600.0, put(held), suspended=True)]

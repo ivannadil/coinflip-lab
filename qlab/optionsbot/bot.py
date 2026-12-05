@@ -554,8 +554,6 @@ class OptionsBot:
             put = self._before(spec.book, T, "DECIDE")["put"]
             if put is not None and engine.expiry_session(put["expiry"]) >= T.date():
                 open_puts.add(put["symbol"])
-        moment = self.time_now(now)                           # the decision moment: when the chain request is sent
-        rec["moment"] = moment.isoformat()
         chain, extra = {}, {}
         if reference is not None:
             exp_gte, exp_lte = T.date(), (T + pd.Timedelta(days=CHAIN_DAYS)).date()
@@ -577,6 +575,10 @@ class OptionsBot:
                                     "error": err})
             if err is not None:
                 rec["problems"].append(f"the open puts' snapshots failed after {TRIES} tries ({err[:160]})")
+        # the decision moment: when the decision's reads have returned (the cards' clarification of 2026-12-05; it was
+        # first "when the chain request is sent", which would reject a live quote stamped while the request was in flight)
+        moment = self.time_now(now)
+        rec["moment"] = moment.isoformat()
         rec["chain"], rec["extra"] = dict(chain or {}), dict(extra or {})
         # every raw response, in order; an options answer's `snapshots` names its symbols (their snapshots, exactly as
         # Alpaca returned them, are stored once, in `chain` and `extra`)
@@ -1101,7 +1103,7 @@ class OptionsBot:
             elif any(abs(float(a["price"]) - float(d["price"])) >= CENT for a, d in zip(mine, booked)):
                 out["differences"].append(f"{book}: the replay's prices differ from the booked fills")
             for d in booked:
-                if engine.as_utc(d["quote_t"]) > inputs.moment:
+                if engine.as_utc(d["quote_t"]) > engine.as_utc(inputs.moment) + engine.CLOCK_ALLOWANCE:
                     out["differences"].append(f"{book}: a fill used a quote stamped after the decision moment")
             fees_booked = -sum(float(e["cash"]) for e in evs if e["kind"] in ("fee_buy", "fee_sale"))
             if abs(fees_booked - replay.fees.get("total", 0.0)) >= CENT:

@@ -1,6 +1,7 @@
 """The options bot's Discord messages (research/drafts/options-1/SPEC.md section 11): plain and short. Every title
-starts "Options bot [SHADOW]" (the lab's notifier adds the PAPER label and footer to every message) and every message
-ends by naming each card that is not proven as UNPROVEN. Each builder returns (severity, title, body)."""
+starts "Options bot [SHADOW]", and every message ends by saying PAPER in its own text (card O01, rule 12; the lab's
+notifier adds its own PAPER label and footer as well) and by naming each card that is not proven as UNPROVEN. Each
+builder returns (severity, title, body)."""
 from __future__ import annotations
 
 import pandas as pd
@@ -46,9 +47,12 @@ def _labels(cards) -> list[str]:
     return [f"{names} {'is' if len(ids) == 1 else 'are'} UNPROVEN: judged only forward, in shadow, against a control."]
 
 
+PAPER_LINE = "PAPER trading, SHADOW stage: no order was sent anywhere."
+
+
 def _with_labels(lines: list[str], cards) -> str:
-    extra = _labels(cards)
-    return "\n".join(list(lines) + ([""] + extra if extra else []))
+    extra = [PAPER_LINE] + _labels(cards)
+    return "\n".join(list(lines) + [""] + extra)
 
 
 def _action_line(a: dict, reason: str) -> str:

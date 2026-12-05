@@ -827,6 +827,7 @@ def test_the_messages_of_a_day_have_fixed_texts(tmp_path):
             "session is a sale session)\n"
             "  fees $0.07\n"
             "\n"
+            "PAPER trading, SHADOW stage: no order was sent anywhere.\n"
             "O01 and O02 are UNPROVEN: judged only forward, in shadow, against a control."))
         m.overrides[o01] = {"bp": 5.00, "ap": 5.04, "bs": 10, "as": 10, "t": "2026-12-11T21:19:00Z"}
         m.overrides[o02] = {"bp": 2.00, "ap": 2.04, "bs": 10, "as": 10, "t": "2026-12-11T21:19:00Z"}
@@ -852,6 +853,7 @@ def test_the_messages_of_a_day_have_fixed_texts(tmp_path):
             f"  {messages.money(abs(o02_val - o02_ctl))} {'ahead of' if o02_val > o02_ctl else 'behind'} its control "
             "since the start\n"
             "\n"
+            "PAPER trading, SHADOW stage: no order was sent anywhere.\n"
             "O01 and O02 are UNPROVEN: judged only forward, in shadow, against a control.")
         assert o01_val == pytest.approx(bot.ledger.mark("2026-12-11", "O01")["value"])
     finally:
@@ -879,6 +881,7 @@ def test_message_builders_have_fixed_texts():
         "  note: its put's bid is below the put's value if exercised now (an early assignment the shadow book does not "
         "simulate; counted)\n"
         "\n"
+        "PAPER trading, SHADOW stage: no order was sent anywhere.\n"
         "O01 and O02 are UNPROVEN: judged only forward, in shadow, against a control.")
     sev, title, body = messages.decide("2026-12-16", "15:45", [{
         "card": o01, "actions": [], "fees": 0.0, "problems": ["one contract does not fit"], "notes": [],
@@ -905,7 +908,8 @@ def test_message_builders_have_fixed_texts():
         "  $500.00 behind its control since the start"]
     sev, title, body = messages.alert("WARNING", "x happened", "Because.", cards)
     assert title == "Options bot [SHADOW]: x happened" and body == (
-        "Because.\n\nO01 and O02 are UNPROVEN: judged only forward, in shadow, against a control.")
+        "Because.\n\nPAPER trading, SHADOW stage: no order was sent anywhere.\n"
+        "O01 and O02 are UNPROVEN: judged only forward, in shadow, against a control.")
     assert messages.contract("SPY261211P00725000") == "SPY put, strike 725, expiring Fri 11 Dec"
     assert messages.contract("SPY270115P00701500") == "SPY put, strike 701.5, expiring Fri 15 Jan"
 

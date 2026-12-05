@@ -380,7 +380,7 @@ def test_a_good_quote_is_usable_on_its_own_side():
     (good(bid=5.03), "buy", 1), (good(bid=5.03), "sell", 1),            # bid above ask
     (good(bid=-0.01), "buy", 1),                                         # a negative bid
     (good(bid=0.0, ask=0.0), "buy", 1),                                  # ask must be above zero
-    (good(t=(M + pd.Timedelta(seconds=1)).tz_convert("UTC")), "buy", 1),  # stamped after the moment
+    (good(t=(M + pd.Timedelta(seconds=6)).tz_convert("UTC")), "buy", 1),  # after the moment + the 5 s allowance
     (good(t=(M + pd.Timedelta(minutes=3)).tz_convert("UTC")), "sell", 1),
     (good(t=(M - pd.Timedelta(minutes=20, seconds=1)).tz_convert("UTC")), "sell", 1),  # 20 min 1 s old
     (good(t=(M - pd.Timedelta(minutes=25)).tz_convert("UTC")), "buy", 1),
@@ -778,7 +778,7 @@ def test_after_an_exit_nothing_is_sold_that_session_even_on_a_sale_session():
 
 
 @pytest.mark.parametrize("kw", [{"t": (ny("2026-12-15 15:45") - pd.Timedelta(minutes=21)).tz_convert("UTC")},
-                                {"t": (ny("2026-12-15 15:45") + pd.Timedelta(seconds=5)).tz_convert("UTC")},
+                                {"t": (ny("2026-12-15 15:45") + pd.Timedelta(seconds=6)).tz_convert("UTC")},
                                 {"ask_size": 0}])
 def test_no_exit_on_an_unusable_quote(kw):
     s = "2026-12-15"
@@ -893,7 +893,7 @@ def _bad_sale_quotes(session):
     return target, quotes, [
         None,
         dict(base, t=(m - pd.Timedelta(minutes=20, seconds=1)).tz_convert("UTC")),     # stale
-        dict(base, t=(m + pd.Timedelta(seconds=1)).tz_convert("UTC")),                 # stamped after the moment
+        dict(base, t=(m + pd.Timedelta(seconds=6)).tz_convert("UTC")),                 # after the moment + 5 s
         dict(base, bid=0.0),
         dict(base, bid=0.009),
         dict(base, bid_size=0),
@@ -1044,7 +1044,8 @@ def _same(a, b):
 def test_scrambling_every_quote_stamped_after_the_moment_never_changes_the_decision(book, session, open_put, flavour):
     rng = random.Random(f"{book}{session}{flavour}")
     m, quotes = chain(session)
-    after = lambda: (m + pd.Timedelta(seconds=rng.randint(1, 1800))).tz_convert("UTC")  # noqa: E731
+    # beyond the 5-second clock allowance of the cards' clarification of 2026-12-05 (inside it a quote is "at" the moment)
+    after = lambda: (m + pd.Timedelta(seconds=rng.randint(6, 1800))).tz_convert("UTC")  # noqa: E731
     # stamp after the moment either a random third of the chain, or the contracts the rule would sell and the open put
     if flavour == "a random third":
         targets = {k for k in quotes if rng.random() < 0.33}
@@ -1103,3 +1104,14 @@ def test_decide_is_pure_it_changes_none_of_its_inputs():
     _same(E.decide(spec("O01"), st, inp), first)                    # and the same inputs give the same decision
     for attr in ("actions", "fees", "cash_after", "put_after", "problems", "notes"):
         assert hasattr(first, attr)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# the cards' clarification of 2026-12-05 (added by the lead when the blind tests were merged): the decision moment is
+# when the reads have returned, and a quote stamped up to 5 seconds after it counts as stamped at it (the two clocks)
+
+def test_a_quote_stamped_up_to_five_seconds_after_the_moment_is_usable_and_not_one_later():
+    assert E.CLOCK_ALLOWANCE == pd.Timedelta(seconds=5)
+    assert E.quote_problem(good(t=(M + pd.Timedelta(seconds=5)).tz_convert("UTC")), M, "sell", 1, 20) is None
+    late = E.quote_problem(good(t=(M + pd.Timedelta(seconds=5, milliseconds=1)).tz_convert("UTC")), M, "sell", 1, 20)
+    assert late is not None

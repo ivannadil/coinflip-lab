@@ -962,7 +962,8 @@ def _options_bot(rt: Runtime, now: pd.Timestamp, out: dict) -> None:
         with contextlib.suppress(Exception):         # plain text: a broken options package must not silence it
             _alert(rt, day, "ERROR", f"Options bot [SHADOW]: raised {type(exc).__name__}",
                    f"{str(exc)[:400]} The fund bots were not affected; the options bot tries again on the next tick."
-                   "\n\nThe options bot's cards are UNPROVEN: judged only forward, in shadow, against a control.",
+                   "\n\nPAPER trading, SHADOW stage: no order was sent anywhere.\n"
+                   "The options bot's cards are UNPROVEN: judged only forward, in shadow, against a control.",
                    key="optionsbot:error")
         out["optionsbot"] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
 

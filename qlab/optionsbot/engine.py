@@ -34,6 +34,8 @@ TAF_PER_CONTRACT = 0.00329   # sells only, from TAF_FROM; 0 before
 SHARES_COST_BP = 1.5     # selling assigned shares at the official open (the lab's fund cost, research/CONVENTIONS.md)
 MULTIPLIER = 100
 STRIKE_SLACK = 0.01      # no listed strike within 1% below the target: fail closed
+CLOCK_ALLOWANCE = pd.Timedelta(seconds=5)   # a quote may be stamped this much after the moment: Alpaca's clock
+                                           # against the Mac's (the cards' clarification of 2026-12-05)
 IV_LOW, IV_HIGH, IV_TOL = 0.01, 5.0, 0.0001
 IV_MAX_STEPS = 200       # bisection halves [0.01, 5] far below a cent of price long before this
 ROOT = "SPY"             # the cards' rule 1: standard SPY puts only, OCC root exactly SPY
@@ -189,9 +191,10 @@ def expiry_session(expiry) -> date:
 # ---------------------------------------------------------------------------------------------------------- quotes, size, fees
 def quote_problem(quote, moment, side: str, n: int, max_age_min: float) -> str | None:
     """None when `quote` can be filled on `side` for `n` contracts at `moment`, otherwise a short reason. Usable: a bid
-    and an ask with 0 <= bid <= ask and ask > 0; stamped from `max_age_min` minutes before the moment up to the moment
-    (never after it); at least `n` on the side used (the ask for a buy, the bid for a sale); for a sale, a bid of at
-    least $0.01."""
+    and an ask with 0 <= bid <= ask and ask > 0; stamped from `max_age_min` minutes before the moment up to
+    CLOCK_ALLOWANCE (5 seconds) after it (the moment is when the decision's reads have returned: the cards'
+    clarification of 2026-12-05); at least `n` on the side used (the ask for a buy, the bid for a sale); for a sale, a
+    bid of at least $0.01."""
     if side not in SIDES:
         raise ValueError(f"side is buy or sell, not {side!r}")
     if quote is None:
@@ -205,7 +208,7 @@ def quote_problem(quote, moment, side: str, n: int, max_age_min: float) -> str |
     if quote.get("t") is None:
         return "no quote time"
     t, m = as_utc(quote["t"]), as_utc(moment)
-    if t > m:
+    if t > m + CLOCK_ALLOWANCE:
         return "stamped after the decision moment"
     if t < m - pd.Timedelta(minutes=float(max_age_min)):
         return f"older than {float(max_age_min):g} minutes"
@@ -565,7 +568,9 @@ def decide(spec: BookSpec, state: BookState, inputs: DecisionInputs) -> Decision
     flow = sum((1.0 if a["side"] == "sell" else -1.0) * a["price"] * MULTIPLIER * a["n"] for a in actions)
     if put is not None and inputs.reference is not None:                                # 6. notes
         q = quotes.get(put["symbol"])
-        if q is not None and _finite(q.get("bid")) and float(q["bid"]) < put["strike"] - float(inputs.reference):
+        # only a quote the decision could read: one stamped after the moment (plus the clock allowance) is never looked at
+        known = q is not None and q.get("t") is not None and as_utc(q["t"]) <= as_utc(moment) + CLOCK_ALLOWANCE
+        if known and _finite(q.get("bid")) and float(q["bid"]) < put["strike"] - float(inputs.reference):
             notes.append("bid below intrinsic")
     return Decision(actions=actions, fees=fees, cash_after=cash + flow - fees["total"], put_after=put,
                     problems=problems, notes=notes)
