@@ -198,6 +198,41 @@ because subscription logins expire.
 Logs: `var/logs/tick.out.log`, `tick.err.log`, `notifications.jsonl`. The paper book is `var/paper.db`, the
 research ledger `var/lab.db`. Back them up by copying the files while no tick is running.
 
+## The options bot (shadow, cards O01 and O02)
+
+`docs/OPTIONS-BOT.md` is its page. Paper and shadow only: it records decisions and would-be fills of SPY puts and has
+no order code. It runs in its own process, which the tick starts when one of its phases is due (09:50, 15:45, 16:20,
+16:50 New York; 12:45 and so on on an early close). Its files are in `var/optionsbot/`, its log in
+`var/logs/optionsbot.log`. It reads Alpaca's market data with the paper keys already stored, nothing else.
+
+**Check.** `Q optionsbot status`: the cards (decision code unchanged, configuration matches its card), every book
+and control with its value and open put, the clean-session count, active kill rules, suspensions, the last phases
+and alerts. `tail var/logs/optionsbot.log` shows one line per run.
+
+**Stop.**
+- Move `config/optionsbot.yaml` aside (`mv config/optionsbot.yaml config/optionsbot.yaml.off`). The tick then finds
+  no books and starts nothing; the ledger and the inputs stay as they are. Put the file back to resume: missed
+  decisions are skipped (never made late) and the bookkeeping catches up.
+- A run in progress finishes on its own within 25 minutes (its alarm).
+- The kill rules suspend a baseline by themselves (exits only); nothing else is needed for that.
+
+**Resume after a suspension.** Only on the owner's word: `Q optionsbot resume --owner-yes O01` (or `O02`). Kill rule
+A then counts its peak from that day; rule C keeps the whole record.
+
+**Recover.**
+| Symptom | What the bot did | What to do |
+|---|---|---|
+| "DECIDE missed" | skipped, never made late; the books kept their puts; a put that expired was expired or assigned at the close | nothing; check the Mac's sleep |
+| "nothing sold by N book(s)" | failed closed (no sale), with the reason | read the reason; a data problem clears itself, a configuration or fingerprint one needs a session |
+| "the configuration differs from the card" or "the decision code changed" | no new sales until fixed (close-outs still run) | restore `config/optionsbot.yaml` or the code from git; a changed rule is a new card, never a silent re-seal |
+| "self-check: the decision ... differed" | an incident, the session not clean | a bug until shown otherwise: read the incident (`var/optionsbot/state.db`, table `incidents`) |
+| "the options bot raised ..." or "a run died" | the next run tries again; the fund bots were not affected | read `var/logs/optionsbot.log` |
+| "the ledger could not be read" | nothing decided or booked | keep a copy of `var/optionsbot/state.db`, restore the last backup copy, and let the bot catch up |
+| A kill rule asks the owner | the bot keeps running in shadow | the owner decides |
+
+Backups: the nightly backup (docs/BACKUPS.md) does not copy `var/optionsbot/` yet; until it does, copy that folder
+by hand while no options-bot run holds `var/optionsbot/lock`.
+
 ## Uninstall everything
 
     ops/uninstall.sh                 # the tick
