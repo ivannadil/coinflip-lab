@@ -396,8 +396,8 @@ entries:
     observed: The S&P 500 member list ends 2026-08-18, so December's and later universes are ranked from it.
     status: watching
     sessions: 5
-    checked: '2026-12-04: December''s universe is still ranked from the list ending 2026-08-18; the refresh still waits for the owner''s yes'
-    note: A refresh is a 5.5 MB download from GitHub (fja05680/sp500) and needs the owner's yes.
+    checked: '2026-12-04 evening: the owner said "Yes, refresh it", but the source has nothing newer (fja05680/sp500 latest commit is still a2430f2 of 2026-09-07, the one already in data/reference/sp500; same 5,530,907 bytes), so nothing was downloaded. Wikipedia''s constituents table shows at least three members added since 2026-08-18 (BE 2026-09-21, VYLR 2026-10-01, TWLO 2026-10-06); its changes table was not read in full.'
+    note: 'Matters at the 2026-12-31 REFRESH, which ranks January from the list''s last row. Before then, re-check the source for a commit after a2430f2; the owner''s yes of 2026-12-04 covers downloading that same file. Do not swap components.csv in place: a member that left after 2026-08-18 would change key (TICKER to TICKER_<date>), which breaks the frozen research files (top200.csv, ranks201-400.csv, the data fingerprint) and any live key still held. A refresh needs a live-only layer with tests and a dry run of the month-end ranking. Another source (Wikipedia changes, the SPY holdings file) needs a new yes.'
   - id: W004
     lane: watch
     opened: '2026-11-30'

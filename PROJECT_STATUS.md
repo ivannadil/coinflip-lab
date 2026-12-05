@@ -388,7 +388,10 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
    - Moving it to paper needs ten clean sessions and your yes. Its stop rules can suspend it; `qlab stockbot resume
      --owner-yes` restarts it, on your word only.
    - Decisions that are yours:
-     - the S&P 500 member list ends 2026-08-18 (a 5.5 MB download from GitHub);
+     - the S&P 500 member list ends 2026-08-18. On 2026-12-04 the owner said yes to the refresh, but the source
+       (fja05680/sp500) has had no update since 2026-09-07, so nothing newer exists to download. Wikipedia lists at
+       least three additions since then (BE, VYLR, TWLO). Re-check the source before the 2026-12-31 REFRESH. How to fold
+       a newer list in without breaking the frozen research files is in bank entry W003;
      - ~~E001, the test of D09 on stocks it has never seen~~ looked at on 2026-12-01: it did not pass (twin p 0.339);
      - whether to keep running an unproven rule at all (now failed twice on fresh evidence: the top 200's final, p
        0.078, and E001, p 0.339; its own plan keeps it running UNPROVEN unless p is above 0.5);
