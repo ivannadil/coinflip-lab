@@ -57,12 +57,17 @@ weekly summary.
 
 ## 3. What a decision reads, once, and keeps
 
-At the decision moment (when the chain request is sent), through `qlab.data.minute._get` only:
-1. SPY's one-minute bars that end by 15:30 (asked for up to 15:29:59). The **reference price** is the close of the bar
-   ending at 15:30; else the latest bar ending after 15:20; else none, and nothing is sold.
+Once, at the decision (15:45; 12:45 on an early close), through `qlab.data.minute._get` only:
+1. SPY's one-minute bars that end by 15:30 (asked for up to 15:29:59; three tries in all). The **reference price** is
+   the close of the bar ending at 15:30; else the latest bar ending after 15:20; else none, and nothing is sold.
 2. SPY's put chain (`feed=indicative`, strikes 0.93 to 1.01 times the reference, expiries from today to 45 days on,
    every page), and by symbol any open put the chain did not return. Three tries in all.
 3. The T-bill rate of the previous session, from `data/cache/daily/_IRX.csv.gz` (read only).
+
+The **decision moment** is when these reads have all returned (the cards' clarification of 2026-12-05; the cards
+first said "when the chain request is sent", which would have rejected a live quote stamped while the request was in
+flight). A quote is usable if it is stamped from 20 minutes before the moment up to **5 seconds after it** (the
+allowance for Alpaca's clock against the Mac's, `engine.CLOCK_ALLOWANCE`); one stamped later is never read.
 
 All of it, with every raw answer, is stored in `var/optionsbot/inputs/<YYYY-MM-DD>.json.gz`; its sha256 goes in the
 ledger. The decision itself is computed from that file, and the nightly self-check replays it from the same file.
@@ -71,7 +76,8 @@ ledger. The decision itself is computed from that file, and the nightly self-che
 
 A book sells nothing that session, with the reason logged and one alert a day, when: the reference bar is missing;
 the chain fails three times; no expiry or strike fits; the chosen quote is not usable (older than 20 minutes, stamped
-after the decision moment, crossed, too small, or a bid under a cent); the calendar and the chain disagree about an
+more than 5 seconds after the decision moment, crossed, too small, or a bid under a cent); the calendar and the chain
+disagree about an
 expiry; the configuration differs from its card; the decision code changed since its fingerprint was sealed; the
 previous close is not booked; or SPY's options look adjusted (a non-standard root such as `SPY1` in the chain: then
 open puts are also bought back). A close-out still runs when its own quote is usable. If the expiring put cannot be
@@ -86,8 +92,18 @@ be read stops the run, and the runner says so once a day.
 - A book's value = cash - 100 x contracts x the put's mark + assigned shares x SPY's official close. The mark is the
   put's mid at 16:20 (stamped 15:50 to 16:20); without one the last mark is carried and the session is not clean.
 - All cash earns the T-bill rate (rate x calendar days / 360), from the second session.
-- The control trades at the close of SPY's one-minute bar holding the put's quote time, paying half a cent a share,
-  and is credited SPY's dividends on ex-dates. Assigned shares count one for one in it.
+- The control trades at the close of SPY's one-minute bar holding the put's quote time, paying half a cent a share.
+  Assigned shares count one for one in it. A suspended book's control holds no shares, even while its put's buy-back
+  keeps failing (card O01, "Suspension").
+- **SPY's dividends** go to every book and control that held SPY at the previous close, booked at the ex-date's
+  close. The record is the lab's daily SPY file (`data/cache/daily/SPY.csv.gz`, column `dividend` on the ex-date's
+  row; read only). The fund tick's POST_CLOSE refreshes that file from 10 minutes after the close, so it normally has
+  the session by CLOSE_BOOK. If it does not yet, the session's dividend is **unknown**, never 0: every later
+  bookkeeping phase looks again, and once the file has it, it is booked as of its ex-date (the ledger adds events up
+  in time order, and the daily values from then on are raised to match), with one alert that it came late. A session
+  the file has with no dividend is 0 for good. Alpaca's corporate actions are only a first guess (asked for from the
+  ex-date to 92 days on, as Alpaca's interval runs on the payable date, and matched on the ex-date); one alert says so
+  when they disagree with the file.
 - The weekly summary also shows each baseline against its control at the lab's 1.5 bp and at no cost (description
   only, as O01 asks), and how many decisions found a bid below the put's intrinsic value (early assignment is counted,
   never simulated).
@@ -119,8 +135,8 @@ the next usable quote, nothing is sold, the control holds no shares, until `qlab
 
 - **Self-check** (`CHECK`): every book's decision is replayed from its stored inputs file and its stored state; the
   actions, prices, sizes, fees and cash must match the booked fills to the cent; the file's sha256 must match; no
-  quote used may be stamped after the decision moment and no stored bar may end after 15:30. A difference is an alert,
-  an incident and a session that is not clean.
+  quote used may be stamped more than 5 seconds after the decision moment and no stored bar may end after 15:30. A
+  difference is an alert, an incident and a session that is not clean.
 - **Fill check**: each option fill against the contract's trades from 5 minutes before to 5 after its quote time. A
   sale passes at or below the highest trade, a buy at or above the lowest; no trade is "unchecked". It never changes a
   fill. The free trades may themselves be modified, so it catches only gross errors.
@@ -136,8 +152,8 @@ the next usable quote, nothing is sold, the control holds no shares, until `qlab
 - After `CLOSE_BOOK`: per baseline, the open put and its mark, the book's and its control's value and change, the
   lead since the start, SPY's close, expiries and assignments.
 - After `OPEN_BOOK`, only when shares were sold.
-- On the week's last session: the week's summary (every book and control, cycles, leads, costs, fill checks, kill
-  rules, clean sessions).
+- On the week's last session: the week's summary (SPY over the week and since the first close, every book and
+  control, cycles, leads, costs, fill checks, kill rules, clean sessions).
 - Alerts: separate, at most one per cause per day. After a sleep: one summary.
 
 ## 10. Its own process
@@ -165,8 +181,14 @@ this is logged and alerted once a day and never fails or delays the fund bots.
 - The control: when a put ends by expiry or assignment its exposure goes to zero at the official close, and assigned
   shares are bought at the official close; when a skipped decision leaves a put open, the control keeps its shares.
 - A cycle boundary is a decision that ran on a sale session with the book all cash after its close-out; the night
-  between the boundary and that evening's close is counted in the next cycle (the same for book and control).
+  between the boundary and that evening's close is counted in the next cycle (the same for book and control). An
+  ex-date's dividend counts in that day's boundary, as SPY's price went ex that morning, so `CHECK` waits until the
+  dividend is known, and each `CHECK` waits for the one before it, so cycles close in order.
 - The day's fees are split between the buy-back (its own fees) and the sale (the rest), for the cycle costs and the
   fill list.
 - Sales wait for the previous session's close (and a checkpoint's check, and the open when the book holds assigned
   shares) to be booked.
+- Kill rule F covers the forward test's retire conditions. The cards' tombstone conditions (penny quotes ending, SPY's
+  weekly expiries ending, a change of settlement or style, Alpaca's free feed dropping SPY options, the owner's yes
+  withdrawn) are not detected by the bot, except adjusted SPY roots; the owner decides those.
+- Interest on a dividend booked late starts from its booking (a few cents at most).
