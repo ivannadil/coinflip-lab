@@ -51,9 +51,10 @@ sources:
 memory_checked: [D03, D08, R001, H005, H006, H013, H023, H025, H027, H028, D04, D06]
 ---
 
-> Registered 2026-12-04 by the weekly research sprint (run early on the owner's request). **Not run.** Status
-> AWAITING_DATA: see "Blocked on". The rules below are fixed now, before any result exists, so that whatever is
-> decided about the block cannot be fitted to an outcome. Literature: `research/papers/2026-12-04-earnings-announcement-premium.md`
+> Registered 2026-12-04 by the weekly research sprint (run early on the owner's request) as AWAITING_DATA, and
+> unblocked the same evening by the owner's option A (see "Blocked on"). The rules below were fixed at
+> registration, before any result existed, so that whatever was decided about the block could not be fitted to an
+> outcome. Literature: `research/papers/2026-12-04-earnings-announcement-premium.md`
 > (verdict CONTESTED).
 
 ## Blocked on
