@@ -52,7 +52,8 @@ otherwise run exactly like the baselines.
 
 ## 3. The decision's inputs (`DECIDE`), read once, stored, never re-read
 
-Read at the decision moment `m` (the time the chain request is sent), through `qlab.data.minute._get` only:
+Read through `qlab.data.minute._get` only. The decision moment `m` is the time these reads have all returned, on the
+Mac's clock (the cards' clarification of 2026-12-05; it was first "the time the chain request is sent"):
 1. **SPY's one-minute bars** (SIP feed, raw) that end by close - 30 min (15:30), requested with end 15:29:59. The
    **reference price** is the close of the bar that ends exactly at close - 30 min (the bar starting 15:29). If it is
    missing, the close of the latest bar that ends after close - 40 min (15:20). If none, the reference price is
@@ -88,6 +89,7 @@ anything `pandas.Timestamp` accepts; prices are floats in dollars.
     SHARES_COST_BP = 1.5     # selling assigned shares at the official open
     MULTIPLIER = 100
     STRIKE_SLACK = 0.01      # no listed strike within 1% below the target: fail closed
+    CLOCK_ALLOWANCE = timedelta(seconds=5)   # a quote may be stamped this much after the moment (two clocks)
     IV_LOW, IV_HIGH, IV_TOL = 0.01, 5.0, 0.0001
 
 ### OCC symbols
@@ -121,7 +123,9 @@ anything `pandas.Timestamp` accepts; prices are floats in dollars.
 ### Quotes, size, fees, exits, expiry
 
 - `quote_problem(quote, moment, side, n, max_age_min) -> str | None`: `None` when usable, else a short reason. Usable:
-  `quote` not `None`; bid and ask present with `0 <= bid <= ask` and `ask > 0`; `moment - max_age_min <= t <= moment`;
+  `quote` not `None`; bid and ask present with `0 <= bid <= ask` and `ask > 0`;
+  `moment - max_age_min <= t <= moment + CLOCK_ALLOWANCE` (`CLOCK_ALLOWANCE` = 5 seconds, the cards' clarification of
+  2026-12-05);
   the size on the side used (`ask_size` for `"buy"`, `bid_size` for `"sell"`) at least `n`; for `"sell"`, `bid >= 0.01`.
 - `contracts_for(cash, strike) -> int`: `floor(cash / (MULTIPLIER x strike))`, at least 0.
 - `day_fees(fills, session) -> dict`: `fills` is a list of `{"side": "sell" | "buy", "n": int, "price": float}` (one
@@ -179,7 +183,7 @@ The steps, exactly as the cards' rule 3, using `params`:
 6. **Notes.** For an open put after the steps, note `"bid below intrinsic"` when its stored bid is below
    `strike - reference` (the early-exercise count of the cards' rule 10).
 
-`decide` never reads anything stamped after `moment`: a quote stamped after `moment` is unusable by `quote_problem`.
+`decide` never reads anything stamped after `moment + CLOCK_ALLOWANCE`: such a quote is unusable by `quote_problem`.
 
 ## 5. The controls
 
@@ -249,7 +253,8 @@ A warning, a review or a suspension is sent when it starts, not every day it las
    actions, prices, sizes, fees and cash must match the ledger to the cent. A difference is a bug: alert, incident,
    session not clean.
 2. **Inputs integrity.** The stored file's sha256 must match the ledger's.
-3. **Look-ahead.** No quote that `decide` used is stamped after the decision moment, and no bar ending after
+3. **Look-ahead.** No quote that `decide` used is stamped after the decision moment plus `CLOCK_ALLOWANCE`, and no bar
+   ending after
    close - 30 min was read for the reference price.
 
 ## 10. The forward test (`CHECK`)
@@ -292,6 +297,15 @@ A warning, a review or a suspension is sent when it starts, not every day it las
   `neighbors` list.
 - **Behaviour fingerprint** (as `qlab/stockbot/fingerprint.py`): a sha of `decide` on a fixed made-up set of sessions,
   chains and states, stored in the config; if the code's behaviour changes, no new sales and one alert.
+
+## 11a. Where the cards decided against an earlier draft of this page (2026-12-05)
+
+- Every message says **PAPER**, SHADOW and UNPROVEN in the bot's own text (O01 rule 12), not only through the notifier.
+- A chosen expiry date that is not a session on the exchange calendar fails closed for that book ("the calendar and the
+  chain disagree", the cards' rule 11).
+- A suspended book's control holds no shares (O01, "Suspension").
+- Adjusted SPY options (a root other than exactly `SPY` for the underlying) stop new sales and close the open put at the
+  next usable quote, with an alert (the cards' rule 10, "Corporate actions").
 
 ## 12a. The Python interface the tests use
 
@@ -342,7 +356,8 @@ A warning, a review or a suspension is sent when it starts, not every day it las
 2. **Decide**: each card's steps on hand-made chains: the roll day (close-out then sale), hold days, a sale session
    with no usable quote, a close-out with no usable quote (no sale), `n = 0`, suspension, the owner's exits
    (neighbour `O01.n4`), O02's weekend sale (expiring Monday), the 5-day limit.
-3. **Look-ahead scramble**: changing anything stamped after the decision moment (quotes, bars after 15:30) never
+3. **Look-ahead scramble**: changing anything stamped after the decision moment plus 5 seconds (quotes, bars after
+   15:30) never
    changes a decision.
 4. **Bookkeeping**: expiry assigned and expired, the next open's sale, marks carried, interest and dividends, the
    control's re-set and its value, cycles and leads.
