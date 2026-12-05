@@ -151,7 +151,8 @@ def run_scored(strategy, twin_kind: str, panel, scored_from: str, costs, n_twins
     out = {"metrics": summarize(res), "daily": res.daily_excess,
            "mean_at_double_cost": float(run(Ws, Ns, scored, costs.scaled(2.0)).daily_excess.mean() * TRADING_DAYS),
            "twins": twin_test(Ws, Ns, scored, costs, n=n_twins, seed=seed, **kwargs),
-           "history_sessions": a, "scored_sessions": int(len(scored.days)), "dropped_at_start": dropped}
+           "history_sessions": a, "scored_sessions": int(len(scored.days)), "dropped_at_start": dropped,
+           "result": res}                    # the scored stretch's StockResult (the stock runner slices its halves)
     if check_leak:
         out["leak"] = leak.check(strategy, panel)
     return out

@@ -121,9 +121,24 @@ def _slice_metrics(res: BacktestResult, costs: CostModel, start, end) -> dict:
                               "trades", "win_rate", "expectancy_per_trade", "exposure")}
 
 
+def _is_stock_card(card: cards.Card) -> bool:
+    return card.meta.get("engine") == "stocks"
+
+
+def _refuse_stock_twin_on_a_fund_card(card: cards.Card) -> None:
+    """The stock-swap twin exists only for stock cards; on a fund card twins() would quietly use time-shift twins."""
+    if not _is_stock_card(card) and card.meta.get("null") == "stock_swap":
+        raise PipelineError(f"{card.id}: the stock_swap twin is for stock cards (engine: stocks); this card's engine "
+                            f"is {card.meta.get('engine')!r}")
+
+
 # ------------------------------------------------------------------ stage 1: pre-lockbox
 def run_prelock(hyp_id: str, rerun: bool = False) -> dict:
     card = cards.find(hyp_id)
+    if _is_stock_card(card):                     # stock cards: their own counted runner (stock-gates SPEC.md section 4)
+        from . import stock_runner
+        return stock_runner.run_prelock(hyp_id, rerun=rerun)
+    _refuse_stock_twin_on_a_fund_card(card)
     if not card.runnable:
         raise PipelineError(f"{hyp_id} is {card.meta['status']}: not runnable")
     if not cards.is_committed(card.path):
@@ -232,6 +247,10 @@ def run_fdr(hyp_ids: list[str]) -> dict:
 # ------------------------------------------------------------------ stage 3: the lockbox, once
 def run_lockbox(hyp_id: str) -> dict:
     card = cards.find(hyp_id)
+    if _is_stock_card(card):
+        raise PipelineError(f"{hyp_id} is a stock card: no stock lockbox path exists yet (it waits for the owner's yes "
+                            "to a lockbox look)")
+    _refuse_stock_twin_on_a_fund_card(card)
     con = ledger.connect()
     if ledger.get_status(con, hyp_id) != "PASSED_PRE_LOCKBOX":
         raise PipelineError(f"{hyp_id} has not passed the pre-lockbox gates")
@@ -288,6 +307,9 @@ def refresh_derived(hyp_id: str, note: str) -> dict:
     Same card, same data, same rules: no decision is revisited, so this is not a new
     trial. The report records that it was refreshed and why."""
     card = cards.find(hyp_id)
+    if _is_stock_card(card):
+        raise PipelineError(f"{hyp_id} is a stock card: refresh-derived recomputes fund reports only")
+    _refuse_stock_twin_on_a_fund_card(card)
     rep = _read_report(hyp_id, "prelock")
     if rep is None:
         raise PipelineError(f"{hyp_id} has no pre-lockbox report")
@@ -401,6 +423,9 @@ def _f(v, digits=2) -> str:
 
 
 def render_markdown(r: dict) -> str:
+    if r.get("engine") == "stocks":              # a stock card's report: its own plain-words page (stock_runner.py)
+        from .stock_runner import render_markdown as stock_markdown
+        return stock_markdown(r)
     ev, m = r["evidence"], r["evidence"]["metrics"]
     L = [f"# {r['id']}: {r['title']}", "",
          f"**Stage:** {r['stage'].replace('_', ' ')}  |  **Verdict:** {r['verdict']}"
