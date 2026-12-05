@@ -147,6 +147,127 @@ def test_the_cash_earns_t_bill_interest_from_the_second_session_and_the_control_
         bot.close()
 
 
+def _dividend_events(bot, day: str) -> dict:
+    """book -> [amount] of the dividend events dated `day`, every book and control."""
+    out: dict = {}
+    for e in bot.ledger.events(session=day):
+        if e["kind"] == "dividend":
+            out.setdefault(e["book"], []).append(float(e["cash"]))
+    return out
+
+
+def test_spys_dividend_is_credited_on_time_from_the_daily_file_and_counts_in_its_ex_dates_boundary(tmp_path):
+    """The record is the lab's daily SPY file. When it already holds the ex-date at that session's close (the fund
+    tick's POST_CLOSE refreshes it 10 minutes after the close), the dividend is booked at that close, nothing waits and
+    nothing is said; the cycle that ends on the ex-date counts it, since SPY's price went ex that morning."""
+    m = FakeMarket(dividends={"2026-12-09": 1.90})
+    bot, m, note = make_bot(tmp_path, m)
+    try:
+        run_days(bot, m, ["2026-12-07", "2026-12-08", "2026-12-09"])
+        shares = {b: bot._end_of(b, "2026-12-08")["shares"] for b in bot.books()}
+        got = _dividend_events(bot, "2026-12-09")
+        assert got and set(got) == {b for b, n in shares.items() if n > 1e-9}
+        for b, amounts in got.items():
+            assert amounts == [pytest.approx(1.90 * shares[b])]
+        assert bot.ledger.flags("dividend_pending:") == {} and bot.ledger.price("dividend:2026-12-09") == (True, 1.90)
+        assert not [a for a in bot.alerts() if a["cause"].startswith("dividend:")]
+        (cyc,) = [c for c in bot.cycles("O02") if c["end"] == "2026-12-09"]
+        ctl = bot._before("O02.control", "2026-12-09", "CLOSE_BOOK")
+        S = m.price("2026-12-09")                                                # SPY at the buy-back quote's minute
+        V2 = ctl["cash"] + 1.90 * shares["O02.control"] + ctl["shares"] * S
+        V1 = bot.ledger.last_boundary("O02", "2026-12-09")["control_value"]
+        assert cyc["control_ret"] == pytest.approx(V2 / V1 - 1, abs=1e-12)     # the dividend is in it
+        # a covered session with no dividend is 0 for good: never looked at again
+        assert bot.ledger.price("dividend:2026-12-08") == (True, 0.0)
+    finally:
+        bot.close()
+
+
+def test_a_dividend_the_daily_file_did_not_have_at_the_close_is_booked_late_as_of_its_ex_date_and_said_once(tmp_path):
+    on_time, _m0, _ = make_bot(tmp_path / "a", FakeMarket(dividends={"2026-12-09": 1.90}))
+    m = FakeMarket(dividends={"2026-12-09": 1.90})
+    late, m, note = make_bot(tmp_path / "b", m)
+    try:
+        run_days(on_time, _m0, ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"])
+        run_days(late, m, ["2026-12-07", "2026-12-08"])
+        m.file_last = "2026-12-08"                                               # POST_CLOSE has not refreshed yet
+        for ph in ("OPEN_BOOK", "DECIDE", "CLOSE_BOOK"):
+            assert run_phase(late, m, "2026-12-09", ph)["status"] == "DONE"
+        assert _dividend_events(late, "2026-12-09") == {}                       # unknown, not 0 for good
+        assert set(late.ledger.flags("dividend_pending:")) == {"dividend_pending:2026-12-09"}
+        res = run_phase(late, m, "2026-12-09", "CHECK")
+        assert res["status"] == "RETRY" and "not in the lab's daily file yet" in res["why"]
+        assert late.ledger.phase_status("2026-12-09", "CHECK") is None
+        m.file_last = None                                                       # the next morning's refresh
+        run_session(late, m, "2026-12-10")                                       # resolved at OPEN_BOOK of 12-10
+        assert late.ledger.flags("dividend_pending:") == {"dividend_pending:2026-12-09": None}
+        assert run_phase(late, m, "2026-12-09", "CHECK", minutes=1000)["status"] == "DONE"
+        run_phase(late, m, "2026-12-10", "CHECK", minutes=1000)
+        want = _dividend_events(on_time, "2026-12-09")
+        got = _dividend_events(late, "2026-12-09")
+        assert set(got) == set(want) and all(got[b] == [pytest.approx(want[b][0])] for b in want)
+        late_events = [e for e in late.ledger.events(session="2026-12-09") if e["kind"] == "dividend"]
+        assert all(e["data"]["late"] and e["ord"] == 2 for e in late_events)       # dated at the ex-date's close
+        # the same books, values and cycles as if it had been on time
+        for b in on_time.books():
+            for d in ("2026-12-09", "2026-12-10"):
+                assert late.ledger.mark(d, b)["value"] == pytest.approx(on_time.ledger.mark(d, b)["value"], abs=0.02)
+            assert late.book_state(b)["cash"] == pytest.approx(on_time.book_state(b)["cash"], abs=0.02)
+        for b in ("O02", "O02.n1", "O01"):
+            assert [round(c["lead"], 9) for c in late.cycles(b)] == [round(c["lead"], 9) for c in on_time.cycles(b)]
+        assert [a["cause"] for a in late.alerts() if a["cause"].startswith("dividend:")] == ["dividend:late"]
+        assert sum("was booked late" in t for _, t, _ in note.sent) == 1
+    finally:
+        on_time.close()
+        late.close()
+
+
+def test_a_dividend_is_never_credited_twice(tmp_path):
+    m = FakeMarket(dividends={"2026-12-09": 1.90, "2026-12-14": 1.95})
+    bot, m, note = make_bot(tmp_path, m)
+    try:
+        run_days(bot, m, ["2026-12-07", "2026-12-08"])
+        m.file_last = "2026-12-08"
+        for ph in ("OPEN_BOOK", "DECIDE", "CLOSE_BOOK"):
+            run_phase(bot, m, "2026-12-09", ph)
+        m.file_last = None
+        for _ in range(3):                                                       # every later phase looks again
+            run_phase(bot, m, "2026-12-09", "CHECK", minutes=5)
+            bot._resolve_dividends()
+        run_days(bot, m, ["2026-12-10", "2026-12-11", "2026-12-14"])
+        run_days(bot, m, ["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-14"])     # each phase again: no change
+        for day in ("2026-12-09", "2026-12-14"):
+            for book, amounts in _dividend_events(bot, day).items():
+                assert len(amounts) == 1, (day, book, amounts)
+        assert sum(a["cause"] == "dividend:late" for a in bot.alerts()) == 1
+    finally:
+        bot.close()
+
+
+def test_when_alpaca_and_the_daily_file_disagree_the_file_is_booked_and_it_is_said_once(tmp_path):
+    m = FakeMarket(dividends={"2026-12-09": 1.90})
+    m.guess = {"2026-12-09": 1.50}                                               # Alpaca's corporate actions
+    bot, m, note = make_bot(tmp_path, m)
+    try:
+        run_days(bot, m, ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"])
+        shares = bot._end_of("O02.control", "2026-12-08")["shares"]
+        assert _dividend_events(bot, "2026-12-09")["O02.control"] == [pytest.approx(1.90 * shares)]
+        (a,) = [x for x in bot.alerts() if x["cause"] == "dividend:disagree"]
+        assert a["session"] == "2026-12-09"
+        body = next(b for _, t, b in note.sent if "two sources differ" in t)
+        assert "$1.50" in body and "$1.90" in body and "The file's amount is the one booked." in body
+        # Alpaca seeing a dividend the file does not have: also said, and nothing booked
+        m2 = FakeMarket()
+        m2.guess = {"2026-12-08": 1.0}
+        bot2, m2, _ = make_bot(tmp_path / "b", m2)
+        run_days(bot2, m2, ["2026-12-07", "2026-12-08"])
+        assert _dividend_events(bot2, "2026-12-08") == {}
+        assert [x["cause"] for x in bot2.alerts() if x["cause"].startswith("dividend")] == ["dividend:disagree"]
+        bot2.close()
+    finally:
+        bot.close()
+
+
 def test_the_control_holds_the_puts_black_scholes_exposure_bought_at_spys_bar_and_its_value(tmp_path):
     m = FakeMarket(prices={"2026-12-07": 700.40})
     bot, m, note = make_bot(tmp_path, m)
@@ -799,6 +920,116 @@ def test_the_week_reports_the_control_at_other_costs_and_the_bids_below_intrinsi
             bot.ledger.put_decision(con, "2026-12-11", "O02", row["spec"], row["state"], row["decision"])
         assert bot.below_intrinsic("O02") == 1 and bot.below_intrinsic("O01") == 0
         assert "bids below intrinsic 1" in ob.format_status(bot.status())
+    finally:
+        bot.close()
+
+
+def test_a_suspended_books_control_holds_no_shares_even_while_its_buy_back_keeps_failing(tmp_path):
+    """Card O01, "Suspension": the open put is bought back at the next usable quote, nothing new is sold, and the
+    control holds no shares, until the owner's resume."""
+    bot, m, note = make_bot(tmp_path)
+    try:
+        run_days(bot, m, [f"{d:%Y-%m-%d}" for d in cal.sessions("2026-12-07", "2026-12-11")])
+        held = bot.book_state("O01")["put"]["symbol"]
+        assert bot._fold("O01.control")["shares"] > 30
+        bot.ledger.set_flag("suspended:O01", {"session": "2026-12-11", "why": "kill rule A: made up"})
+        m.hide = {held}                                                          # its quote is gone: no buy-back
+        run_session(bot, m, "2026-12-14")
+        assert bot.book_state("O01")["put"]["symbol"] == held                   # still open
+        assert "could not be bought back" in bot.ledger.decision("2026-12-14", "O01")["decision"]["problems"][0]
+        assert bot._fold("O01.control")["shares"] == pytest.approx(0.0)         # yet the control holds nothing
+        assert bot._fold("O01.n4.control")["shares"] > 30                       # neighbours are never suspended
+        ok, _ = bot.resume("O01", owner_yes=True)
+        m.hide = set()
+        run_session(bot, m, "2026-12-15")                                        # resumed: the delta again
+        assert bot._fold("O01.control")["shares"] > 30
+    finally:
+        bot.close()
+
+
+def test_spys_bars_get_three_tries_like_the_chain(tmp_path):
+    m = FakeMarket()
+    m.fail_times["spy_minute_bars"] = 2
+    bot, m, note = make_bot(tmp_path, m, cfg=real_config("2026-12-11"))
+    try:
+        run_phase(bot, m, "2026-12-11", "OPEN_BOOK")
+        run_phase(bot, m, "2026-12-11", "DECIDE")
+        assert m.calls.count("spy_minute_bars") == 3
+        assert {"O01", "O02"} <= {f["book"] for f in bot.fills("2026-12-11") if f["step"] == "sale"}
+    finally:
+        bot.close()
+    m2 = FakeMarket()
+    m2.fail_times["spy_minute_bars"] = 3
+    bot2, m2, _ = make_bot(tmp_path / "b", m2, cfg=real_config("2026-12-11"))
+    try:
+        run_phase(bot2, m2, "2026-12-11", "OPEN_BOOK")
+        run_phase(bot2, m2, "2026-12-11", "DECIDE")
+        assert m2.calls.count("spy_minute_bars") == 3 and not bot2.fills("2026-12-11")
+        assert "after 3 tries" in json.loads(bot2.ledger.phase("2026-12-11", "DECIDE")["detail"])["problems"][0]
+    finally:
+        bot2.close()
+
+
+def test_check_waits_for_the_previous_sessions_check(tmp_path):
+    bot, m, note = make_bot(tmp_path)
+    try:
+        for d in ("2026-12-07", "2026-12-08"):
+            for ph in ("OPEN_BOOK", "DECIDE", "CLOSE_BOOK"):
+                run_phase(bot, m, d, ph)
+        res = run_phase(bot, m, "2026-12-08", "CHECK")
+        assert res["status"] == "RETRY" and "CHECK of 2026-12-07 is not done yet" in res["why"]
+        assert run_phase(bot, m, "2026-12-07", "CHECK", minutes=60)["status"] == "DONE"
+        assert run_phase(bot, m, "2026-12-08", "CHECK")["status"] == "DONE"
+        assert [(c["start"], c["end"]) for c in bot.cycles("O02")] == [("2026-12-07", "2026-12-08")]
+    finally:
+        bot.close()
+
+
+def test_kill_rule_fs_suspension_commits_with_the_check_so_a_crash_after_it_cannot_lose_it(tmp_path, monkeypatch):
+    T = "2026-12-18"
+    first = cal.sessions("2025-11-01", T)[-252]
+    bot, m, note = make_bot(tmp_path, cfg=real_config(f"{first:%Y-%m-%d}"))
+    try:
+        prev = f"{cal.previous_session(pd.Timestamp(T)):%Y-%m-%d}"
+        for ph in clock.PHASES:
+            bot.ledger.set_phase(prev, ph, "DONE", {})
+        ends = [f"{d:%Y-%m-%d}" for d in cal.sessions("2026-01-01", "2026-12-17")][::5][:40]
+        rng = np.random.default_rng(2)
+        with bot.ledger.tx() as con:
+            for d in ends:
+                bot.ledger.put_cycle(con, "O01", d, d, 0.0, 0.0, -0.002 + 0.0005 * float(rng.normal()), None, {})
+        run_phase(bot, m, T, "OPEN_BOOK")
+        bot.run_due(ny(f"{T} 16:00"))
+        run_phase(bot, m, T, "CLOSE_BOOK")
+        real_alert = bot.alert
+
+        def crash(session, cause, *a, **k):                                     # the run dies right after the commit
+            if cause.startswith("suspend:"):
+                raise RuntimeError("stopped")
+            return real_alert(session, cause, *a, **k)
+        monkeypatch.setattr(bot, "alert", crash)
+        with pytest.raises(RuntimeError):
+            run_phase(bot, m, T, "CHECK")
+        assert bot.phase_status(T, "CHECK") == "DONE"
+        assert bot.ledger.get_flag("suspended:O01")["why"].startswith("kill rule F")
+        assert bot.ledger.checkpoints("O01")[0]["result"] == "retire"
+    finally:
+        bot.close()
+
+
+def test_the_week_says_how_spy_did(tmp_path):
+    m = FakeMarket(prices={"2026-12-04": 699.0, "2026-12-07": 700.0, "2026-12-11": 707.0, "2026-12-14": 705.0,
+                           "2026-12-18": 714.0})
+    bot, m, note = make_bot(tmp_path, m)
+    try:
+        run_days(bot, m, [f"{d:%Y-%m-%d}" for d in cal.sessions("2026-12-07", "2026-12-18")])
+        weeks = {t: b for _, t, b in note.sent if "the week to" in t}
+        first = weeks["Options bot [SHADOW]: the week to 2026-12-11"].splitlines()[0]
+        assert first == "SPY: $707.25 at the close, +1.00% this week, +1.00% since the bot's first close ($700.25 on " \
+                        "2026-12-07; the price alone)."
+        second = weeks["Options bot [SHADOW]: the week to 2026-12-18"].splitlines()[0]
+        assert second == f"SPY: $714.25 at the close, {714.25 / 707.25 - 1:+.2%} this week, " \
+                         f"{714.25 / 700.25 - 1:+.2%} since the bot's first close ($700.25 on 2026-12-07; the price alone)."
     finally:
         bot.close()
 

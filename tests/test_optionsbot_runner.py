@@ -320,7 +320,7 @@ def test_the_providers_requests_and_answers():
     pages[("/v1/corporate-actions", None)] = {"corporate_actions": {"cash_dividends": [
         {"symbol": "SPY", "ex_date": "2026-12-18", "rate": 1.95}, {"symbol": "SPY", "ex_date": "2026-12-19", "rate": 9}]}}
     assert p.spy_dividend(pd.Timestamp("2026-12-18")) == 1.95
-    assert asked[-1][1] == {"symbols": "SPY", "types": "cash_dividend", "start": "2026-12-18", "end": "2026-12-18",
+    assert asked[-1][1] == {"symbols": "SPY", "types": "cash_dividend", "start": "2026-12-18", "end": "2027-03-20",
                             "limit": 1000}
 
     def failing(path, params, session=None):
@@ -392,14 +392,38 @@ def test_a_live_decision_through_the_provider_stores_every_raw_answer_once(tmp_p
         bot.close()
 
 
-def test_the_t_bill_rate_and_the_dividend_fallback_come_from_the_labs_daily_files(lab, monkeypatch):  # noqa: F811
+def test_alpacas_dividend_is_found_when_its_interval_runs_on_the_payable_date():
+    """The review's case: Alpaca's corporate actions filter on `process_date`, the payable date (about six weeks after
+    the ex-date). A one-day window on the ex-date found nothing; the 92-day window finds it, across pages, once."""
+    action = {"id": "a1", "symbol": "SPY", "ex_date": "2026-12-18", "record_date": "2026-12-18",
+              "payable_date": "2027-01-29", "process_date": "2027-01-29", "rate": 1.95}
+    other = {**action, "id": "a2", "ex_date": "2026-09-18", "process_date": "2026-10-30", "rate": 1.89}
+
+    def fake_get(path, params, session=None):
+        assert path == "/v1/corporate-actions" and params["types"] == "cash_dividend"
+        start, end = params["start"], params["end"]
+        found = [x for x in (action, other) if start <= x["process_date"] <= end]
+        if params.get("page_token") is None:                                  # two pages, the action on both
+            return {"corporate_actions": {"cash_dividends": found}, "next_page_token": "p2"}
+        return {"corporate_actions": {"cash_dividends": found}, "next_page_token": None}
+    p = feed.AlpacaProvider(get=fake_get)
+    assert p.spy_dividend(pd.Timestamp("2026-12-18")) == 1.95                 # counted once, not twice
+    assert p.spy_dividend(pd.Timestamp("2026-12-17")) == 0.0                  # an ex-date match, not a window match
+    narrow = [x for x in (action, other) if "2026-12-18" <= x["process_date"] <= "2026-12-18"]
+    assert narrow == []                                                       # what the old one-day window saw
+
+
+def test_the_daily_spy_file_is_the_record_of_spys_dividends(lab, monkeypatch):  # noqa: F811
     from .live_fixtures import write_cache
-    write_cache(dividends={("SPY", "2026-12-18"): 1.90})
+    write_cache(end="2026-12-18", dividends={("SPY", "2026-12-18"): 1.90})
     p = feed.AlpacaProvider(get=lambda path, params, session=None: (_ for _ in ()).throw(
         minute.MinuteDataError("HTTP 500")))
     assert p.tbill(pd.Timestamp("2026-12-11")) == pytest.approx(0.04)
     assert p.tbill_asof(pd.Timestamp("2026-12-12")) == (pytest.approx(0.04), "2026-12-11")
-    assert p.spy_dividend(pd.Timestamp("2026-12-18")) == pytest.approx(1.90)        # Alpaca down: the daily file
-    assert p.spy_dividend(pd.Timestamp("2026-12-17")) == 0.0
-    with pytest.raises(feed.FeedError):                                               # the file does not reach it
-        p.spy_dividend(pd.Timestamp("2027-02-01"))
+    assert p.spy_dividend_file(pd.Timestamp("2026-12-18")) == pytest.approx(1.90)      # the ex-date's row
+    assert p.spy_dividend_file(pd.Timestamp("2026-12-17")) == 0.0                     # covered, no dividend: 0
+    assert p.spy_dividend_file(pd.Timestamp("2026-12-21")) is None                     # not reached yet: unknown
+    with pytest.raises(feed.FeedError):                                               # Alpaca down: no number
+        p.spy_dividend(pd.Timestamp("2026-12-18"))
+
+

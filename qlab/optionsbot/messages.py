@@ -139,8 +139,14 @@ def alert(severity: str, what: str, body: str, cards) -> tuple[str, str, str]:
 
 def weekly(session: str, summary: dict, cards) -> tuple[str, str, str]:
     """The week's summary, on its last session after CHECK. summary: {"books": {book: {...}}, "clean": {...},
-    "kill": {card: [lines]}, "suspended": [books]}."""
+    "kill": {card: [lines]}, "suspended": [books], "spy": {"close", "first", "first_close", "week_from",
+    "week_from_close"} or None}."""
     lines = []
+    spy = summary.get("spy")
+    if spy:
+        lines.append(f"SPY: {money(spy['close'])} at the close, {spy['close'] / spy['week_from_close'] - 1:+.2%} this "
+                     f"week, {spy['close'] / spy['first_close'] - 1:+.2%} since the bot's first close "
+                     f"({money(spy['first_close'])} on {spy['first']}; the price alone).")
     for card in cards:
         books = [b for b in summary["books"] if summary["books"][b]["card"] == card.id]
         lines.append(f"{card.title}, {card_kind(card)}:")

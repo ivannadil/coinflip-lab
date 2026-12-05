@@ -46,7 +46,9 @@ class FakeMarket:
         self.base = base
         self.vol = vol
         self.rate = rate
-        self.dividends = {pd.Timestamp(k): float(v) for k, v in (dividends or {}).items()}
+        self.dividends = {pd.Timestamp(k): float(v) for k, v in (dividends or {}).items()}   # the daily file (record)
+        self.guess = None                # Alpaca's corporate actions when they differ from the file: {day: amount}
+        self.file_last = None            # the last session the daily file reaches (None: every session)
         self.now = None                  # the harness sets it before each phase
         self.quote_lag = pd.Timedelta(minutes=2)
         self.calls = []
@@ -160,8 +162,20 @@ class FakeMarket:
         return self.rate
 
     def spy_dividend(self, session):
+        """Alpaca's corporate actions: the bot's first guess only."""
         self._maybe_fail("spy_dividend")
-        return self.dividends.get(pd.Timestamp(session).normalize(), 0.0)
+        day = pd.Timestamp(session).normalize()
+        if self.guess is not None:
+            return {pd.Timestamp(k): float(v) for k, v in self.guess.items()}.get(day, 0.0)
+        return self.dividends.get(day, 0.0)
+
+    def spy_dividend_file(self, session):
+        """The lab's daily SPY file, the record; None while it does not reach the session."""
+        self._maybe_fail("spy_dividend_file")
+        day = pd.Timestamp(session).normalize()
+        if self.file_last is not None and day > pd.Timestamp(self.file_last):
+            return None
+        return self.dividends.get(day, 0.0)
 
 
 def real_config(first_session: str | None = None):

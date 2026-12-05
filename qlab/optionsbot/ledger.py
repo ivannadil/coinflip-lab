@@ -194,6 +194,30 @@ class Ledger:
         row = self.con.execute("SELECT * FROM marks WHERE session=? AND book=?", (_day(session), book)).fetchone()
         return dict(row) if row else None
 
+    def shift_marks(self, con, book: str, session, amount: float) -> int:
+        """A late credit as of `session` (a dividend booked after that session's close): every daily value and cash of
+        `book` from `session` on is raised by `amount`, and the daily returns from `session` on are worked out again
+        (each keeps its night's cash rate). Returns the rows changed."""
+        rows = con.execute("SELECT * FROM marks WHERE book=? AND session>=? ORDER BY session",
+                           (book, _day(session))).fetchall()
+        before = con.execute("SELECT value FROM marks WHERE book=? AND session<? ORDER BY session DESC LIMIT 1",
+                             (book, _day(session))).fetchone()
+        prev = float(before["value"]) if before else None
+        for r in rows:
+            old_value, new_value = float(r["value"]), float(r["value"]) + float(amount)
+            night = float(r["ret"]) - float(r["excess"])
+            ret = new_value / prev - 1.0 if prev is not None else (1.0 + float(r["ret"])) * new_value / old_value - 1.0
+            con.execute("UPDATE marks SET value=?, cash=?, ret=?, excess=? WHERE session=? AND book=?",
+                        (new_value, float(r["cash"]) + float(amount), ret, ret - night, r["session"], book))
+            prev = new_value
+        return len(rows)
+
+    def closes(self) -> dict:
+        """SPY's official closes the bot has read: session -> close."""
+        rows = self.con.execute("SELECT key, value FROM prices WHERE key LIKE 'close:%' AND value IS NOT NULL "
+                                "ORDER BY key").fetchall()
+        return {r["key"][6:]: float(r["value"]) for r in rows}
+
     def marks_of(self, book: str, until=None) -> list[dict]:
         q = "SELECT * FROM marks WHERE book=?" + (" AND session<=?" if until is not None else "") + " ORDER BY session"
         args = (book, _day(until)) if until is not None else (book,)
@@ -353,9 +377,13 @@ class Ledger:
         row = self.con.execute("SELECT value FROM flags WHERE name=?", (name,)).fetchone()
         return json.loads(row["value"]) if row else default
 
-    def set_flag(self, name: str, value) -> None:
-        with self.tx() as con:
+    def set_flag(self, name: str, value, con=None) -> None:
+        """With `con`, inside the caller's transaction (it commits with the caller's other writes)."""
+        if con is not None:
             con.execute("INSERT OR REPLACE INTO flags VALUES (?, ?)", (name, json.dumps(value, default=str)))
+            return
+        with self.tx() as c:
+            c.execute("INSERT OR REPLACE INTO flags VALUES (?, ?)", (name, json.dumps(value, default=str)))
 
     def flags(self, prefix: str = "") -> dict:
         rows = self.con.execute("SELECT * FROM flags WHERE name LIKE ? ORDER BY name", (prefix + "%",)).fetchall()

@@ -360,8 +360,8 @@ class OptionsBot:
         return fn(s, now)
 
     # ================================================================================================ small reads
-    def _tries(self, fn):
-        """(result, None, tries) or ({}, the last error, TRIES): three tries in all."""
+    def _tries(self, fn, empty=None):
+        """(result, None, tries) or (`empty` (default {}), the last error, TRIES): three tries in all."""
         err = None
         for i in range(TRIES):
             try:
@@ -370,7 +370,7 @@ class OptionsBot:
                 err = str(exc)[:300]
             if i + 1 < TRIES and TRY_PAUSE:
                 time.sleep(TRY_PAUSE)
-        return {}, err, TRIES
+        return ({} if empty is None else empty), err, TRIES
 
     def _price(self, key: str, read):
         """A SPY price read once and kept in the ledger (so later phases and replays use the same number)."""
@@ -407,6 +407,70 @@ class OptionsBot:
     def _keep_official(self, session, off: dict, which: str) -> None:
         if off.get(which) is not None:
             self.ledger.put_price(f"{'open' if which == 'o' else 'close'}:{_day(session)}", off[which])
+
+    # ---------------------------------------------------------------------------------------------- SPY's dividends
+    def _file_dividend(self, session) -> float | None:
+        """SPY's dividend a share with ex-date `session` from the record, the lab's daily SPY file; None while the file
+        does not reach the session (or cannot be read). A provider without the file read gives spy_dividend as the
+        record."""
+        fn = getattr(self.provider, "spy_dividend_file", None)
+        try:
+            value = fn(_s(session)) if fn is not None else self.provider.spy_dividend(_s(session))
+        except FeedError:
+            return None
+        return None if value is None else float(value)
+
+    def _compare_dividend_guess(self, session, record: float) -> None:
+        """Alpaca's corporate actions, kept only as a first guess: one alert when they disagree with the record."""
+        if getattr(self.provider, "spy_dividend_file", None) is None:
+            return                                                    # one source only: nothing to compare
+        try:
+            guess = self._price(f"dividend_guess:{_day(session)}", lambda: self.provider.spy_dividend(_s(session)))
+        except FeedError:
+            return
+        if guess is not None and abs(float(guess) - float(record)) > 0.0005:
+            self.alert(session, "dividend:disagree", "WARNING", f"SPY's dividend of {_day(session)}: two sources differ",
+                       f"Alpaca's corporate actions give {messages.money(float(guess))} a share with ex-date "
+                       f"{_day(session)}; the lab's daily SPY file, the record, gives {messages.money(float(record))}. "
+                       "The file's amount is the one booked.")
+
+    def _resolve_dividends(self) -> list[str]:
+        """Each pending ex-date (its CLOSE_BOOK ran before the daily SPY file reached it): once the file reaches it,
+        the dividend is booked as of that ex-date, for every book and control that held SPY at the previous close, and
+        their daily values from then on are raised to match; one alert says it was booked late. Run at the start of
+        every bookkeeping phase. Returns the sessions still pending."""
+        still = []
+        for name, info in sorted(self.ledger.flags("dividend_pending:").items()):
+            if not info:
+                continue
+            day = name.split(":", 1)[1]
+            record = self._file_dividend(day)
+            if record is None:
+                still.append(day)
+                continue
+            prev = pd.Timestamp(cal.previous_session(_s(day)))
+            rows = []
+            if record > 0 and prev >= pd.Timestamp(self.cfg.first_session):
+                for book in self.books():
+                    shares = self._end_of(book, prev)["shares"]
+                    if shares > 1e-9:
+                        rows.append((book, record * shares, shares))
+            with self.ledger.tx() as con:
+                for book, amount, shares in rows:
+                    self.ledger.add_events(con, day, ORD["CLOSE_BOOK"], "CLOSE_BOOK", book,
+                                           [("dividend", amount, {"per_share": record, "shares": shares, "late": True})])
+                    self.ledger.shift_marks(con, book, day, amount)
+                con.execute("INSERT OR REPLACE INTO prices VALUES (?, ?)", (f"dividend:{day}", float(record)))
+                self.ledger.set_flag(name, None, con=con)
+            if rows:
+                self.alert(day, "dividend:late", "WARNING", f"SPY's dividend of {day} was booked late",
+                           f"{messages.money(record)} a share with ex-date {day} was credited as of that day to "
+                           f"{len(rows)} book(s) and control(s) holding SPY at the previous close "
+                           f"({', '.join(b for b, _, _ in rows[:6])}{' and more' if len(rows) > 6 else ''}): the lab's "
+                           "daily SPY file did not have the session yet when its close was booked. Their daily values "
+                           "from that day on were raised to match.")
+            self._compare_dividend_guess(day, record)
+        return still
 
     def _tbill(self, session) -> tuple[float | None, str | None]:
         try:
@@ -457,6 +521,7 @@ class OptionsBot:
         prev = pd.Timestamp(cal.previous_session(T))
         if prev >= pd.Timestamp(self.cfg.first_session) and self.ledger.phase_status(prev, "CLOSE_BOOK") != "DONE":
             return {"status": "RETRY", "why": f"the close of {_day(prev)} is not booked yet"}
+        self._resolve_dividends()                                     # earlier ex-dates the daily file now reaches
         holders = {}
         for spec in self.cfg.books:
             st = self._before(spec.book, T, "OPEN_BOOK")
@@ -536,14 +601,11 @@ class OptionsBot:
             raw.clear()
         rec = {"version": 1, "session": _day(T), "close": close.isoformat(), "bars_end": bars_end.isoformat(),
                "problems": [], "requests": [], "chain_ok": True}
-        try:
-            bars = list(self.provider.spy_minute_bars(T, bars_end))
-            rec["requests"].append({"what": "spy_minute_bars", "end": bars_end.isoformat(), "ok": True})
-        except FeedError as exc:
-            bars = []
-            rec["requests"].append({"what": "spy_minute_bars", "end": bars_end.isoformat(), "ok": False,
-                                    "error": str(exc)[:300]})
-            rec["problems"].append(f"SPY's bars could not be read ({str(exc)[:160]})")
+        bars, err, tries = self._tries(lambda: list(self.provider.spy_minute_bars(T, bars_end)), empty=[])
+        rec["requests"].append({"what": "spy_minute_bars", "end": bars_end.isoformat(), "ok": err is None,
+                                "tries": tries, "error": err})
+        if err is not None:                                           # three tries in all, as for the chain
+            rec["problems"].append(f"SPY's bars could not be read after {TRIES} tries ({err[:160]})")
         rec["bars"] = [self._bar(b) for b in bars]
         reference = engine.reference_price(rec["bars"], close)
         rec["reference"] = reference
@@ -754,14 +816,29 @@ class OptionsBot:
 
     # ================================================================================================ CLOSE_BOOK
     def _control_plan(self, spec, T, b_dec: dict, expiry, rec, inputs, c: float) -> dict:
-        """The control's re-set (section 5): {"put_target", "put_price", "assigned_target", "flag"}. The put part is
-        the open put's Black-Scholes exposure, from its stored quote at the decision; the assigned part follows the
-        book's assigned shares one for one."""
+        """The control's re-set (section 5): {"put_target", "put_price", "flag"}. The put part is the open put's
+        Black-Scholes exposure, from its stored quote at the decision; the assigned part follows the book's assigned
+        shares one for one (the caller trades it). A suspended book's control holds no put part (card O01,
+        "Suspension": "the control holds no shares"), even while a buy-back of its put keeps failing."""
         book = spec.book
         ctl = self._before(control(book), T, "CLOSE_BOOK")
         dec = self.ledger.decision(T, book) if rec is not None else None
         out = {"put_target": ctl["put_shares"], "put_price": None, "flag": None}
         open_put = None if expiry is not None else b_dec["put"]
+        if spec.kill_rules_apply and self.ledger.get_flag(f"suspended:{book}"):
+            if abs(ctl["put_shares"]) < 1e-12:
+                out["put_target"] = 0.0
+            elif expiry is not None or dec is None:
+                out.update(put_target=0.0, put_price=c)              # no decision moment to trade at: the close
+            else:
+                buys = [a for a in dec["decision"]["actions"] if a["side"] == "buy"]
+                ts = buys[-1]["quote_t"] if buys else inputs.moment
+                S = self._bar_close(ts)
+                if S is None:
+                    out["flag"] = f"{book}'s control could not be emptied (no SPY bar at {engine.as_utc(ts):%H:%M} UTC)"
+                else:
+                    out.update(put_target=0.0, put_price=S)
+            return out
         if open_put is None:
             if abs(ctl["put_shares"]) < 1e-12:
                 out["put_target"] = 0.0
@@ -814,11 +891,9 @@ class OptionsBot:
             self.ledger.set_phase(T, "CLOSE_BOOK", "RETRY", {"why": "SPY's official close is not known yet"})
             return {"status": "RETRY", "why": "SPY's official close is not known yet"}
         c = float(off["c"])
-        try:
-            div = float(self._price(f"dividend:{_day(T)}", lambda: self.provider.spy_dividend(T)) or 0.0)
-        except FeedError as exc:
-            self.ledger.set_phase(T, "CLOSE_BOOK", "RETRY", {"why": f"SPY's dividends could not be read ({exc})"[:300]})
-            return {"status": "RETRY", "why": "SPY's dividends could not be read"}
+        self._resolve_dividends()                                     # earlier ex-dates the daily file now reaches
+        record = self._file_dividend(T)                               # None: the daily file does not reach T yet
+        div = 0.0 if record is None else record
         self._keep_official(T, off, "c")
         rec = self._record(T) if self.ledger.phase_status(T, "DECIDE") == "DONE" else None
         inputs = engine.inputs_from_record(rec) if rec is not None else None
@@ -955,10 +1030,16 @@ class OptionsBot:
                                  "change": value - prev_value, "control_value": cvalue,
                                  "control_change": cvalue - cprev_value, "lead": value - cvalue, "expiry": expiry,
                                  "shares": shares}
-            self.ledger.set_phase(T, "CLOSE_BOOK", "DONE", {"close": c, "dividend": div, "rate": rate,
+            if record is None:                                        # never 0 for good: looked at again later
+                self.ledger.set_flag(f"dividend_pending:{_day(T)}", {"since": _day(T)}, con=con)
+            else:
+                con.execute("INSERT OR REPLACE INTO prices VALUES (?, ?)", (f"dividend:{_day(T)}", float(record)))
+            self.ledger.set_phase(T, "CLOSE_BOOK", "DONE", {"close": c, "dividend": record, "rate": rate,
                                                              "flags": flags}, con=con)
             if flags:
                 self.ledger.not_clean(T, flags, con=con)
+        if record is not None:
+            self._compare_dividend_guess(T, record)
         rows = [{"card": card, **summary[card.id]} for card in self.cfg.cards]
         self.post(T, "CLOSE_BOOK", "close", messages.close_book(_day(T), c, rows, self.cfg.cards))
         for card in self.cfg.cards:
@@ -1172,18 +1253,24 @@ class OptionsBot:
             return None
         if pre["put"] is not None and not any(b["symbol"] == pre["put"]["symbol"] for b in buys):
             return None
-        cash = pre["cash"] + sum(float(e["cash"]) for e in evs if e["kind"] in ("buy", "fee_buy"))
+        # SPY's dividend of an ex-date that is also the boundary belongs to the cycle that ends here: SPY's price went
+        # ex at that morning's open, and the shares held at the previous close earned it (booked at the close)
+        div = sum(float(e["cash"]) for e in self.ledger.events(spec.book, session=T)
+                  if e["ord"] == ORD["CLOSE_BOOK"] and e["kind"] == "dividend")
+        cdiv = sum(float(e["cash"]) for e in self.ledger.events(control(spec.book), session=T)
+                   if e["ord"] == ORD["CLOSE_BOOK"] and e["kind"] == "dividend")
+        cash = pre["cash"] + sum(float(e["cash"]) for e in evs if e["kind"] in ("buy", "fee_buy")) + div
         rec = self._record(T)
         ts = buys[-1]["quote_t"] if buys else sales[-1]["quote_t"] if sales else (rec or {}).get("moment")
         ctl = self._before(control(spec.book), T, "CLOSE_BOOK")
         if abs(ctl["shares"]) < 1e-12:
             S = None
-            cvalue = ctl["cash"]
+            cvalue = ctl["cash"] + cdiv
         else:
             S = self._bar_close(ts) if ts else None
             if S is None:
                 return {"dropped": f"{spec.book}: no SPY bar at the boundary's moment, so the boundary was dropped"}
-            cvalue = ctl["cash"] + ctl["shares"] * S
+            cvalue = ctl["cash"] + cdiv + ctl["shares"] * S
         return {"book_value": cash, "control_value": cvalue, "S": S, "at": str(ts), "sale": sales[-1] if sales else None}
 
     def _cycle_cost(self, spec, start: str, T, sale: dict | None) -> float | None:
@@ -1246,6 +1333,11 @@ class OptionsBot:
         checkpoints, and on the week's last session the week's summary."""
         if self.ledger.phase_status(T, "CLOSE_BOOK") != "DONE":
             return {"status": "RETRY", "why": f"CLOSE_BOOK of {_day(T)} is not done yet"}
+        prev = pd.Timestamp(cal.previous_session(T))
+        if prev >= pd.Timestamp(self.cfg.first_session) and self.ledger.phase_status(prev, "CHECK") != "DONE":
+            return {"status": "RETRY", "why": f"CHECK of {_day(prev)} is not done yet (cycles are closed in order)"}
+        if _day(T) in self._resolve_dividends():                      # a boundary counts its own ex-date's dividend
+            return {"status": "RETRY", "why": f"SPY's dividend of {_day(T)} is not in the lab's daily file yet"}
         why = []
         sc = self.self_check(T)
         if sc["differences"]:
@@ -1280,12 +1372,18 @@ class OptionsBot:
                                                                         "end_values": [b["book_value"],
                                                                                        b["control_value"]]})
                     cycles_made[spec.book] = book_ret - control_ret
+            retired = {}
             for card in self.cfg.cards:                                  # after the cycles: the day's own counts
                 pt = points[card.id] = self._checkpoint(card, T)
                 if pt is not None:
                     self.ledger.put_checkpoint(con, card.id, pt["number"], T, pt["t"], pt["cycles"], pt["agreement"],
                                                "proven" if pt["proven"] else "retire" if pt["retire"] else "running",
                                                pt)
+                    if pt["retire"] and not self.ledger.get_flag(f"suspended:{card.id}"):
+                        # kill rule F: the suspension commits with the checkpoint, so no stop in between can lose it
+                        retired[card.id] = "kill rule F: " + "; ".join(pt["retire"])
+                        self.ledger.set_flag(f"suspended:{card.id}", {"session": _day(T), "why": retired[card.id]},
+                                             con=con)
             self.ledger.set_phase(T, "CHECK", "DONE", {"self_check": sc, "fill_checks": len(fills),
                                                         "cycles": cycles_made}, con=con)
             if why:
@@ -1308,9 +1406,8 @@ class OptionsBot:
                 continue
             self.post(T, "CHECK", f"checkpoint:{card.id}", messages.checkpoint(_day(T), card, pt["number"], pt,
                                                                                self.cfg.cards))
-            if pt["retire"] and not self.ledger.get_flag(f"suspended:{card.id}"):
-                why_f = "kill rule F: " + "; ".join(pt["retire"])
-                self.ledger.set_flag(f"suspended:{card.id}", {"session": _day(T), "why": why_f})
+            if card.id in retired:
+                why_f = retired[card.id]
                 self.alert(T, f"suspend:{card.id}", "ERROR", f"{card.id} suspended: a retire condition",
                            f"{why_f}. Exits only until the owner decides (`qlab optionsbot resume --owner-yes "
                            f"{card.id}` restarts it).")
@@ -1348,7 +1445,23 @@ class OptionsBot:
             kill[card.id] = [f"rule {n.split(':')[2]}, {n.split(':')[3]} since {v['since']}"
                              for n, v in self.ledger.flags(f"kill:{card.id}:").items() if v]
         return {"books": books, "fills": fills, "kill": kill, "clean": self.ledger.clean_counts(),
-                "suspended": [c.id for c in self.cfg.cards if self.ledger.get_flag(f"suspended:{c.id}")]}
+                "suspended": [c.id for c in self.cfg.cards if self.ledger.get_flag(f"suspended:{c.id}")],
+                "spy": self._spy_summary(T)}
+
+    def _spy_summary(self, T) -> dict | None:
+        """SPY over the week and since the bot's first close (card O01's forward-test table lists SPY beside the
+        books): official closes the bot read, price only."""
+        closes = self.ledger.closes()
+        day = _day(T)
+        if day not in closes:
+            return None
+        days = sorted(d for d in closes if d <= day)
+        week = [s for s in cal.sessions(_s(T) - pd.Timedelta(days=7), _s(T))
+                if tuple(s.isocalendar())[:2] == tuple(_s(T).isocalendar())[:2]]
+        before = [d for d in days if d < _day(week[0])]
+        start = before[-1] if before else days[0]
+        return {"close": closes[day], "first": days[0], "first_close": closes[days[0]], "week_from": start,
+                "week_from_close": closes[start]}
 
     def control_costs(self, book: str, until=None) -> dict:
         """O01, "The coin-flip twin": the control pays half a cent a share; the comparison is also reported with the

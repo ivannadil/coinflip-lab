@@ -13,6 +13,9 @@ A provider is any object with these methods (each raises FeedError when the read
     option_trades(symbol, start, end) -> [{"t", "p", "s"}]
     tbill(session) -> float | None                                        the annual rate (decimal), last on or before
     spy_dividend(session) -> float                                        SPY's cash dividend with ex-date `session`
+and, optionally (a provider without it gives spy_dividend as the record):
+    spy_dividend_file(session) -> float | None                            the same from the lab's daily SPY file, the
+                                                                          record; None while the file does not reach it
 """
 from __future__ import annotations
 
@@ -26,6 +29,7 @@ from ..data import minute
 NY = "America/New_York"
 FEED_DELAY = pd.Timedelta(minutes=16)      # the free plan serves SIP data once it is 15 minutes old
 PAGE_LIMIT = 1000
+DIVIDEND_WINDOW = pd.Timedelta(days=92)    # the corporate-actions interval reaches the payable (process) date
 SYMBOLS_PER_REQUEST = 100                  # Alpaca's limit for the options paths that take `symbols`
 MAX_PAGES = 50                             # a chain is one or two pages; this only stops a runaway loop
 
@@ -170,21 +174,40 @@ class AlpacaProvider:
         return self.tbill_asof(session)[0]
 
     def spy_dividend(self, session) -> float:
-        """SPY's cash dividend a share with ex-date `session` (0.0 when none): Alpaca's corporate actions (declared
-        ahead), or else the lab's daily SPY file when it already covers the session."""
+        """Alpaca's corporate actions: SPY's cash dividend a share with ex-date `session` (0.0 when none). A first guess
+        only: Alpaca's reference describes `start` and `end` as the interval's ends and sorts by `process_date`, which
+        for a cash dividend is its payable date, about six weeks after the ex-date; so the request runs from the
+        ex-date to 92 days after it, every page is read, and only items whose `ex_date` is the session count. The
+        record is the lab's daily SPY file (spy_dividend_file)."""
         day = pd.Timestamp(session).normalize()
+        params = {"symbols": "SPY", "types": "cash_dividend", "start": _day(day), "end": _day(day + DIVIDEND_WINDOW),
+                  "limit": 1000}
+        seen, total = set(), 0.0
+        for page in self._pages("/v1/corporate-actions", params, "corporate_actions"):
+            for item in (page or {}).get("cash_dividends") or []:
+                if item.get("symbol") != "SPY" or str(item.get("ex_date"))[:10] != _day(day):
+                    continue
+                key = (item.get("id"), item.get("ex_date"), item.get("rate"), item.get("payable_date"))
+                if key not in seen:                                   # the same action on two pages counts once
+                    seen.add(key)
+                    total += float(item.get("rate") or 0.0)
+        return total
+
+    def spy_dividend_file(self, session) -> float | None:
+        """The record: SPY's dividend a share on the session's row of the lab's daily file (data/cache/daily/SPY.csv.gz,
+        column `dividend`, read only; 0.0 when the row has none). None while the file does not reach the session yet:
+        the fund tick refreshes it in POST_CLOSE (from 10 minutes after the close; a refresh that fails is tried again
+        30 minutes later) and in PRE_OPEN, so it normally covers a session by that session's CLOSE_BOOK."""
+        from ..data import store
         try:
-            body = self._request("/v1/corporate-actions", {"symbols": "SPY", "types": "cash_dividend",
-                                                           "start": _day(day), "end": _day(day), "limit": 1000})
-            items = ((body.get("corporate_actions") or {}).get("cash_dividends") or [])
-            return float(sum(float(i.get("rate") or 0.0) for i in items
-                             if i.get("symbol") == "SPY" and str(i.get("ex_date"))[:10] == _day(day)))
-        except FeedError as first:
-            from ..data import store
-            try:
-                spy = store.load("SPY")
-            except Exception:  # noqa: BLE001
-                raise first from None
-            if not len(spy.index) or spy.index[-1] < day:
-                raise first from None
-            return float(spy["dividend"].get(day, 0.0) or 0.0) if "dividend" in spy else 0.0
+            spy = store.load("SPY")
+        except Exception as exc:  # noqa: BLE001 - a file that cannot be read does not cover the session
+            raise FeedError(f"the lab's daily SPY file could not be read ({type(exc).__name__})") from None
+        day = pd.Timestamp(session).normalize()
+        if not len(spy.index) or spy.index.max() < day:
+            return None
+        if day not in spy.index or "dividend" not in spy:
+            return 0.0
+        value = spy.loc[day, "dividend"]
+        value = float(value.iloc[-1]) if hasattr(value, "iloc") else float(value)
+        return value if math.isfinite(value) else 0.0
