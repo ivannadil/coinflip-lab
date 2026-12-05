@@ -52,10 +52,11 @@ def test_a_crash_in_the_options_bot_does_not_stop_the_fund_tick(lab, monkeypatch
     out = lab.tick("2026-12-11 15:50", s)
     assert out["optionsbot"]["error"].startswith("RuntimeError") and out["failed"] == []
     assert "stockbot" in out                                                     # the stock bot ran before it
-    assert any("Options bot raised RuntimeError" in n["title"] for n in lab.notifications())
+    (alert,) = [n for n in lab.notifications() if "Options bot [SHADOW]: raised RuntimeError" in n["title"]]
+    assert "UNPROVEN" in alert["payload"]["embeds"][0]["description"]
     out2 = lab.tick("2026-12-11 15:55", s)
     assert out2["optionsbot"]["error"].startswith("RuntimeError")
-    assert sum("Options bot raised" in n["title"] for n in lab.notifications()) == 1      # once a day
+    assert sum("Options bot [SHADOW]: raised" in n["title"] for n in lab.notifications()) == 1      # once a day
 
 
 def test_with_no_configuration_the_fund_tick_finds_the_options_bot_idle(lab):  # noqa: F811

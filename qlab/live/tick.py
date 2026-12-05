@@ -959,9 +959,10 @@ def _options_bot(rt: Runtime, now: pd.Timestamp, out: dict) -> None:
     except Exception as exc:  # noqa: BLE001 - the options bot must never take the fund tick down
         rt.log.exception("options bot failed")
         day = _d(pd.Timestamp(now).tz_convert(NY).tz_localize(None)) if pd.Timestamp(now).tzinfo else _d(now)
-        with contextlib.suppress(Exception):
-            _alert(rt, day, "ERROR", f"Options bot raised {type(exc).__name__}",
-                   f"{str(exc)[:400]} The fund bots were not affected; the options bot tries again on the next tick.",
+        with contextlib.suppress(Exception):         # plain text: a broken options package must not silence it
+            _alert(rt, day, "ERROR", f"Options bot [SHADOW]: raised {type(exc).__name__}",
+                   f"{str(exc)[:400]} The fund bots were not affected; the options bot tries again on the next tick."
+                   "\n\nThe options bot's cards are UNPROVEN: judged only forward, in shadow, against a control.",
                    key="optionsbot:error")
         out["optionsbot"] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
 
