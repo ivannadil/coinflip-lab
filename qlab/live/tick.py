@@ -939,6 +939,33 @@ def _stock_bot(rt: Runtime, now: pd.Timestamp, out: dict) -> None:
         out["stockbot"] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
 
 
+OPTIONS_BOT = None          # tests replace it with a callable (now, notifier) -> dict; None: qlab.optionsbot's hook
+
+
+def _options_bot(rt: Runtime, now: pd.Timestamp, out: dict) -> None:
+    """The options bot (qlab/optionsbot, docs/OPTIONS-BOT.md), right after the stock bot: when a phase of it is due,
+    start its own run (qlab.optionsbot.runner: a separate process with its own lock and time budget) and return at
+    once, so it can never hold up the fund bots. Wrapped: a failure here is logged and alerted (at most once a day)
+    and never stops or fails the fund bots' tick."""
+    if rt.paths.sandbox and OPTIONS_BOT is None:
+        return                      # replays and tests of the fund tick never touch the options bot's ledger
+    try:
+        if OPTIONS_BOT is not None:
+            res = OPTIONS_BOT(now, rt.notifier)
+        else:
+            from ..optionsbot.runner import launch
+            res = launch(now, rt.notifier)
+        out["optionsbot"] = res
+    except Exception as exc:  # noqa: BLE001 - the options bot must never take the fund tick down
+        rt.log.exception("options bot failed")
+        day = _d(pd.Timestamp(now).tz_convert(NY).tz_localize(None)) if pd.Timestamp(now).tzinfo else _d(now)
+        with contextlib.suppress(Exception):
+            _alert(rt, day, "ERROR", f"Options bot raised {type(exc).__name__}",
+                   f"{str(exc)[:400]} The fund bots were not affected; the options bot tries again on the next tick.",
+                   key="optionsbot:error")
+        out["optionsbot"] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
+
+
 def _check_speed(rt: Runtime, out: dict, started: float) -> None:
     """Warn, at most once a day, when one run took minutes: the scheduler starts no other run meanwhile."""
     took = max(0.0, time.time() - started)
@@ -973,10 +1000,12 @@ def tick(now=None, *, paths: Paths | None = None, settings: Settings | None = No
                 if fixed:
                     out = _tick_locked(rt, _as_ny(now))
                     _stock_bot(rt, _as_ny(now), out)
+                    _options_bot(rt, _as_ny(now), out)
                     return out
                 out = _tick_locked(rt, _wall_clock(), clock=_wall_clock)
                 _check_speed(rt, out, started)          # the fund bots' own time; the stock bot's comes after
                 _stock_bot(rt, _wall_clock(), out)
+                _options_bot(rt, _wall_clock(), out)
                 return out
             finally:
                 rt.close()

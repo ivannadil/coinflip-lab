@@ -210,7 +210,7 @@ def quote_problem(quote, moment, side: str, n: int, max_age_min: float) -> str |
     if t < m - pd.Timedelta(minutes=float(max_age_min)):
         return f"older than {float(max_age_min):g} minutes"
     size = quote.get("ask_size" if side == "buy" else "bid_size")
-    if not _finite(size) or float(size) < int(n):
+    if (float(size) if _finite(size) else 0.0) < int(n):                       # a missing size counts as none
         return f"{'no size' if not _finite(size) else f'only {float(size):g}'} on the {'ask' if side == 'buy' else 'bid'}"
     if side == "sell" and bid < 0.01:
         return "bid below $0.01"

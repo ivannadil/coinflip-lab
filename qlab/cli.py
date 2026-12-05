@@ -323,6 +323,21 @@ def _stockbot_unavailable(exc: BaseException) -> None:
         logging.getLogger("qlab").warning(msg)
 
 
+def _optionsbot_unavailable(exc: BaseException) -> None:
+    """The options bot's commands could not be registered: say so on stderr and in the log; everything else runs."""
+    import logging
+    msg = f"qlab optionsbot is unavailable ({type(exc).__name__}: {str(exc)[:200]}); the other commands are not affected"
+    print(msg, file=sys.stderr)
+    try:
+        from .live.paths import Paths
+        paths = Paths.live()
+        paths.logs.mkdir(parents=True, exist_ok=True)
+        with open(paths.logs / "optionsbot-import.log", "a", encoding="utf-8") as fh:
+            fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+    except Exception:  # noqa: BLE001 - reporting must not fail either
+        logging.getLogger("qlab").warning(msg)
+
+
 def main(argv: list[str] | None = None) -> int:
     _guard()
     ap = argparse.ArgumentParser(prog="qlab", description="Coin-Flip Lab (paper trading only)")
@@ -400,6 +415,11 @@ def main(argv: list[str] | None = None) -> int:
         stockbot_cli.register(sub)
     except Exception as exc:  # noqa: BLE001
         _stockbot_unavailable(exc)
+    try:  # the options bot, cards O01 and O02 (shadow, no orders): like the stock bot, never allowed to stop others
+        from .optionsbot import cli as optionsbot_cli
+        optionsbot_cli.register(sub)
+    except Exception as exc:  # noqa: BLE001
+        _optionsbot_unavailable(exc)
     try:  # the improvement bank (research/bank): like the stock bot, never allowed to stop other commands
         from .research import bank as bank_mod
         bank_mod.register(sub)

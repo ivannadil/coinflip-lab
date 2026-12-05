@@ -149,6 +149,7 @@ def test_quote_problem_says_why_a_quote_cannot_be_filled():
     assert e.quote_problem(_q(bs=0), m, "buy", 1, 20) is None                                  # the ask is used
     assert e.quote_problem(_q(as_=2), m, "buy", 3, 20) == "only 2 on the ask"
     assert e.quote_problem(_q(as_=None), m, "buy", 1, 20) == "no size on the ask"
+    assert e.quote_problem(_q(as_=None, bs=None), m, "buy", 0, 20) is None             # n = 0: any size will do
     assert e.quote_problem(_q(bid=0.0, ask=0.05), m, "sell", 1, 20) == "bid below $0.01"
     assert e.quote_problem(_q(bid=0.0, ask=0.05), m, "buy", 1, 20) is None
     with pytest.raises(ValueError):
