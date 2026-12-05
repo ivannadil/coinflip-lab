@@ -59,3 +59,21 @@ historical quotes (`research/papers/2026-12-04-options-alpaca-market-data.md`), 
 results: a backtest number, which the owner asked not to have, and no test of the bid/ask fill model. The bot's own
 daily reads (a chain snapshot at the decision, marks after the close, trades for the fill check) are covered by
 section 2.
+
+## 4. The push (Saturday 2026-12-05, about 07:50 Pacific)
+
+The owner's words in this session, after the overnight report said nothing was pushed: "push it".
+
+What it covers: one push of local `main` to GitHub (`origin`, github.com/ivannadil/coinflip-lab), a fast-forward from
+43cb6c2 (the last push, 12-03). That is the 47 commits of 12-04 and 12-05 (the backups, the stock gates and H037, the
+second stock batch, the options bot), plus this record. No other branch, no force.
+
+Checked before the push:
+- no key or webhook in the added lines (two new test files hold made-up keys named FAKE_KEY);
+- nothing under `var/`, `data/cache` or `.env`;
+- no commit credits Claude;
+- every commit has the same author as the earlier pushes;
+- the repository has no push hooks and no GitHub workflows, so the push starts nothing.
+
+It covers nothing else on section 2's list: no order, no trading endpoint, no paper account, no spending, no change to a
+scheduled job.

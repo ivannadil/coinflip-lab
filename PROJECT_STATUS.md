@@ -1,10 +1,11 @@
 # Project status
 
-Last updated: 2026-12-05, about 01:15 Pacific, by the options-bot session, on the owner's request of 2026-12-04 and
+Last updated: 2026-12-05, about 01:15 Pacific (the push line at about 07:50), by the options-bot session, on the owner's request of 2026-12-04 and
 his "continue your work and accept everything" (about 22:15): **the options bot is built, tested, reviewed and
 merged into this folder (00:53:47, fast-forward, locks held); it runs in shadow, UNPROVEN, from Monday 2026-12-07,
 first decision 15:45 New York (12:45 Pacific).** Two cards, O01 (the weekly at-the-money SPY put) and O02 (the
-one-session put), each against a control holding SPY at the put's delta. Nothing pushed; no order is possible. See
+one-session put), each against a control holding SPY at the put's delta. Pushed to GitHub at about 07:50 Pacific
+on his "push it" (GitHub main = this folder's main); no order is possible. See
 "2026-12-05 (overnight): the options bot" below and `reports/options/2026-12-06.md`.
 
 Before that: 2026-12-04, about 19:15 Pacific, by the stock-batch-2 session, on the owner's "Yes, this weekend": **the
@@ -411,7 +412,7 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
     - optional: Alpaca's real option quotes ($99 a month plus an exchange agreement) instead of the free, altered ones;
       only worth it if the nightly fill check keeps failing;
     - real money is outside the project (about $73,000 of cash per contract);
-    - a push to GitHub of the last two days' commits, whenever you want it.
+    - ~~a push to GitHub of the last two days' commits~~ done on your "push it" (2026-12-05, about 07:50 Pacific).
 00d. **Data for new stock ideas (optional; from the 12-05 stock batch).** No stock idea worth a card was found with the
     data the lab holds. What would open new ground, each download on your yes only:
     - **Longer stock history** (the biggest lever): a US history before 2016 that keeps companies that later failed or
