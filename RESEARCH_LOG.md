@@ -839,3 +839,9 @@ Lessons are in `research/memory/lessons.yaml`.
   free source known; university databases under academic-use terms he would check); SEC XBRL company figures (about
   100 to 150 MB for 2016-2026, estimate) and the SEC insider-transaction files (about 350 MB), which would open two
   contested ideas, not recommended now.
+- **One test fixed (test only).** The full suite, run before the merge, found
+  `tests/test_stock_runner.py::test_fund_reports_render_exactly_as_committed` failing on main as it stood (84d2ab4):
+  it reads every JSON in `research/reports/H*/` as a report, and since H037's report was committed (50d2a75) one of
+  them is the spread table the stock runner keeps beside a stock report (`half_spread_bps_stocks.to2021.json`). The
+  test now skips that file by its name in the runner. No code, gate or report changed. Suite: 2,321 passed, 1
+  skipped.

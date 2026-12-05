@@ -90,6 +90,10 @@ The ideas in the table are written down so that they are not proposed again with
 Nothing moved closer to a bot this weekend. Two things were learned. Three more families of stock ideas are closed for
 the data the lab has. And the bar a stock idea has to clear can now be put in numbers, below.
 
+One piece of housekeeping: the full test suite, run before the merge, found one test failing since H037's report was
+committed. It read a spread table saved beside the report as if it were a report. The test was fixed; no code, rule or
+result changed. All 2,321 tests pass (1 skipped).
+
 ## Toward a proven rule (updated)
 
 **What "proven" takes for a stock idea.** It must pass the pass rules on 2016 or 2017 to 2021 (five to six years), a

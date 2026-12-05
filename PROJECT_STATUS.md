@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-04, about 20:15 Pacific, by the stock-batch-2 session, on the owner's "Yes, this weekend": **the
+Last updated: 2026-12-04, about 19:15 Pacific, by the stock-batch-2 session, on the owner's "Yes, this weekend": **the
 weekend's second stock batch wrote no card.** Three literature notes found no stock idea with published support after
 its own sample and enough bets on the lab's data that is not a variant of a rejected one, so nothing was tested and the
 ledger is unchanged (214 counted trials, 8 lockbox looks). Write-up `reports/weekly/2026-12-05-stock-batch.md`; see
@@ -66,7 +66,10 @@ passes. Nothing is pushed. Weekly usage after that night: about half of the Fabl
 | Promoted rules are frozen and checked | working | each bot entry carries a behaviour fingerprint; a test fails and `Q status` says CHANGED if strategy code a listed bot uses is edited (tested with a planted edit) |
 | Monthly review prompt; headless wrapper | written, not scheduled | wrapper syntax check only. The terminal `claude` on this Mac is not signed in, so the headless route cannot run until the owner signs it in |
 
-Tests: 2,321 passed, 1 skipped (`.venv/bin/python -m pytest`, 2026-12-04 on feba986).
+Tests: 2,321 passed, 1 skipped (`.venv/bin/python -m pytest`, 2026-12-04 evening on branch stock-batch-2, after a
+one-line test fix: since H037's report was committed (50d2a75), `test_fund_reports_render_exactly_as_committed` read
+the spread table the stock runner keeps beside a stock report as if it were a report, and failed; it now skips that
+file by name).
 
 **First live day (Monday 2026-11-23):**
 - PRE_OPEN, POST_OPEN and POST_CLOSE ran. The two coin-flip controls bought IEF and TLT at the official open.

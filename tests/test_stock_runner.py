@@ -574,6 +574,8 @@ def test_fund_reports_render_exactly_as_committed():
     paths = sorted((ROOT / "research" / "reports").glob("H*/*.json"))
     fund = 0
     for p in paths:
+        if p.name == stock_runner.SPREADS_SNAPSHOT:    # the spread table a stock run charged, kept beside its report
+            continue
         report = json.loads(p.read_text())
         if report.get("engine") == "stocks":
             assert runner.render_markdown(report) == stock_runner.render_markdown(report), p.name
