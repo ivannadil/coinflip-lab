@@ -114,9 +114,29 @@ def cmd_research(args) -> int:
 
 
 def cmd_noise(args) -> int:
+    if getattr(args, "stocks", False):
+        return cmd_noise_stocks(args)
+    if getattr(args, "twins", None) is not None:
+        print("  --twins is for --stocks only (the fund noise test uses its own time-shift twins)")
+        return 2
     from .research import runner
     out = runner.noise_test(args.n)
     print(json.dumps(out, indent=1))
+    return 0 if out["ok"] else 1
+
+
+def cmd_noise_stocks(args) -> int:
+    """The stock noise test (research/drafts/stock-gates/SPEC.md section 5): no-edge stock rules through the stock
+    gates, one progress line a rule; a stopped run continues where it stopped."""
+    from .research import stock_noise
+    from .research.runner import PipelineError
+    try:
+        out = stock_noise.run(n=args.n, n_twins=args.twins if args.twins is not None else stock_noise.N_TWINS)
+    except PipelineError as exc:
+        print(f"  refused: {exc}")
+        return 1
+    print(json.dumps({k: v for k, v in out.items() if k != "rows"}, indent=1, default=str))
+    print(f"  report: research/reports/{stock_noise.NAME}.md")
     return 0 if out["ok"] else 1
 
 
@@ -343,6 +363,9 @@ def main(argv: list[str] | None = None) -> int:
 
     n = sub.add_parser("noise-test", help="calibrate the gates on strategies with no edge")
     n.add_argument("--n", type=int, default=200)
+    n.add_argument("--stocks", action="store_true",
+                   help="the stock gates instead: no-edge top-200 stock rules (research/drafts/stock-gates/SPEC.md)")
+    n.add_argument("--twins", type=int, default=None, help="stock-swap twins a rule, with --stocks (default 100)")
     n.set_defaults(fn=cmd_noise)
 
     pr = sub.add_parser("promote", help="add a hypothesis that passed lockbox, audit and red team to the bot list (shadow)")
