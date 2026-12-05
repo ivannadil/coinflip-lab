@@ -1,0 +1,61 @@
+# The options bot (docs/OPTIONS-BOT.md; research/drafts/options-1/SPEC.md). PAPER ONLY, stage shadow: decisions and
+# would-be fills posted to Discord, no orders anywhere. Cards O01 and O02 (committed in 02eb45f) decide every rule;
+# each card's `params` here must equal its YAML header's `params` exactly (checked at every load: a difference means
+# its books sell nothing new and one alert). The neighbours are read from each card's `neighbors` list.
+stage: shadow
+first_session: 2026-12-07      # nothing before it is ever due; if the start slips, set this to the real first session
+feed: indicative               # Alpaca's free options feed, the only one the owner's yes covers (APPROVED.md, section 2)
+cards:
+  - id: O01
+    card: research/drafts/options-1/O01-weekly-cash-secured-put.md
+    params:
+      underlying: SPY
+      moneyness: 0.0
+      expiry: next_week_last
+      sale_sessions: week_last
+      take_profit: null
+      stop_multiple: null
+      decision_before_close_min: 15
+      deadline_before_close_min: 5
+      reference_bar_end_before_close_min: 30
+      quote_max_age_min: 20
+      capital: 100000
+      dividend_yield: 0.010
+      control_cost_per_share: 0.005
+      feed: indicative
+    checkpoint_t: 2.84           # O01 "The forward test": 2.84 at each of at most ten yearly checkpoints
+    proven: false                # the label UNPROVEN changes only by the owner's decision
+    kill:                        # O01, section "Kill rules" (the baseline only; read on the net return over cash)
+      A: {flag: 0.09, review: 0.18, suspend: 0.27}       # fall from the peak: flag 9%, owner decides 18%, suspends 27%
+      C: {sessions: [60, 252], flag: [-0.04, -0.08], review: [-0.06, -0.12]}   # summed cycle leads: behind by 4%/8%, 6%/12%
+      K: {cycles: 50, flag: 0.00024, review: 0.00048}    # median cost of the latest 50 cycles: above 0.024%, 0.048%
+      X: {fills: 100, flag: 10, review: 25}               # failed fill checks of the latest 100 checked: more than 10, 25
+    # what engine.decide does for O01's five books on a fixed made-up set (qlab.optionsbot.fingerprint): if the code's
+    # behaviour changes, this no longer matches and O01's books sell nothing new, with one alert
+    fingerprint: c19d1ebfb264ffb1
+  - id: O02
+    card: research/drafts/options-1/O02-one-session-put.md
+    params:
+      underlying: SPY
+      moneyness: 0.0
+      expiry: next_session
+      max_expiry_calendar_days: 5
+      sale_sessions: every
+      take_profit: null
+      stop_multiple: null
+      decision_before_close_min: 15
+      deadline_before_close_min: 5
+      reference_bar_end_before_close_min: 30
+      quote_max_age_min: 20
+      capital: 100000
+      dividend_yield: 0.010
+      control_cost_per_share: 0.005
+      feed: indicative
+    checkpoint_t: 3.64           # O02 "The forward test": 3.64 at each of at most ten yearly checkpoints
+    proven: false
+    kill:                        # O02, section "Kill rules": A, C and X as O01; K scaled to one session
+      A: {flag: 0.09, review: 0.18, suspend: 0.27}       # fall from the peak: flag 9%, owner decides 18%, suspends 27%
+      C: {sessions: [60, 252], flag: [-0.04, -0.08], review: [-0.06, -0.12]}   # summed cycle leads: behind by 4%/8%, 6%/12%
+      K: {cycles: 50, flag: 0.000048, review: 0.000095}  # median cost of the latest 50 cycles: above 0.0048%, 0.0095%
+      X: {fills: 100, flag: 10, review: 25}               # failed fill checks of the latest 100 checked: more than 10, 25
+    fingerprint: 1a3044bbe9839f45
