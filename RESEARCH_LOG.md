@@ -845,3 +845,50 @@ Lessons are in `research/memory/lessons.yaml`.
   them is the spread table the stock runner keeps beside a stock report (`half_spread_bps_stocks.to2021.json`). The
   test now skips that file by its name in the runner. No code, gate or report changed. Suite: 2,321 passed, 1
   skipped.
+
+## 2026-12-04 (night) to 2026-12-05: options batch 1: cards O01 and O02, and the shadow options bot
+
+On the owner's request of 2026-12-04 evening ("a separate one that trades options based on the most likely to win
+strategy that we researched ... shuffle data, make sure not to backtest, all of the rules and stuff"), by the side
+session "options-bot". Write-up: `reports/options/2026-12-06.md`.
+- **Order of work, each step committed before the next:** the brief and the owner's fence yes (4d9f144, "Yes, allow
+  it", 20:31 Pacific, relayed by the parent session), three literature scouts (same commit), cards O01 and O02 before
+  any options data (02eb45f), the interface SPEC (3a4af57), the owner's "continue your work and accept everything"
+  (8bdfc48, read as: finish, test, review, merge at a safe hour; no push, no order, no spending, no scheduled-job
+  definition change), one card clarification before any data (6e2113a: the decision moment is when the reads have
+  returned, plus 5 seconds for the clocks; no trading rule changed), then code.
+- **Notes** (`research/papers/2026-12-04-options-*.md`): index put-writing WEAKENED (gross premium 1986-2015; PUT
+  lagged the index after 2015; Dew-Becker and Giglio: index option alphas near zero for 15 years; nothing published
+  after costs; beta about 0.55); covered calls WEAKENED; spreads CONTESTED; short-term option buying loses (ALIVE);
+  the premium accrues overnight (Muravyev and Ni, ALIVE); 0DTE inside the day CONTESTED; take-profit CONTESTED, stops
+  DEAD as a source of return. Alpaca: no historical option quotes, free quotes modified, fees about $0.13-0.14 a
+  contract round trip.
+- **Cards** (`research/drafts/options-1/`): O01 the weekly at-the-money SPY put (WPUT on SPY), t hurdle 2.0, 2.84 at
+  each of ten yearly checkpoints; O02 the one-session at-the-money SPY put, t hurdle 3.0, 3.64. Both fully
+  cash-secured on $100,000 of pretend money (one contract), fills at the bid and ask of the free quotes plus Alpaca's
+  fees, no early exits, a control holding SPY at the put's Black-Scholes delta plus T-bills, four neighbours each
+  tracked live (O01's include the owner's exits: take profit at half the credit, stop at twice it), kill rules A, C,
+  K, X, E, F. Registered in the ledger as CARD (two status rows each: the ledger's upsert writes "card registered"
+  and the explicit registration wrote the longer reason; cosmetic). No trial and no lockbox look: there is no
+  backtest. The week's cards: R001, H037, O01, O02 (four of six). The control's dividend yield was set by the lead
+  to SPY's measured trailing 1.04% (lab data) before the commit.
+- **Forward test arithmetic (T0, from published T1 numbers):** at PUT's long-run gross alpha (2.4% a year) and WPUT's
+  residual noise (5.5% a year), O01 needs about 21 years to a t of 2 against its control and 42 to 2.84; O02 can be
+  proven within its ten checkpoints only if its one-session premium is large (implied over realized volatility above
+  about 1.06). The bot stays UNPROVEN; costs (rule K) and plumbing are what it measures fast.
+- **Build:** `qlab/optionsbot/` (pure engine, clock, provider through the fence, ledger, bot, messages, runner, CLI),
+  `config/optionsbot.yaml` (the cards' params exactly; fingerprints sealed), the fund tick's `_options_bot` hook after
+  `_stock_bot`, `docs/OPTIONS-BOT.md`, an OPERATIONS.md section. The data fence admits exactly three more market-data
+  paths (options chain, option snapshots, option trades) with OCC symbols checked; trading paths still refused (test).
+- **Checks:** a blind tester wrote 521 tests from the SPEC and the cards alone (110 of 112 planted faults caught; the
+  two left are equivalent); they caught a report-only look-ahead in the early-exercise note and the missing PAPER
+  label (fixed). An independent review (`research/audits/options-bot-review.md`): no blockers; SPY dividends would
+  probably never have reached the controls (fixed: the lab's daily SPY file is the record) and a stale doc line
+  (fixed). The nightly backup now copies the options ledger (optional until it exists). Options tests 666; whole suite
+  2,990 passed, 1 skipped.
+- **First read of options data** (after the cards; `research/drafts/options-1/FIRST-READ.md`): the fence and provider
+  work; 707 SPY puts in one page; each book's what-if choice on Friday's last quotes matches its card; a $4.059 bid
+  shows the free quotes are altered. No bulk history was downloaded (no historical quotes exist; a replay would only
+  give a backtest number).
+- **Merged** into this folder on Saturday 2026-12-05 at 00:53:47 Pacific by fast-forward, with the fund tick's and the
+  stock bot's locks held (0.05 s). First live session Monday 2026-12-07; first decision 15:45 New York.

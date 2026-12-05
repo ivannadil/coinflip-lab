@@ -52,7 +52,7 @@ How this session reads it, written down before acting on it:
   job's definition.
 - No bulk historical download is needed (section 3), so none is made.
 
-## 3. The historical download (Phase 2b): not asked yet
+## 3. The historical download (Phase 2b): not needed, not made
 
 Not needed, so not asked, and nothing was downloaded. Alpaca keeps option bars and trades since February 2024 but no
 historical quotes (`research/papers/2026-12-04-options-alpaca-market-data.md`), so a replay could only show trade-price

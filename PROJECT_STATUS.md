@@ -1,6 +1,13 @@
 # Project status
 
-Last updated: 2026-12-04, about 19:15 Pacific, by the stock-batch-2 session, on the owner's "Yes, this weekend": **the
+Last updated: 2026-12-05, about 01:15 Pacific, by the options-bot session, on the owner's request of 2026-12-04 and
+his "continue your work and accept everything" (about 22:15): **the options bot is built, tested, reviewed and
+merged into this folder (00:53:47, fast-forward, locks held); it runs in shadow, UNPROVEN, from Monday 2026-12-07,
+first decision 15:45 New York (12:45 Pacific).** Two cards, O01 (the weekly at-the-money SPY put) and O02 (the
+one-session put), each against a control holding SPY at the put's delta. Nothing pushed; no order is possible. See
+"2026-12-05 (overnight): the options bot" below and `reports/options/2026-12-06.md`.
+
+Before that: 2026-12-04, about 19:15 Pacific, by the stock-batch-2 session, on the owner's "Yes, this weekend": **the
 weekend's second stock batch wrote no card.** Three literature notes found no stock idea with published support after
 its own sample and enough bets on the lab's data that is not a variant of a rejected one, so nothing was tested and the
 ledger is unchanged (214 counted trials, 8 lockbox looks). Write-up `reports/weekly/2026-12-05-stock-batch.md`; see
@@ -52,7 +59,9 @@ passes. Nothing is pushed. Weekly usage after that night: about half of the Fabl
 | Stock gates (option A, 2026-12-04): a stock G1 and G5 (`gates.pre_lockbox_stocks`), every other gate as for funds; a stock card is never promoted without a passed ranks 201-400 replication look | working | 254 tests written from the spec alone (55 planted faults, all caught); a mutation pass on the code (72 faults, 69 caught, then tests for the other 3); an independent review (`research/audits/stock-gates-review.md`, no blockers) |
 | The counted runner for stock cards (`qlab research run H0xx` hands a stock card to `qlab/research/stock_runner.py`) | working | first used on H037 (2026-12-04); refuses an uncommitted card, code, tracked file or data file, and a new or empty ledger |
 | Stock gate calibration (`qlab noise-test --stocks`) | passing | 1 of 200 no-edge stock rules passed G1 to G5 and G8 (0.5%; limit 5%), 2026-12-04 (`research/reports/noise_test_stocks.md`) |
-| Daily backups of the three ledgers at 21:30, 14 days kept, in ~/coinflip-lab-backups and the Desktop folder (docs/BACKUPS.md); added 2026-12-04 on the owner's yes | installed | see `docs/BACKUPS.md` |
+| Daily backups of the three ledgers (and the options bot's, from 2026-12-05, optional until it exists) at 21:30, 14 days kept, in ~/coinflip-lab-backups and the Desktop folder (docs/BACKUPS.md); added 2026-12-04 on the owner's yes | installed | see `docs/BACKUPS.md` |
+| The options bot (`qlab/optionsbot/`, `config/optionsbot.yaml`, `docs/OPTIONS-BOT.md`): cards O01 and O02, two baselines, eight neighbours, a delta-matched control each; its own process started by the fund tick; shadow only, UNPROVEN; merged 2026-12-05 00:53 Pacific, first session 2026-12-07 | installed, not yet run on a session | 666 tests (521 written blind from the SPEC, 110 of 112 planted faults caught); an independent review (`research/audits/options-bot-review.md`, no blockers, its fixes made); a first live read of the chain (`research/drafts/options-1/FIRST-READ.md`); the first tick after the merge exited 0 and the bot's first run found nothing due |
+| The data fence (`qlab/data/minute.py`) also admits Alpaca's options chain, option snapshots and option trades (market data only, OCC symbols checked), on the owner's yes of 2026-12-04 | working | a test proves every trading path and host still refused |
 | Paper simulator, risk manager, tick, reports, dashboard, Discord sender | working | 100 tests; 10-session replay with the real bot list, 40 of 40 phases, all decisions matched on final data (re-run 2026-11-21 after the report change) |
 | `Q status` as the check-ins' fact sheet (calendar, tick age, data freshness, alerts, each bot's ladder and last decisions, disk) | working | tests for holidays, the early close, stale data and alert roll-up |
 | Daily report and digest say what each bot decided (shadow bots included) | working | test; seen on the replayed October month-end |
@@ -66,7 +75,9 @@ passes. Nothing is pushed. Weekly usage after that night: about half of the Fabl
 | Promoted rules are frozen and checked | working | each bot entry carries a behaviour fingerprint; a test fails and `Q status` says CHANGED if strategy code a listed bot uses is edited (tested with a planted edit) |
 | Monthly review prompt; headless wrapper | written, not scheduled | wrapper syntax check only. The terminal `claude` on this Mac is not signed in, so the headless route cannot run until the owner signs it in |
 
-Tests: 2,321 passed, 1 skipped (`.venv/bin/python -m pytest`, 2026-12-04 evening on branch stock-batch-2, after a
+Tests: 2,990 passed, 1 skipped (`.venv/bin/python -m pytest`, 2026-12-05 about 00:50 Pacific on branch options-bot
+as merged: the options bot added 666 tests and 4 backup tests). Before that: 2,321 passed, 1 skipped (2026-12-04
+evening on branch stock-batch-2, after a
 one-line test fix: since H037's report was committed (50d2a75), `test_fund_reports_render_exactly_as_committed` read
 the spread table the stock runner keeps beside a stock report as if it were a report, and failed; it now skips that
 file by name).
@@ -342,6 +353,30 @@ On the owner's "Yes, option A" (about 15:20 Pacific; `research/drafts/stock-gate
   the coin-flip-twin gate (G3) passes chance about twice as often as its 5% (9 to 11% on made-up markets), because the
   twins don't carry the report-night jumps. G2 and G8 keep their size. Fixing it would be a gate change (item 00a).
 
+## 2026-12-05 (overnight): the options bot (shadow, UNPROVEN), live from Monday 2026-12-07
+
+On the owner's request of 2026-12-04 evening and his "Yes, allow it" (20:31) to read Alpaca's options market data, by
+the side session "options-bot". Write-up: `reports/options/2026-12-06.md`; details in `RESEARCH_LOG.md`.
+- **The evidence** (three scouts, `research/papers/2026-12-04-options-*.md`): selling cash-secured S&P 500 puts is the
+  best-supported option strategy and is WEAKENED (gross premium 1986-2015, near zero beyond market exposure for 15
+  years, nothing published after costs); short-term option buying loses on average; early profit-taking and stops have
+  no independent support; the premium accrues overnight. Alpaca keeps no historical option quotes and its free quotes
+  are modified, so the record can only be built going forward ("make sure not to backtest").
+- **The cards** (committed before any options data, 02eb45f; one clarification before any data, 6e2113a): O01 sells the
+  weekly at-the-money SPY put at 15:45 New York on the week's last session and buys it back at 15:45 on its expiry day;
+  O02 does the same with the put expiring at the next session, every session. $100,000 of pretend money each (one
+  contract; a real one needs about $73,000), fills at the bid and ask plus Alpaca's fees, no early exits, a control
+  holding SPY at the put's delta plus T-bills, four neighbours each tracked live (O01's include the owner's exits).
+  Proven needs t 2.84 (O01) or 3.64 (O02) at a yearly checkpoint: at the published edge O01 needs about 21 years to a
+  t of 2, so it stays UNPROVEN. Ledger: O01 and O02 FORWARD_TEST (registered as CARD at their commit); the week's cards are R001, H037, O01, O02 (four of six).
+- **The build:** a SPEC first (3a4af57), a builder and a blind tester in separate worktrees, an independent review, the
+  fixes, the whole suite, a first live read, and a fast-forward merge on 2026-12-05 at 00:53:47 Pacific with the fund
+  tick's and the stock bot's locks held. The first tick after it (00:55:25) exited 0 with an empty error log; it
+  started the options bot's first run, which created `var/optionsbot/state.db` and found nothing due (0.1 s).
+- **Monday 2026-12-07 (Pacific):** 12:45 the first decision (O02 and its neighbours sell; O01 waits for Friday 12-11),
+  13:20 the close message, 13:50 the self-check. Keep the Mac awake 12:40 to 13:55, as for the stock bot.
+- **Stop it:** move `config/optionsbot.yaml` aside (OPERATIONS.md, "The options bot").
+
 ## 2026-12-04 (night): the weekend's second stock batch: three notes, no card
 
 On the owner's "Yes, this weekend" (about 18:15 Pacific), a side session looked for up to four new stock ideas to run
@@ -371,6 +406,12 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 00b. ~~Ledger backups~~ Done on your yes (2026-12-04, fc2b27d): daily at 21:30, 14 days kept (`docs/BACKUPS.md`).
 00c. **Disk (new).** 15 GB free on the evening of 12-04 (17 GB that afternoon, 42 GB on 11-27); the minute-bar cache
     is 6.3 GB.
+00e. **The options bot (new, 2026-12-05).** Shadow, UNPROVEN, first decision Monday 12-07 at 12:45 Pacific. Yours:
+    - nothing to do for it to run; to stop it, move `config/optionsbot.yaml` aside;
+    - optional: Alpaca's real option quotes ($99 a month plus an exchange agreement) instead of the free, altered ones;
+      only worth it if the nightly fill check keeps failing;
+    - real money is outside the project (about $73,000 of cash per contract);
+    - a push to GitHub of the last two days' commits, whenever you want it.
 00d. **Data for new stock ideas (optional; from the 12-05 stock batch).** No stock idea worth a card was found with the
     data the lab holds. What would open new ground, each download on your yes only:
     - **Longer stock history** (the biggest lever): a US history before 2016 that keeps companies that later failed or
@@ -437,8 +478,15 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
       trend.
     - Write a card first, judged against its coin-flip twins on the long fund history under the gates as written.
     - It counts toward that week's six.
-    - The options side of his request (options are in scope too) is being researched separately: session
-      "options-bot", 2026-12-04 to 12-06, write-up `reports/options/2026-12-06.md`.
+    - The options side of his request: done overnight 2026-12-04/05 (the options bot, O01 and O02, shadow from
+      2026-12-07; `reports/options/2026-12-06.md`). His exits run live there beside O01 as a neighbour.
+
+0b. **The options bot's first week.** After Monday 12-07's decision, read `qlab optionsbot status` and the stored
+    inputs (`var/optionsbot/inputs/2026-12-07.json.gz`): how late Alpaca's free quotes are (if every book failed closed
+    as "older than 20 minutes", say so; never change the rule quietly), the spreads at 15:45, the fill check. Follow-ups
+    from its review: the stock bot's own corporate-actions read (`qlab/stockbot/feed.py`) may filter on the payment
+    date (D09 does not read ex-date flags, so its decisions are unaffected); and the options bot's stored quotes
+    (`var/optionsbot/inputs/`) are not in the nightly backup yet.
 
 00. ~~After the batch look (2026-12-01)~~ Done on 2026-12-01: `research-loop` was fast-forwarded into this folder and
     pushed (e0f1c80), and START-HERE and the report page show E001 and R001. Ranks 201 to 400 are spent for D09: its
