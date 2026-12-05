@@ -6,8 +6,10 @@ Covered: every precondition refuses before anything is written; each trial is re
 (the baseline before the neighbours are computed, every trial before the gates); the kinds and labels; the halves come
 from gates.stock_halves; the panel never runs past 2021-12-31; the report keeps the fund report's top-level keys, its
 Markdown is the stock page, prelock_daily.csv is written, and runner.run_fdr works on it; a rerun is counted; fund
-cards never reach this runner. And the fund runner: run_lockbox and refresh_derived refuse a stock card, a fund
-card with the stock_swap twin is refused, and every committed fund report still renders exactly as committed.
+cards never reach this runner. The costs never charge a spread measured after 2021 (review S1). And the fund
+runner: run_lockbox and refresh_derived refuse a
+stock card, a fund card with the stock_swap twin is refused, and every committed fund report still renders exactly as
+committed.
 """
 from __future__ import annotations
 
@@ -73,17 +75,29 @@ def stock_meta(**over) -> dict:
     return meta
 
 
+def seed_earlier_trial() -> None:
+    """One trial of another card in the temporary ledger, so that it looks like the lab's (never empty)."""
+    con = ledger.connect()
+    ledger.record_trial(con, hyp_id="H001", family="an_earlier_family", kind="baseline", label="baseline",
+                        strategy="earlier", params={}, data_until="2021-12-31", data_fingerprint="-", code_sha="-",
+                        card_sha="-", metrics={"sr_daily": 0.01})
+    con.close()
+
+
 @pytest.fixture()
 def sandbox(tmp_path, monkeypatch):
-    """A temporary ledger and report folder, a made-up panel (2016-01-04 to 2021-12-31), simple costs, no real data
-    files, and every commit check passing unless a test says otherwise."""
+    """A temporary ledger that already holds an earlier trial (as the lab's does) and a temporary report folder, a
+    made-up panel (2016-01-04 to 2021-12-31), simple costs, no real data files, and every commit check passing unless
+    a test says otherwise."""
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "lab.db")
     monkeypatch.setattr(config, "RESEARCH", tmp_path / "research")
     for name in ("VAR", "LOGS", "REPORTS"):
         monkeypatch.setattr(config, name, tmp_path / name.lower())
+    seed_earlier_trial()
     monkeypatch.setitem(stock_runner.RULES, EveryFewSessions.name, EveryFewSessions)
     base = full_span_panel(n_keys=8, seed=21)
-    state = {"panel": lambda: base.copy(), "committed": True, "code": "abc1234", "tree": "", "built": []}
+    state = {"panel": lambda: base.copy(), "committed": True, "code": "abc1234", "tree": "", "built": [],
+             "snapshots": []}
 
     def build(start, end, bar_minutes=30, history_from=None, **kw):
         state["built"].append((str(start), str(end), bar_minutes, history_from))
@@ -99,8 +113,9 @@ def sandbox(tmp_path, monkeypatch):
                                                                       max_change_points=10, seed=5))
     monkeypatch.setattr(panel_mod, "build_stock_panel", build)
     monkeypatch.setattr(news, "attach", attach)
-    monkeypatch.setattr(stock_runner, "stock_costs", lambda: StockCostModel())
-    monkeypatch.setattr(stock_runner, "data_fingerprint", lambda panel, sec_files=True: "synthetic")
+    monkeypatch.setattr(stock_runner, "stock_costs",
+                        lambda snapshot=None: state["snapshots"].append(snapshot) or StockCostModel())
+    monkeypatch.setattr(stock_runner, "data_fingerprint", lambda panel, spreads=None, sec_files=True: "synthetic")
     monkeypatch.setattr(cards, "is_committed", lambda path: state["committed"])
     monkeypatch.setattr(cards, "code_sha", lambda: state["code"])
     monkeypatch.setattr(stock_runner, "git_status_tracked", lambda: state["tree"])
@@ -109,6 +124,9 @@ def sandbox(tmp_path, monkeypatch):
     state["card"] = cards.Card(card_file, stock_meta(), "body")
     monkeypatch.setattr(cards, "find", lambda hyp_id: state["card"])
     return state, tmp_path
+
+
+MINE = "SELECT kind, label FROM trials WHERE hyp_id='H950' ORDER BY id"          # the test card's trials
 
 
 def rows(tmp_path, sql: str, *args):
@@ -152,8 +170,8 @@ def test_each_card_condition_refuses_before_anything_is_recorded(sandbox, name, 
         with pytest.raises(runner.PipelineError, match=message):
             runner.run_prelock("H950")
     assert state["built"] == []
-    assert rows(tmp, "SELECT COUNT(*) FROM trials") in ([], [(0,)])
-    assert rows(tmp, "SELECT COUNT(*) FROM hypotheses") in ([], [(0,)])
+    assert rows(tmp, "SELECT COUNT(*) FROM trials WHERE hyp_id='H950'") == [(0,)]
+    assert rows(tmp, "SELECT COUNT(*) FROM hypotheses") == [(0,)]
 
 
 @pytest.mark.parametrize("what", ["card", "code", "tree", "data", "nogit"])
@@ -177,7 +195,7 @@ def test_uncommitted_things_are_refused(sandbox, monkeypatch, what):
         message = "half_spread_bps_stocks.json is not committed"
     with pytest.raises(runner.PipelineError, match=message):
         runner.run_prelock("H950")
-    assert state["built"] == [] and rows(tmp, "SELECT COUNT(*) FROM trials") in ([], [(0,)])
+    assert state["built"] == [] and rows(tmp, "SELECT COUNT(*) FROM trials WHERE hyp_id='H950'") == [(0,)]
 
 
 def test_the_data_files_checked_are_the_ones_the_spec_names():
@@ -209,7 +227,7 @@ def test_a_panel_past_the_lockbox_is_refused(sandbox):
     state["panel"] = lambda: longer
     with pytest.raises(runner.PipelineError, match="never loads lockbox data"):
         runner.run_prelock("H950")
-    assert rows(tmp, "SELECT COUNT(*) FROM trials") == [(0,)]
+    assert rows(tmp, "SELECT COUNT(*) FROM trials WHERE hyp_id='H950'") == [(0,)]
 
 
 # ====================================================================================================== the run
@@ -219,11 +237,11 @@ def test_a_full_run_records_each_trial_first_then_the_gates(sandbox, monkeypatch
     real_score, real_gates = stock_runner.score_only, gates.pre_lockbox_stocks
 
     def score(*a, **k):
-        seen["neighbour_calls"].append(rows(tmp, "SELECT kind, label FROM trials ORDER BY id"))
+        seen["neighbour_calls"].append(rows(tmp, MINE))
         return real_score(*a, **k)
 
     def gate_check(ev, t):
-        seen["gates_calls"].append((rows(tmp, "SELECT kind, label FROM trials ORDER BY id"),
+        seen["gates_calls"].append((rows(tmp, MINE),
                                     rows(tmp, "SELECT COUNT(*) FROM verdicts")[0][0], t))
         return real_gates(ev, t)
     monkeypatch.setattr(stock_runner, "score_only", score)
@@ -237,11 +255,12 @@ def test_a_full_run_records_each_trial_first_then_the_gates(sandbox, monkeypatch
                                      ("neighbour", "hold 6 sessions")], 0, 2.0)]
     assert rows(tmp, "SELECT hyp_id, stage, verdict FROM verdicts") == [("H950", "pre_lockbox", rep["verdict"])]
     assert rows(tmp, "SELECT status FROM hypotheses WHERE id='H950'") == [(rep["verdict"],)]
-    t = rows(tmp, "SELECT family, strategy, data_until, data_fingerprint, code_sha, card_sha, params FROM trials")
+    t = rows(tmp, "SELECT family, strategy, data_until, data_fingerprint, code_sha, card_sha, params FROM trials "
+                  "WHERE hyp_id='H950'")
     assert {r[:6] for r in t} == {("test_stock_family", EveryFewSessions.name, "2021-12-31", "synthetic", "abc1234",
                                    state["card"].sha())}
     assert [json.loads(r[6])["every"] for r in t] == [9, 7, 9]
-    baseline = json.loads(rows(tmp, "SELECT metrics FROM trials WHERE kind='baseline'")[0][0])
+    baseline = json.loads(rows(tmp, "SELECT metrics FROM trials WHERE kind='baseline' AND hyp_id='H950'")[0][0])
     assert {"mean_excess_annual", "sharpe", "t_hac", "sr_daily", "trades", "twin_p", "look_ahead_ok",
             "mean_at_double_cost", "first", "last"} <= set(baseline)
     # the panel: history from 2016-01-04, never past 2021-12-31
@@ -260,7 +279,8 @@ def test_a_full_run_records_each_trial_first_then_the_gates(sandbox, monkeypatch
     assert set(ev["leak"]) >= {"ok", "dates_tested", "failures"} and ev["leak"]["dates_tested"] > 0
     assert ev["alpha"]["benchmarks"] == ["SPY"] and len(ev["alpha"]["betas"]) == 1
     assert ev["cost_stress"]["mean_excess_annual"] < ev["metrics"]["mean_excess_annual"]
-    assert ev["dsr"]["n_family"] == 3 and ev["dsr"]["n_lab"] == 3
+    assert ev["dsr"]["n_family"] == 3 and ev["dsr"]["n_lab"] == 4           # the lab's earlier trial counts too
+    assert state["snapshots"] == [tmp / "research" / "reports" / "H950" / stock_runner.SPREADS_SNAPSHOT]
     assert [n["label"] for n in ev["neighbours"]] == ["every 7 sessions", "hold 6 sessions"]
     assert ev["slices"]["post_publication"]["first"] == "2017-01-03"
     for key in ("bootstrap", "drawdown_1y", "psr"):
@@ -293,9 +313,9 @@ def test_a_second_run_needs_rerun_and_is_counted(sandbox):
     stock_runner.run_prelock("H950", n_twins=20)
     with pytest.raises(runner.PipelineError, match="already has a baseline"):
         runner.run_prelock("H950")
-    assert rows(tmp, "SELECT kind FROM trials") == [("baseline",)]
+    assert rows(tmp, "SELECT kind FROM trials WHERE hyp_id='H950'") == [("baseline",)]
     rep = stock_runner.run_prelock("H950", rerun=True, n_twins=20)
-    assert rows(tmp, "SELECT kind FROM trials ORDER BY id") == [("baseline",), ("rerun",)]
+    assert rows(tmp, "SELECT kind FROM trials WHERE hyp_id='H950' ORDER BY id") == [("baseline",), ("rerun",)]
     assert rep["evidence"]["dsr"]["n_family"] == 2
     assert rows(tmp, "SELECT COUNT(*) FROM verdicts") == [(2,)]
 
@@ -304,9 +324,9 @@ def test_disclosed_smoke_runs_are_counted_once(sandbox):
     state, tmp = sandbox
     state["card"] = cards.Card(state["card"].path, stock_meta(neighbors=[], prior_trials=2), "body")
     stock_runner.run_prelock("H950", n_twins=10)
-    assert rows(tmp, "SELECT kind FROM trials ORDER BY id") == [("smoke",), ("smoke",), ("baseline",)]
+    assert [k for k, _ in rows(tmp, MINE)] == ["smoke", "smoke", "baseline"]
     stock_runner.run_prelock("H950", rerun=True, n_twins=10)
-    assert rows(tmp, "SELECT COUNT(*) FROM trials WHERE kind='smoke'") == [(2,)]
+    assert rows(tmp, "SELECT COUNT(*) FROM trials WHERE kind='smoke' AND hyp_id='H950'") == [(2,)]
 
 
 def test_a_2016_start_takes_the_2016_halves_and_a_short_stretch_fails_g1(sandbox):
@@ -342,7 +362,7 @@ def test_the_earnings_rule_runs_end_to_end_on_made_up_filings(sandbox, monkeypat
     assert rep["evidence"]["metrics"]["trades"] > 60
     assert rep["strategy"]["name"] == "predicted_earnings_window"
     assert next(g for g in rep["gates"] if g["gate"] == "G0")["passed"] is True
-    assert rows(tmp, "SELECT kind, label FROM trials ORDER BY id") == [("baseline", "baseline"),
+    assert rows(tmp, MINE) == [("baseline", "baseline"),
                                                                        ("neighbour", "enter two sessions before")]
 
 
@@ -372,6 +392,75 @@ def test_fund_cards_never_reach_the_stock_runner(sandbox, monkeypatch):
     with pytest.raises(runner.PipelineError, match="not runnable"):
         runner.run_prelock("H950")
     assert called == []
+
+
+# ====================================================================================================== the costs
+def write_table(path: Path, keys: dict) -> Path:
+    path.write_text(json.dumps({"note": "made up for a test", "keys": keys}))
+    return path
+
+
+def test_pre_lockbox_costs_never_charge_a_spread_measured_after_2021(tmp_path, monkeypatch):
+    panel = full_span_panel(n_keys=4, seed=3)                    # 2016-2021
+    a, b, c, d = sorted(panel.keys)
+    late = {9.0, 7.0, 8.0, 6.0, 19.0}                            # every spread measured after 2021, in bp
+    table = write_table(tmp_path / "half_spread_bps_stocks.json", {
+        a: {"open": {"2018": 4.0, "2022": 19.0}, "rest": {"2018": 3.0, "2022": 9.0}},   # 2022 is nearest to 2021
+        b: {"rest": {"2022": 7.0, "2024": 8.0}},                                         # samples after 2021 only
+        c: {"rest": {"2016": 2.0, "2026": 6.0}}})                                        # d is never sampled
+    monkeypatch.setattr(stock_runner.stockdata, "SPREAD_SUMMARY", table)
+    col = {k: panel.keys.index(k) for k in panel.keys}
+    extra = 0.35 / 1e4
+    _, fallback = StockCostModel().rates(panel)                  # half a cent at the day's open, for every key
+    snapshot = tmp_path / "run" / stock_runner.SPREADS_SNAPSHOT
+    for model in (stock_runner.stock_costs(snapshot), stock_runner.stock_costs()):
+        at_open, rest = model.rates(panel)
+        assert np.array_equal(at_open, rest)                     # conventions 1.4: the open is charged like the close
+        assert np.allclose(rest[:, col[a]], 3.0 / 1e4 + extra)   # 2018's sample in every year, never 2022's
+        assert np.allclose(rest[:, col[c]], 2.0 / 1e4 + extra)
+        for k in (b, d):
+            assert np.array_equal(rest[:, col[k]], fallback[:, col[k]])     # only later samples: the fallback
+        assert not np.isin(np.round((rest - extra) * 1e4, 9), sorted(late)).any()
+        assert not np.isin(np.round((model.scaled(2.0).rates(panel)[1] / 2 - extra) * 1e4, 9), sorted(late)).any()
+    _, uncut = StockCostModel.measured(table).rates(panel)       # the whole table would charge 2021 the 2022 sample
+    assert np.allclose(uncut[panel.days.year == 2021, col[a]], 9.0 / 1e4 + extra)
+    kept = json.loads(snapshot.read_text())
+    assert set(kept["keys"]) == {a, c} and kept["years_up_to"] == 2021
+    assert all(int(y) <= 2021 for entry in kept["keys"].values() for years in entry.values() for y in years)
+
+
+def test_the_real_cut_is_league_4s_round_2_snapshot():
+    """The committed spread table cut to 2021 is, key by key and year by year, the snapshot league 4's round 2 was
+    costed from (319 keys)."""
+    cut = stock_runner.pre_lockbox_spreads()
+    snap = json.loads((ROOT / "research" / "reports" / "league-4" / "round2_runs" /
+                       "half_spread_bps_stocks.snapshot.json").read_text())
+    want = {}
+    for key, entry in snap["keys"].items():
+        years = {slot: dict(entry[slot]) for slot in ("open", "rest") if entry.get(slot)}
+        if years:
+            want[key] = years
+    assert cut["keys"] == want and len(want) == 319
+    assert max(int(y) for entry in cut["keys"].values() for years in entry.values() for y in years) == 2021
+
+
+def test_the_fingerprint_hashes_only_the_spreads_a_run_can_be_charged(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    keys = {"AAA": {"rest": {"2019": 3.0, "2023": 4.0}}}
+    table = write_table(tmp_path / "half_spread_bps_stocks.json", keys)
+    monkeypatch.setattr(stock_runner.stockdata, "SPREAD_SUMMARY", table)
+    panel = SimpleNamespace(keys=["AAA"], ref={})
+    snapshot = tmp_path / "run" / stock_runner.SPREADS_SNAPSHOT
+
+    def fingerprint():
+        return stock_runner.data_fingerprint(panel, stock_runner.write_spreads_snapshot(snapshot), sec_files=False)
+    first = fingerprint()
+    keys["AAA"]["rest"]["2023"] = 5.0                            # a later year: never charged, the same data
+    write_table(table, keys)
+    assert fingerprint() == first
+    keys["AAA"]["rest"]["2019"] = 3.5                            # a year the run can be charged: other data
+    write_table(table, keys)
+    assert fingerprint() != first
 
 
 # ====================================================================================================== the fund runner

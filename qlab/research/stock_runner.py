@@ -4,7 +4,8 @@ APPROVED.md beside it). Paper research only: nothing here can send an order.
 `qlab research run H0xx` hands a card whose `engine` is "stocks" to run_prelock here (runner.run_prelock); fund cards
 never come here. The order is enforced in code, as in the fund runner:
   - the card, the research code, every tracked file and the data a run reads are committed before it starts;
-  - the panel holds sessions up to STOCK_LAST_PRE_LOCKBOX and never later;
+  - the panel holds sessions up to STOCK_LAST_PRE_LOCKBOX and never later, and the costs use the spreads measured up
+    to 2021 only (the cut table is kept beside the report and is what the data fingerprint hashes);
   - each trial (the baseline, then each declared neighbour) is recorded in the ledger as soon as its numbers exist,
     before any gate is computed;
   - the gates are gates.pre_lockbox_stocks (the stock G1 and G5; every other gate the fund one) and the verdict is
@@ -14,8 +15,10 @@ There is no stock lockbox path yet: runner.run_lockbox refuses a stock card.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
@@ -46,6 +49,8 @@ SLICE_KEYS = ("first", "last", "years", "mean_excess_annual", "sharpe", "t_hac",
               "expectancy_per_trade", "exposure")
 TRIAL_KEYS = ("mean_excess_annual", "sharpe", "t_hac", "sr_daily", "trades", "first", "last")
 MIN_SLICE_SESSIONS = 60                         # as the fund runner's slices: fewer sessions are not summarised
+SPREADS_LAST_YEAR = int(END[:4])                # 2021: no spread measured after it is charged before the lockbox
+SPREADS_SNAPSHOT = "half_spread_bps_stocks.to2021.json"   # the cut table a run charged, kept in its folder
 
 # The rules a stock card may name, by its `strategy` field. Each class is listed here on purpose; league 4's registry
 # (qlab.stocks.rules.REGISTRY) is not changed, and the noise test's no-edge rule is never listed.
@@ -159,10 +164,61 @@ def check_data_committed() -> None:
 
 
 # ====================================================================================================== data and costs
-def stock_costs() -> StockCostModel:
-    """Measured costs (conventions 1.4): each stock's measured half-spread for its year, the open charged like the
-    close, plus 0.35 bp a side."""
-    return StockCostModel.measured(stockdata.SPREAD_SUMMARY, open_rule=OPEN_RULE)
+def _year(label) -> int | None:
+    text = str(label).strip()
+    return int(text) if text.isdigit() else None
+
+
+def pre_lockbox_spreads(path: Path | None = None) -> dict:
+    """The measured half-spread table (qlab.data.stocks.SPREAD_SUMMARY) cut to the years up to 2021: everything a
+    pre-lockbox stock run may be charged (review S1). The table also holds 2022 to 2026, sampled for league 4's final;
+    the cost model takes "the key's year, or the nearest sampled year", which would charge some 2016-2021 key-years a
+    spread measured after 2021. A key with no sample up to 2021 is left out and pays the half-cent fallback. This is
+    the rule of league 4's pre-lockbox snapshots (research/reports/league-4/round2_runs/), whose 2016-2021 values equal
+    the table's. Returns the file's own layout: {"keys": {key: {"open": {year: bp}, "rest": {year: bp}}}, ...}."""
+    path = Path(path) if path is not None else stockdata.SPREAD_SUMMARY
+    body = json.loads(path.read_text())
+    table = body.get("keys", body)
+    keys = {}
+    for key, entry in table.items():
+        if not isinstance(entry, Mapping):
+            continue
+        if isinstance(entry.get("open"), Mapping) or isinstance(entry.get("rest"), Mapping):
+            cut = {slot: {str(y): v for y, v in (entry.get(slot) or {}).items()
+                          if _year(y) is not None and _year(y) <= SPREADS_LAST_YEAR} for slot in ("open", "rest")}
+            cut = {slot: years for slot, years in cut.items() if years}
+        else:                                       # the other layout the cost model reads: {year: {open, rest}}
+            cut = {str(y): v for y, v in entry.items() if _year(y) is not None and _year(y) <= SPREADS_LAST_YEAR}
+        if cut:
+            keys[str(key)] = cut
+    return {"note": f"{path.name} cut to the years up to {SPREADS_LAST_YEAR} for a pre-lockbox stock run: half the "
+                    "median time-weighted quoted spread, in basis points", "years_up_to": SPREADS_LAST_YEAR,
+            "keys": keys}
+
+
+def write_spreads_snapshot(snapshot: Path) -> Path:
+    """pre_lockbox_spreads() written to `snapshot` (atomically, in a fixed form, so that its bytes change only when a
+    spread the run can be charged changes)."""
+    snapshot = Path(snapshot)
+    snapshot.parent.mkdir(parents=True, exist_ok=True)
+    tmp = snapshot.with_name(snapshot.name + ".tmp")
+    tmp.write_text(json.dumps(pre_lockbox_spreads(), indent=1, sort_keys=True))
+    tmp.replace(snapshot)
+    return snapshot
+
+
+def stock_costs(snapshot: Path | None = None) -> StockCostModel:
+    """Measured costs (conventions 1.4) from the spreads measured up to 2021 only: each stock's half-spread for its
+    year, or the nearest sampled year up to 2021, else half a cent at the day's open; the open charged like the close;
+    plus 0.35 bp a side. With `snapshot` the cut table is written there first and the model is loaded from that file,
+    as league 4's rounds did, so the run's data fingerprint can hash exactly what it charged."""
+    if snapshot is not None:
+        return StockCostModel.measured(write_spreads_snapshot(snapshot), open_rule=OPEN_RULE)
+    table = pre_lockbox_spreads()
+    digest = hashlib.sha256(json.dumps(table, sort_keys=True).encode()).hexdigest()[:12]
+    return StockCostModel(half_spread_table=table["keys"], open_rule=OPEN_RULE,
+                          sources={"spreads": {"path": str(stockdata.SPREAD_SUMMARY), "sha": digest,
+                                               "years_up_to": SPREADS_LAST_YEAR}})
 
 
 def build_panel(first_scoreable: str, bar_minutes: int, attach_news: bool = True):
@@ -175,11 +231,11 @@ def build_panel(first_scoreable: str, bar_minutes: int, attach_news: bool = True
     return panel
 
 
-def data_fingerprint(panel, sec_files: bool = True) -> str:
+def data_fingerprint(panel, spreads: Path, sec_files: bool = True) -> str:
     """Short hash of every file the run read: league 4's fingerprint (bars, daily and adjusted files, the top-200 table,
-    the corrections, the measured spreads and the funds' bars), and the SEC files (as R001's)."""
-    import hashlib
-    fp = league4.data_fingerprint(panel.keys, HISTORY_FROM, END, stockdata.SPREAD_SUMMARY, funds=list(panel.ref))
+    the corrections, the spreads and the funds' bars), with `spreads` the snapshot the costs were loaded from (the
+    spreads up to 2021, stock_costs), and the SEC files (as R001's)."""
+    fp = league4.data_fingerprint(panel.keys, HISTORY_FROM, END, Path(spreads), funds=list(panel.ref))
     if not sec_files:
         return fp
     parts = [fp] + [hashlib.sha256(Path(p).read_bytes()).hexdigest()
@@ -274,9 +330,10 @@ def run_prelock(hyp_id: str, rerun: bool = False, n_twins: int = N_TWINS) -> dic
                           (hyp_id,)).fetchone()[0]
         if had and not rerun:
             raise PipelineError(f"{hyp_id} already has a baseline run; see research/reports/{hyp_id}/")
-        costs = stock_costs()
+        snapshot = _report_dir(hyp_id) / SPREADS_SNAPSHOT
+        costs = stock_costs(snapshot)
         panel = build_panel(first, strategy.bar_minutes)
-        fp = data_fingerprint(panel)
+        fp = data_fingerprint(panel, snapshot)
         common = dict(hyp_id=hyp_id, family=meta["family"], strategy=meta["strategy"], data_until=END,
                       data_fingerprint=fp, code_sha=code_sha, card_sha=card.sha())
         for i in range(int(meta.get("prior_trials") or 0) if not had else 0):
@@ -347,7 +404,8 @@ def run_prelock(hyp_id: str, rerun: bool = False, n_twins: int = N_TWINS) -> dic
                   "costs_bps_per_side": float(res.daily_cost.sum() / turnover * 1e4) if turnover > 0 else None,
                   "verdict": verdict, "failed_gates": failed, "gates": g, "evidence": ev,
                   "engine": "stocks", "paper_trading": True, "n_twins": int(n_twins), "twin_seed": TWIN_SEED,
-                  "costs": f"StockCostModel.measured(open_rule={OPEN_RULE!r}) (conventions 1.4), and the same doubled",
+                  "costs": f"StockCostModel.measured({SPREADS_SNAPSHOT}, open_rule={OPEN_RULE!r}) (conventions 1.4; "
+                           f"spreads measured up to {SPREADS_LAST_YEAR} only), and the same doubled",
                   "halves": [list(h) for h in gates.stock_halves(first)]}
         _write_report(hyp_id, "prelock", report)
         write_daily(hyp_id, res)
@@ -393,7 +451,8 @@ def render_markdown(r: dict) -> str:
          f"from {data.get('scored_from', 'n/a')} to {data.get('last', 'n/a')}, with the SEC 8-K filing flags "
          f"(data {data.get('fingerprint', 'n/a')}). **Rules:** `{strat.get('name')}` "
          f"{json.dumps(strat.get('params') or {})} (card {r.get('card_sha')}, code {r.get('code_sha')}).",
-         f"**Costs:** each stock's measured half-spread for its year plus 0.35 bp a side (conventions 1.4); "
+         f"**Costs:** each stock's measured half-spread for its year, or the nearest year measured up to "
+         f"{SPREADS_LAST_YEAR} (none measured later is used), plus 0.35 bp a side (conventions 1.4); "
          f"{_num(r.get('costs_bps_per_side'), '.2f')} bp a side on average over this run's trades. "
          f"**Twins:** {r.get('n_twins', 'n/a')} stock-swap twins matched on volatility measured with history "
          f"(conventions 1.7).", ""]

@@ -223,7 +223,8 @@ def noise_lab(tmp_path, monkeypatch):
     for name in ("VAR", "LOGS", "REPORTS"):
         monkeypatch.setattr(config, name, tmp_path / name.lower())
     base = full_span_panel(n_keys=10, seed=6)
-    state = {"code": "abc1234", "fingerprint": "synthetic", "built": 0, "calls": [], "hurdles": [], "fail_at": None}
+    state = {"code": "abc1234", "fingerprint": "synthetic", "built": 0, "calls": [], "hurdles": [], "fail_at": None,
+             "snapshots": []}
 
     def build(first, bar_minutes, attach_news=True):
         state["built"] += 1
@@ -241,8 +242,10 @@ def noise_lab(tmp_path, monkeypatch):
         state["hurdles"].append(t)
         return real_gates(ev, t)
     monkeypatch.setattr(stock_runner, "build_panel", build)
-    monkeypatch.setattr(stock_runner, "stock_costs", lambda: StockCostModel())
-    monkeypatch.setattr(stock_runner, "data_fingerprint", lambda panel, sec_files=True: state["fingerprint"])
+    monkeypatch.setattr(stock_runner, "stock_costs",
+                        lambda snapshot=None: state["snapshots"].append(snapshot) or StockCostModel())
+    monkeypatch.setattr(stock_runner, "data_fingerprint",
+                        lambda panel, spreads=None, sec_files=True: state["fingerprint"])
     monkeypatch.setattr(cards, "code_sha", lambda: state["code"])
     monkeypatch.setattr(league4, "run_scored", run_scored)
     monkeypatch.setattr(gates, "pre_lockbox_stocks", gate_check)
@@ -267,6 +270,7 @@ def test_the_driver_scores_each_rule_as_written_and_records_one_verdict(noise_la
         assert c["kind"] == "stock_swap" and c["scored_from"] == ("2016-04-01", "2017-01-03")[i % 2]
         assert c["seed"] == i and c["n_twins"] == 6 and c["check_leak"] is False and c["twin_vol_history"] is True
     assert state["hurdles"] == [gates.T_REPLICATION] * 3 and state["built"] == 1
+    assert state["snapshots"] == [out_dir / "noise_test_stocks_runs" / stock_runner.SPREADS_SNAPSHOT]
     assert rep["n"] == 3 and rep["limit"] == 0.05 and rep["gates_read"] == ["G1", "G2", "G3", "G4", "G5", "G8"]
     assert set(rep["pass_rate_by_gate"]) == set(rep["gates_read"])
     assert rep["passed_all"] == sum(r["passed_all"] for r in rep["rows"])
@@ -278,7 +282,7 @@ def test_the_driver_scores_each_rule_as_written_and_records_one_verdict(noise_la
     saved = json.loads((out_dir / "noise_test_stocks.json").read_text())
     assert saved["passed_all"] == rep["passed_all"] and len(saved["rows"]) == 3
     assert (out_dir / "noise_test_stocks.md").read_text().startswith("# The stock noise test")
-    assert sorted(p.name for p in (out_dir / "noise_test_stocks_runs").iterdir()) == [
+    assert sorted(p.name for p in (out_dir / "noise_test_stocks_runs").glob("rule_*.json")) == [
         "rule_000.json", "rule_001.json", "rule_002.json"]
     verdict = "PASS" if rep["ok"] else "FAIL"
     assert db(tmp, "SELECT hyp_id, stage, verdict FROM verdicts") == [("NOISE-STOCKS", "noise_test", verdict)]
@@ -313,7 +317,7 @@ def test_a_stopped_run_continues_where_it_stopped(noise_lab):
     with pytest.raises(KeyboardInterrupt):
         stock_noise.run(n=4, n_twins=4, out_dir=out_dir, verbose=False)
     parts = out_dir / "noise_test_stocks_runs"
-    assert sorted(p.name for p in parts.iterdir()) == ["rule_000.json", "rule_001.json"]
+    assert sorted(p.name for p in parts.glob("rule_*.json")) == ["rule_000.json", "rule_001.json"]
     assert not (out_dir / "noise_test_stocks.json").exists()
     assert not (tmp / "lab.db").exists() or db(tmp, "SELECT COUNT(*) FROM verdicts") == [(0,)]
     state["fail_at"] = None

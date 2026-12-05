@@ -15,10 +15,11 @@ pass. No more than 5% may pass.
 
 Each finished rule is saved as it ends (research/reports/noise_test_stocks_runs/), so a run stopped by a reboot
 continues where it stopped; saved rules of another code commit, twin count, setting or data are refused, never mixed.
-The run refuses uncommitted research code and records the code commit. The result is written to
-research/reports/noise_test_stocks.json and .md and recorded in the ledger as one verdict row (hyp_id NOISE-STOCKS,
-stage noise_test, PASS or FAIL, the summary as its gates), never as trials: these rules are not hypotheses, so they
-must not change the trial counts G9 uses.
+The run refuses uncommitted research code and records the code commit. Costs use the spreads measured up to 2021 only
+(stock_runner.stock_costs; the cut table is kept in the runs folder and is what the data fingerprint hashes). The
+result is written to research/reports/noise_test_stocks.json and .md and recorded in the ledger as one verdict row
+(hyp_id NOISE-STOCKS, stage noise_test, PASS or FAIL, the summary as its gates), never as trials: these rules are not
+hypotheses, so they must not change the trial counts G9 uses.
 """
 from __future__ import annotations
 
@@ -152,8 +153,9 @@ def run(n: int = N_RULES, n_twins: int = N_TWINS, out_dir: Path | str | None = N
             if panel is None:
                 t0 = time.time()
                 panel = stock_runner.build_panel(SCORED_FROM[0], BAR_MINUTES, attach_news=False)
-                costs = stock_runner.stock_costs()
-                fingerprint = stock_runner.data_fingerprint(panel, sec_files=False)
+                snapshot = parts / stock_runner.SPREADS_SNAPSHOT
+                costs = stock_runner.stock_costs(snapshot)
+                fingerprint = stock_runner.data_fingerprint(panel, snapshot, sec_files=False)
                 panel_seconds = round(time.time() - t0, 1)
                 if verbose:
                     print(f"  panel: {len(panel.days)} sessions x {len(panel.keys)} stocks, "
@@ -182,6 +184,7 @@ def run(n: int = N_RULES, n_twins: int = N_TWINS, out_dir: Path | str | None = N
         "end": stock_runner.END, "scored_from": {"even rules": SCORED_FROM[0], "odd rules": SCORED_FROM[1]},
         "settings": f"numpy.random.default_rng({SETTINGS_SEED}), rule by rule: windows_per_year integers(60, 601), "
                     "hold_max integers(1, 21), places choice((10, 20, 40)), seed integers(0, 10**9)",
+        "costs": f"measured spreads up to {stock_runner.SPREADS_LAST_YEAR} only ({stock_runner.SPREADS_SNAPSHOT})",
         "panel_seconds": panel_seconds, "seconds": round(time.time() - started, 1)}
     report = {**summary, "rows": rows}
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -219,10 +222,9 @@ def markdown(r: dict) -> str:
          "(research/drafts/stock-gates/APPROVED.md); they are not hypotheses and are not counted as trials.", "",
          f"{r['n']} rules that hold random top-200 stocks over random windows, scored from "
          f"{r['scored_from']['even rules']} (even rules) or {r['scored_from']['odd rules']} (odd rules) to {r['end']}, "
-         "with history from "
-         f"{r['history_from']}. Each beside {r['n_twins']} stock-swap twins matched on volatility; costs measured, and "
-         f"doubled for G4; t hurdle {r['t_hurdle']:g}. Settings: {r['settings']}. Code {r['code_sha']}, data "
-         f"{r['data_fingerprint']}.", "",
+         f"with history from {r['history_from']}. Each beside {r['n_twins']} stock-swap twins matched on volatility; "
+         f"costs from the {r.get('costs', 'measured spreads')}, and doubled for G4; t hurdle {r['t_hurdle']:g}. "
+         f"Settings: {r['settings']}. Code {r['code_sha']}, data {r['data_fingerprint']}.", "",
          "## Result", "",
          f"**{r['passed_all']} of {r['n']} rules passed all six gates read ({rate:.1%}); the limit is "
          f"{r['limit']:.0%}: {'ok' if r['ok'] else 'NOT ok: nothing runs until this is fixed'}.**", "",
