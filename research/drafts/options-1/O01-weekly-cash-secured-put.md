@@ -199,7 +199,9 @@ action), never a call, never another underlying.
 
 **2. One decision a session, at a fixed time.**
 - **Time.** 15:45:00 New York on a full session; 12:45:00 on a 13:00 early close. That is 15 minutes before the close
-  on the exchange calendar. The **decision moment** is when the chain request is sent.
+  on the exchange calendar. The **decision moment** is when the decision's reads of rule 2b have all returned, on
+  the Mac's network-synchronised clock (clarified 2026-12-05, before any options data was opened: see the
+  clarification after rule 12).
 - **Deadline.** A decision not booked by 15:55:00 (12:55:00) is skipped. It is never made late, and the session is not
   clean.
 - **What it may read, and nothing else:**
@@ -252,7 +254,8 @@ listed in that week, fail closed. This keeps the cycle anchored on the week's la
   contracts.
 - A quote is **usable** when:
   - it has a bid and an ask, with 0 <= bid <= ask and ask > 0;
-  - its timestamp is no more than 20 minutes before the decision moment, and not after it;
+  - its timestamp is no more than 20 minutes before the decision moment, and no more than 5 seconds after it (an
+    allowance for the difference between Alpaca's clock and the Mac's; clarification of 2026-12-05);
   - its size on the side used is at least n;
   - for a sale, the bid is at least $0.01.
 - **Fees per contract** (Alpaca's schedule revised 2026-11-17, S3a, T1):
@@ -347,6 +350,16 @@ session, because the cash would have to cover two puts.
   same fills. A difference is a bug: an alert, an incident for the bank, and a session that is not clean (the stock
   bot's design, bank B016 and B022).
 - Every message says PAPER, SHADOW and UNPROVEN.
+
+**Clarification of 2026-12-05, made before any options data was opened.** The card first said the decision moment
+"is when the chain request is sent". The builder pointed out that Alpaca stamps each quote with its own time. If the
+free quotes are stamped as they change rather than 15 minutes late, a quote that changes while the request is in
+flight is stamped after the request was sent, and the first wording would have rejected nearly every live quote,
+although none of them comes from after the decision: the decision is taken only once the reads have returned. So the
+moment is when the reads have returned, and a quote stamped up to 5 seconds after it counts as stamped at it, to allow
+for the two clocks. No trading rule changes: the strike, the expiry, the time of day, the fill side, the size and the
+exits are as written. The look-ahead test reads the same: nothing stamped after the moment (plus the 5 seconds) may
+change a decision.
 
 ## When each input is known
 

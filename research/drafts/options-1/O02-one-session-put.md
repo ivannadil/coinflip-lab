@@ -160,7 +160,7 @@ O01's list applies: no covered calls, no spreads, no single-stock options, no op
 
 **1. Instrument.** As O01, rule 1: standard SPY puts only (OCC root exactly `SPY`, 100 shares a contract).
 
-**2. One decision a session, at a fixed time.** As O01, rule 2: 15:45:00 New York (12:45:00 on a 13:00 early close),
+**2. One decision a session, at a fixed time.** As O01, rule 2 (with its clarification of 2026-12-05 on the decision moment): 15:45:00 New York (12:45:00 on a 13:00 early close),
 deadline 15:55:00 (12:55:00), the same inputs and nothing else. The reference price is the close of SPY's one-minute
 bar that ends at 15:30:00 (12:30:00). The chain snapshot covers expiry dates from today to the expiry chosen by rule 5,
 strikes from 0.93 to 1.01 times the reference price.
@@ -220,7 +220,8 @@ mark covers only the put sold that day.
 ## When each input is known
 
 As O01's table. The decision reads SPY's one-minute bars ending by 15:30 (15 minutes old at 15:45), one chain snapshot
-whose quotes are stamped at most 20 minutes before the decision moment, the previous session's T-bill rate, the ledger
+whose quotes are stamped at most 20 minutes before the decision moment (the moment and its 5-second allowance as
+O01, rule 2 and its clarification of 2026-12-05), the previous session's T-bill rate, the ledger
 and the calendar. The control's SPY price, the fill-check trades and the marks are read after the decision and never
 feed it. The class must pass the look-ahead test before its first live session.
 
