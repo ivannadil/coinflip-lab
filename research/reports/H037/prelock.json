@@ -1,0 +1,379 @@
+{
+ "id": "H037",
+ "title": "Own a top-200 stock from five sessions before its predicted earnings report through the session that carries the report",
+ "stage": "pre_lockbox",
+ "tier": "T2/T3 backtest, pre-lockbox data only",
+ "run_at": "2026-12-05T01:55:50+00:00",
+ "strategy": {
+  "name": "predicted_earnings_window",
+  "version": "1",
+  "bar_minutes": 30,
+  "params": {
+   "bar_minutes": 30,
+   "predict_days": 364,
+   "lead_sessions": 5,
+   "late_cap_sessions": 5,
+   "cluster_gap": 20,
+   "quiet_sessions": 40,
+   "cycle_min": 50,
+   "cycle_max": 75,
+   "places": 40
+  }
+ },
+ "data": {
+  "first": "2016-01-04",
+  "last": "2021-12-31",
+  "fingerprint": "6736eac5e5f4",
+  "history_from": "2016-01-04",
+  "scored_from": "2017-01-03",
+  "universe": "top200",
+  "keys": 370,
+  "bar_minutes": 30,
+  "conventions": "1.7",
+  "panel_conventions": "1.6",
+  "sec_flags": true
+ },
+ "code_sha": "12e9f59",
+ "card_sha": "7a0eb282b435",
+ "costs_bps_per_side": 2.215189034738487,
+ "verdict": "REJECTED",
+ "failed_gates": [
+  "G2",
+  "G3",
+  "G5",
+  "G8",
+  "G9"
+ ],
+ "gates": [
+  {
+   "gate": "G0",
+   "name": "No look-ahead (scramble test)",
+   "passed": true,
+   "value": 1095,
+   "need": "decisions unchanged when the future is scrambled or blanked",
+   "note": ""
+  },
+  {
+   "gate": "G1",
+   "name": "Enough history (stocks)",
+   "passed": true,
+   "value": "2829 trades, 2017-01-03 to 2021-12-31",
+   "need": ">= 60 trades from 2017-01-03 to 2021-12-31",
+   "note": ""
+  },
+  {
+   "gate": "G2",
+   "name": "Positive after costs, beyond chance",
+   "passed": false,
+   "value": "mean 6.28%/yr, t = 1.79",
+   "need": "mean > 0 and t >= 2.0",
+   "note": ""
+  },
+  {
+   "gate": "G3",
+   "name": "Beats its coin-flip twins",
+   "passed": false,
+   "value": "p = 0.3673 (stock_swap)",
+   "need": "p <= 0.05",
+   "note": ""
+  },
+  {
+   "gate": "G4",
+   "name": "Survives doubled costs",
+   "passed": true,
+   "value": "5.66%/yr at 2x costs",
+   "need": "> 0",
+   "note": ""
+  },
+  {
+   "gate": "G5",
+   "name": "Stable through time (stocks)",
+   "passed": false,
+   "value": "first half 2.30% (2017-01-03 to 2019-12-31), second half 12.24% (2020-01-01 to 2021-12-31), 80% of years up, top year 52% of profit",
+   "need": "halves 2017-01-03 to 2019-12-31 and 2020-01-01 to 2021-12-31 (fixed by date), both > 0, >= 55% of years up, top year <= 40%",
+   "note": ""
+  },
+  {
+   "gate": "G6",
+   "name": "Holds after the source paper's sample",
+   "passed": true,
+   "value": "6.28%/yr over 5.0 years (t = 1.79)",
+   "need": "> 0",
+   "note": ""
+  },
+  {
+   "gate": "G7",
+   "name": "Neighbouring settings agree",
+   "passed": true,
+   "value": "enter two sessions before the predicted report: 2.17%, enter ten sessions before the predicted report: 9.85%, give up two sessions after the predicted report: 6.57%, give up ten sessions after the predicted report: 6.51%",
+   "need": "all > 0 and median >= 50% of baseline",
+   "note": ""
+  },
+  {
+   "gate": "G8",
+   "name": "More than a stake in the market",
+   "passed": false,
+   "value": "alpha 1.79%/yr, t = 0.59, beta [0.255]",
+   "need": "alpha t >= 2.0",
+   "note": ""
+  },
+  {
+   "gate": "G9",
+   "name": "Deflated Sharpe Ratio",
+   "passed": false,
+   "value": "0.348 with 32 trials in the family (0.142 against all 214 lab trials)",
+   "need": ">= 0.95",
+   "note": ""
+  },
+  {
+   "gate": "G10",
+   "name": "Batch false-discovery control",
+   "passed": false,
+   "value": "q = 0.367 (Holm p = 0.367) across 1 hypotheses",
+   "need": "q <= 0.1",
+   "note": ""
+  }
+ ],
+ "evidence": {
+  "first_scoreable": "2017-01-03",
+  "metrics": {
+   "sessions": 1259,
+   "years": 5.0,
+   "first": "2017-01-03",
+   "last": "2021-12-31",
+   "mean_excess_annual": 0.06283851912977537,
+   "gross_mean_excess_annual": 0.06910945529569638,
+   "cost_annual": 0.006271747356542278,
+   "vol_annual": 0.0822756650889059,
+   "sharpe": 0.7637558330506715,
+   "t_hac": 1.790117775142282,
+   "max_drawdown": 0.16143275188420803,
+   "longest_underwater_sessions": 552,
+   "by_year": {
+    "2017": 0.03185,
+    "2018": -0.11445,
+    "2019": 0.16402,
+    "2020": 0.17195,
+    "2021": 0.07966
+   },
+   "share_positive_years": 0.8,
+   "n_years_active": 5,
+   "top_year_share_of_pnl": 0.5163180062296514,
+   "exposure": 0.3424146147736299,
+   "turnover_annual": 28.31247021445592,
+   "trades": 2829,
+   "trades_per_day": 2.2470214455917397,
+   "win_rate": 0.5358784022622834,
+   "avg_win": 0.047476797913892185,
+   "avg_loss": -0.045037643348605334,
+   "expectancy_per_trade": 0.004538847621329714,
+   "median_trade": 0.0045569707555794935,
+   "avg_segments_held": 85.28738069989396,
+   "avg_nights_held": 6.095440084835631,
+   "distinct_keys_traded": 302,
+   "share_of_pnl_top5_keys": 0.22291961384427672,
+   "beta_spy": 0.25547182292909393,
+   "alpha_annual": 0.0179111832490294,
+   "alpha_t": 0.5923994027607796,
+   "sr_daily": 0.04811209515778673
+  },
+  "twins": {
+   "kind": "stock_swap",
+   "match": "vol_quintile",
+   "actual_annual": 0.0628385191297757,
+   "trades": 2829,
+   "applicable": true,
+   "twin_mean_annual": 0.05984746746860451,
+   "twin_p95_annual": 0.0748163958132669,
+   "p_value": 0.36726546906187624,
+   "percentile": 63.4,
+   "n_twins": 500,
+   "dropped_trades": 0,
+   "dropped_trades_per_twin": 0.0,
+   "unmatched": {
+    "applicable": true,
+    "twin_mean_annual": 0.06153211884017499,
+    "twin_p95_annual": 0.07627966094418513,
+    "p_value": 0.47305389221556887,
+    "percentile": 52.800000000000004,
+    "n_twins": 500,
+    "dropped_trades": 0
+   }
+  },
+  "cost_stress": {
+   "mean_excess_annual": 0.05656758296385841
+  },
+  "slices": {
+   "first_half": {
+    "from": "2017-01-03",
+    "to": "2019-12-31",
+    "sessions": 754,
+    "first": "2017-01-03",
+    "last": "2019-12-31",
+    "years": 2.99,
+    "mean_excess_annual": 0.022955589419931356,
+    "sharpe": 0.3357647172221135,
+    "t_hac": 0.5450290005247643,
+    "max_drawdown": 0.16143275188420803,
+    "trades": 1749,
+    "win_rate": 0.534019439679817,
+    "expectancy_per_trade": 0.002001905909011556,
+    "exposure": 0.34283819628647216
+   },
+   "second_half": {
+    "from": "2020-01-01",
+    "to": "2021-12-31",
+    "sessions": 505,
+    "first": "2020-01-02",
+    "last": "2021-12-31",
+    "years": 2.0,
+    "mean_excess_annual": 0.12238649735001769,
+    "sharpe": 1.2306934085833094,
+    "t_hac": 1.9657480808300232,
+    "max_drawdown": 0.07998771175246222,
+    "trades": 1080,
+    "win_rate": 0.5388888888888889,
+    "expectancy_per_trade": 0.00864728378322273,
+    "exposure": 0.34178217821782175
+   },
+   "post_publication": {
+    "sessions": 1259,
+    "first": "2017-01-03",
+    "last": "2021-12-31",
+    "years": 5.0,
+    "mean_excess_annual": 0.06283851912977537,
+    "sharpe": 0.7637558330506715,
+    "t_hac": 1.790117775142282,
+    "max_drawdown": 0.16143275188420803,
+    "trades": 2829,
+    "win_rate": 0.5358784022622834,
+    "expectancy_per_trade": 0.004538847621329714,
+    "exposure": 0.3424146147736299
+   }
+  },
+  "alpha": {
+   "alpha_annual": 0.0179111832490294,
+   "alpha_t": 0.5923994027607796,
+   "betas": [
+    0.255
+   ],
+   "benchmarks": [
+    "SPY"
+   ]
+  },
+  "history_sessions": 252,
+  "scored_sessions": 1259,
+  "dropped_at_start": 4,
+  "zeroed_weights": 28,
+  "leak": {
+   "ok": true,
+   "dates_tested": 1095,
+   "failures": [],
+   "change_points_total": 1015,
+   "change_points_tested": 1015
+  },
+  "neighbours": [
+   {
+    "label": "enter two sessions before the predicted report",
+    "params": {
+     "lead_sessions": 2
+    },
+    "mean_excess_annual": 0.021652434511118483,
+    "sharpe": 0.33864751827226164,
+    "t_hac": 0.7922777640649049,
+    "trades": 3096,
+    "years": 5.0,
+    "first": "2017-01-03",
+    "last": "2021-12-31",
+    "sr_daily": 0.021332788463276336
+   },
+   {
+    "label": "enter ten sessions before the predicted report",
+    "params": {
+     "lead_sessions": 10
+    },
+    "mean_excess_annual": 0.09846483111534918,
+    "sharpe": 0.9619438308918417,
+    "t_hac": 2.3004446764254682,
+    "trades": 2224,
+    "years": 5.0,
+    "first": "2017-01-03",
+    "last": "2021-12-31",
+    "sr_daily": 0.060596765517918684
+   },
+   {
+    "label": "give up two sessions after the predicted report",
+    "params": {
+     "late_cap_sessions": 2
+    },
+    "mean_excess_annual": 0.06571765537432046,
+    "sharpe": 0.8532455821225262,
+    "t_hac": 2.030189669178332,
+    "trades": 2909,
+    "years": 5.0,
+    "first": "2017-01-03",
+    "last": "2021-12-31",
+    "sr_daily": 0.05374941946573199
+   },
+   {
+    "label": "give up ten sessions after the predicted report",
+    "params": {
+     "late_cap_sessions": 10
+    },
+    "mean_excess_annual": 0.06507529713346766,
+    "sharpe": 0.7710220477131001,
+    "t_hac": 1.8001935945214829,
+    "trades": 2799,
+    "years": 5.0,
+    "first": "2017-01-03",
+    "last": "2021-12-31",
+    "sr_daily": 0.048569823657062854
+   }
+  ],
+  "dsr": {
+   "family": 0.34831579091613324,
+   "n_family": 32,
+   "lab": 0.14199985927735886,
+   "n_lab": 214
+  },
+  "bootstrap": {
+   "mean_annual": [
+    -0.006722082603966104,
+    0.13287654981054092
+   ],
+   "sharpe": [
+    -0.09605537528078091,
+    1.6200616755946893
+   ],
+   "p_mean_le_0": 0.0435
+  },
+  "drawdown_1y": {
+   "p50": 0.06277196663299522,
+   "p95": 0.13446304005750653,
+   "p99": 0.17440777082377323
+  },
+  "psr": 0.9545899415647151
+ },
+ "engine": "stocks",
+ "paper_trading": true,
+ "n_twins": 500,
+ "twin_seed": 3,
+ "costs": "StockCostModel.measured(half_spread_bps_stocks.to2021.json, open_rule='rest_like_close') (conventions 1.4; spreads measured up to 2021 only), and the same doubled",
+ "halves": [
+  [
+   "2017-01-03",
+   "2019-12-31"
+  ],
+  [
+   "2020-01-01",
+   "2021-12-31"
+  ]
+ ],
+ "fdr": {
+  "p": 0.36726546906187624,
+  "bh_q": 0.36726546906187624,
+  "holm_p": 0.36726546906187624,
+  "passes_fdr": false,
+  "batch_size": 1
+ }
+}

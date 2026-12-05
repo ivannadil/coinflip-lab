@@ -49,7 +49,7 @@ Generated from the ledger by `qlab research status`. Do not edit by hand.
 | H034 | Own SPY on the sessions within seven days of each new moon, cash around full moons | calendar_behavioural | REJECTED | failed G3, G8, G9 |
 | H035 | Each month, split capital between SPY and IEF by an equal-weight vote of two cross-asset signals (credit and the T-bill rate) | forecast_combination | REJECTED | failed G3, G8 |
 | H036 | Each month, hold the three sector funds with the highest walk-forward combination forecast built from all nine sectors' last-month returns | forecast_combination | REJECTED | failed G2, G3, G8, G9 |
-| H037 | Own a top-200 stock from five sessions before its predicted earnings report through the session that carries the report | event_risk_premium | AWAITING_DATA | card registered |
+| H037 | Own a top-200 stock from five sessions before its predicted earnings report through the session that carries the report | event_risk_premium | REJECTED | failed G2, G3, G5, G8, G9 |
 | L01 | Own SPY in the last half hour when the first half hour (from the previous close) was up | options_hedging | REJECTED | league 1 round 1: failed made money after costs, made money at double cost, beat its coin-flip twins |
 | L02 | Own SPY after it breaks above a volatility band drawn from the open, checked every half hour | intraday_momentum | REJECTED | league 1 round 1: failed made money at double cost, beat its coin-flip twins |
 | L03 | Own QQQ in every minute that follows a close above the session's VWAP | intraday_momentum | REJECTED | league 1 round 1: failed made money after costs, made money at double cost |
@@ -70,5 +70,5 @@ Generated from the ledger by `qlab research status`. Do not edit by hand.
 | S07 | Own SPY for an hour after it crosses up through a multiple of $5 | intraday_momentum | REJECTED | league 2 round 1: failed made money after costs, made money at double cost, beat its coin-flip twins |
 | S09 | Buy SPY at its first touch of yesterday's low from above; sell after an hour, at a break below the level, or at the close | liquidity_provision | REJECTED | league 2 round 1: failed made money after costs, made money at double cost, beat its coin-flip twins |
 
-Trials recorded so far: 209 (every backtest run counts).
+Trials recorded so far: 214 (every backtest run counts).
 Lockbox looks used: 8.
