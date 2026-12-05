@@ -705,3 +705,47 @@ Lessons are in `research/memory/lessons.yaml`.
 - **Monthly review** (`reports/monthly/2026-12.md`): no kill rule near; H004 and H007 partly one bet; D09 mostly the
   market; no ledger backups exist; free disk 17 GB (42 GB on 11-27). Noise test not due (last 2026-11-21).
 - **Bank:** W001 to W004 at 5 sessions, each with what was seen.
+
+## 2026-12-04 (evening): the stock gates (option A), built and checked before any run
+
+- **The owner's decision.** "Yes, option A" (about 15:20 Pacific), quoted with the proposal text and the lab's readings in
+  `research/drafts/stock-gates/APPROVED.md` (26c8ea3). It covers the stock G1 and G5, the stock noise test and H037's
+  pre-lockbox run. It does not cover the lockbox look, the ranks 201-400 replication look, any promotion, push,
+  download or scheduled job. The interface was written before any code (`SPEC.md`, 212f73b).
+- **What changed in the gates** (`qlab/research/gates.py` only gained lines; a test pins the fund gates' text to 212f73b):
+  - **G1 for stock cards:** at least 60 trades over the whole stretch from the rule's first scoreable session to
+    2021-12-31. No 10-year condition.
+  - **G5 for stock cards:** two halves fixed by date. A rule that starts in 2016 is split at the end of 2018; one that
+    needs a year of history first (H037) starts in 2017 and is split at the end of 2019. Both halves above zero after
+    costs over cash, at least 55% of years up, no year above 40% of the profit.
+  - **Everything else as written:** G0, G2 to G4, G6 to G10 and the verdict rule are the fund ones, computed by the
+    same code. For stocks, G3 uses the stock-swap twins matched on volatility (conventions 1.7), 500 for a card.
+  - **Replication:** `qlab promote` refuses a stock card unless its one look on ranks 201-400 passed (after costs above
+    zero, twins p at most 0.05, card unchanged since its lockbox look). The look's code waits for the owner's yes to a
+    lockbox look. For now no stock card can be promoted by `qlab promote` at all.
+- **New commands.** `qlab research run H0xx` hands a stock card to `qlab/research/stock_runner.py`, which refuses unless
+  the card, the code, every tracked file and the data files are committed, and the ledger is the lab's own (not new,
+  not empty). It records each run as a trial as soon as its numbers exist, before any gate. `qlab noise-test --stocks`
+  is the stock calibration (200 no-edge rules, 100 twins each, one verdict row in the ledger, never trials).
+- **How it was checked.**
+  - One agent built it (4ee748b, 3283f5a, 41fbea3, a4fdbe9; fixes 91e6147, 202aa0b).
+  - Another wrote 254 tests from the spec alone, without seeing the code, with a reference version and 55 planted
+    wrong versions, every one caught (a691349). All 254 passed on the code the first time they met it.
+  - A mutation pass on the real code: 72 single-edit faults, 69 caught. Two tests added catch the other three (7767beb).
+  - An independent review (`research/audits/stock-gates-review.md`, its experiments in `stock-gates-review/`): no
+    blockers. Four should-fix items:
+    - **S1, fixed (91e6147):** pre-lockbox costs had mixed in spreads measured on 2022-2026 quotes for 20 stock-years
+      of 2017-2021 (13 stocks). Pre-lockbox runs now use the spread table up to 2021 only, as league 4's round 2 did.
+    - **S2, recorded, not changed:** G3 is lenient for a rule that holds stocks over their own reports. On 200 made-up
+      markets with report-night jumps but no premium, H037's rule beat its twins at p 0.05 or less in 9.0% of markets
+      (5% jumps) and 11.0% (8% jumps) instead of 5%; with no jumps, 4.5%. G2 and G8, which use the rule's own spread
+      of returns, kept their size (G8 0.5% to 1%). The calibration cannot show this, because its random rule carries
+      the same risk as its twins. **How H037's G3 is read, fixed before its run:** as approved, p at most 0.05 decides,
+      and this measured size is reported beside it. A twin test that uses the rule's own spread for event-timed stock
+      cards would be a gate change, for the owner to decide.
+    - **S3, fixed (202aa0b):** a run from a worktree would have used a new, empty ledger (and an easy G9). Both
+      commands now refuse a ledger that is new or holds no earlier trial.
+    - **S4, fixed (01bcc0c):** H037's card text.
+  - H037's card was unblocked before any run (01e96c7): status CARD, the twin field `stock_swap`. Its rules,
+    parameters, neighbours, hurdle and stretches are unchanged.
+- **Next:** the stock noise test on real data, then H037 and its four neighbours if it passes.

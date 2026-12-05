@@ -1,0 +1,28 @@
+10 markets 10 s
+20 markets 21 s
+30 markets 36 s
+40 markets 45 s
+50 markets 54 s
+60 markets 62 s
+70 markets 71 s
+80 markets 79 s
+90 markets 88 s
+100 markets 96 s
+110 markets 105 s
+120 markets 113 s
+130 markets 122 s
+140 markets 130 s
+150 markets 138 s
+160 markets 147 s
+170 markets 157 s
+180 markets 172 s
+190 markets 183 s
+200 markets 193 s
+jump 0.0 markets 200 mean trades 1567.125
+G3 matched p<=0.05: 0.045   unmatched: 0.030
+G3 matched p<=0.1: 0.095   unmatched: 0.065
+G3 matched p>=0.95: 0.04
+KS matched: KstestResult(statistic=np.float64(0.061534653465346534), pvalue=np.float64(0.4183559178897125), statistic_location=np.float64(0.3465346534653465), statistic_sign=np.int8(-1))
+G2 0.055
+G3 0.045
+G8 0.01
