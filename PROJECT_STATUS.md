@@ -431,6 +431,15 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
 ## Next (for the next working session)
 
+0a. **For the sprint of 2026-12-12 (owner's yes, 2026-12-04): test take-profit and cut-loss exit rules on fund data.**
+    His words: sell "when theres a profit, or when the loss is only going to get worse".
+    - Exits reshape outcomes but are no edge by themselves. Kaminski and Lo (2014) found stops help only when prices
+      trend.
+    - Write a card first, judged against its coin-flip twins on the long fund history under the gates as written.
+    - It counts toward that week's six.
+    - The options side of his request (options are in scope too) is being researched separately: session
+      "options-bot", 2026-12-04 to 12-06, write-up `reports/options/2026-12-06.md`.
+
 00. ~~After the batch look (2026-12-01)~~ Done on 2026-12-01: `research-loop` was fast-forwarded into this folder and
     pushed (e0f1c80), and START-HERE and the report page show E001 and R001. Ranks 201 to 400 are spent for D09: its
     only fresh evidence now is its own live record.
