@@ -135,7 +135,7 @@ desktop app, next to your other tasks, and each run shows up as its own session 
 | Task | When (Pacific) | What it does |
 |---|---|---|
 | `coinflip-morning-check` | weekdays about 05:45 (08:45 New York) | follows `prompts/morning-check.md`: one `Q status`, a comparison with the last daily report, one note |
-| `coinflip-evening-review` | weekdays about 13:25 (16:25 New York) | follows `prompts/evening-review.md`: `Q status`, today's report, `Q monitor`, one note |
+| `coinflip-evening-review` | weekdays about 13:25 (16:25 New York) | follows `prompts/evening-review.md`: `Q status`, today's report, `Q monitor`, `Q optionsbot status` and the options bot's messages of the day (since 2026-12-05), one note |
 | `coinflip-weekly-research` | Saturdays about 10:00 | follows `prompts/weekly-research.md`: the research sprint, up to about two and a half hours |
 
 Things to know about all three:

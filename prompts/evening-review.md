@@ -48,8 +48,8 @@ Run commands from the lab folder. If your working folder is not already `/Users/
      CLOSE_BOOK 20 minutes after the close, CHECK 50 minutes after it. On a full day this review runs between
      CLOSE_BOOK and CHECK, so the latest CHECK done is the previous session's, and there is none before the bot's
      first CHECK; neither is a fault. From `Last phases:` check that today's OPEN_BOOK, DECIDE and CLOSE_BOOK and the
-     latest CHECK are DONE. A CLOSE_BOOK within ten minutes of its time (see the `now:` line of step 1) may still be
-     running; that is not a fault either.
+     latest CHECK are DONE. A CLOSE_BOOK within ten minutes of its time (the `now:` line of `status` in step 1 gives
+     the time) may still be running; that is not a fault either.
    - Read what it told the owner today, the same text that went to Discord (no output means it sent nothing today):
 
 ```
@@ -60,26 +60,30 @@ grep -F 'Options bot [SHADOW]' var/logs/notifications.jsonl | grep -F '<today>' 
      card's put and its value against its control, today and since the start. Each line's `severity` is that
      message's level; a WARNING or ERROR message is an alert.
    - Always state, for O01 and for O02: what it sold, bought back or let expire today, what it holds into the next
-     session, and how it stands against its control since the start. Also the clean-session count: today counts as
-     clean until its CHECK, which on a full day runs after this review.
+     session, and how it stands against its control since the start. Also the clean-session count. Today is in it
+     as clean unless something today already made it not clean; its CHECK, which on a full day runs after this
+     review, can still make it not clean.
    - State only when present: a phase that was due and is not DONE; the `Last alerts:` lines for today and for the
      latest CHECK (no `Last alerts:` section means no alerts); a `kill rule active`, `SUSPENDED` or `DIFFERS` line;
      a decision code that is not "unchanged". `Incidents recorded` is a running total: name it only beside a
      self-check alert.
-   - The neighbours are context, each a variation its card named in advance: `.n1` and `.n2` sell further below the
-     money; `O01.n3` sells the monthly put, only on a monthly expiry session; `O02.n3` sells the put two sessions
-     out; `O02.n4` never sells before a weekend or a holiday; `O01.n4` is the owner's own exit rule (take profit at
-     half the premium, stop at twice it). A neighbour that holds nothing on a day its rule does not sell is normal.
-     Name one only if its own rule does not explain what it did, or if `O01.n4` holds no put while O01 holds one
-     (its take profit or its stop fired; say which if the messages name it).
+   - The neighbours are context, each a variation its card named in advance: `.n1` and `.n2` sell puts with lower
+     strikes, further below SPY's price; `O01.n3` sells the monthly put, only on a monthly expiry session (usually the
+     third Friday of the month); `O02.n3` sells the put two sessions out; `O02.n4` never sells before a weekend or a
+     holiday; `O01.n4` is the owner's own exit rule (take profit at half the premium, stop at twice it). A neighbour
+     that holds nothing on a day its rule does not sell is normal, and neighbours that failed closed for the same
+     reason as their card are counted, not named ("and six of the neighbours"). Name one only if its own rule does
+     not explain what it did, or if `O01.n4` holds no put while O01 holds one (its take profit or its stop fired;
+     say which if the messages name it).
    The level of the options bot's part: ERROR for a `DIFFERS` line, a decision code that is not "unchanged", a
    `SUSPENDED` line or an ERROR alert (a kill rule that asks the owner, a phase that raised); WARNING for a WARNING
    alert (a kill rule's flag, a missed or fail-closed decision, a self-check difference, an incomplete fill check)
    or a due phase that is not DONE; INFO otherwise. A missed or fail-closed decision also makes the session not
    clean (kill rule E in `docs/OPTIONS-BOT.md`, section 7): say so, and pass on the reason the bot gave in plain
-   words (for a quote: too old, stamped after the decision moment, no bid). Its gain or loss, today or since the
-   start, says nothing yet about either card: both are UNPROVEN and are judged only at their forward-test
-   checkpoints, against their controls. Never suggest changing a card's rule: a changed rule is a new card.
+   words (for a quote: too old, stamped after the decision moment, no bid; `OPERATIONS.md`, "The options bot",
+   under Recover, says what each alert means and who acts). Its gain or loss, today or since the start, says
+   nothing yet about either card: both are UNPROVEN and are judged only at their forward-test checkpoints,
+   against their controls. Never suggest changing a card's rule: a changed rule is a new card.
 
 7. Record it. Pass the text on standard input through a quoted heredoc, in exactly this shape, so the shell
    leaves dollar signs and apostrophes alone (inside double quotes "$10,029.77" became ",029.77" on 11-25).
@@ -87,7 +91,7 @@ grep -F 'Options bot [SHADOW]' var/logs/notifications.jsonl | grep -F '<today>' 
 
 ```
 .venv/bin/python -m qlab.cli note --kind evening --level INFO --text - <<'NOTE'
-<four to eight plain sentences, one to three of them on the options bot>
+<four to nine plain sentences, one to four of them on the options bot>
 NOTE
 ```
 
