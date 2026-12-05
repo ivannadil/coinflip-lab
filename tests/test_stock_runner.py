@@ -349,7 +349,9 @@ def test_the_earnings_rule_runs_end_to_end_on_made_up_filings(sandbox, monkeypat
 def test_the_runner_names_only_listed_rules():
     from qlab.stocks.earnings_rules import PredictedEarningsWindow
     from qlab.stocks.noise_rules import RandomStockWindows
-    assert stock_runner.RULES == {"predicted_earnings_window": PredictedEarningsWindow}
+    assert stock_runner.RULES["predicted_earnings_window"] is PredictedEarningsWindow
+    from qlab.stocks import rules
+    assert not set(stock_runner.RULES) & (set(rules.REGISTRY) | set(rules.BANK_RULES))
     assert RandomStockWindows.name not in stock_runner.RULES
     with pytest.raises(runner.PipelineError, match="no stock card rule"):
         stock_runner.make_rule(RandomStockWindows.name, {})
@@ -440,10 +442,14 @@ def test_a_stock_card_goes_to_the_stock_runner_and_a_fund_card_does_not(lab, mon
 
 def test_fund_reports_render_exactly_as_committed():
     """The Markdown of every committed fund report is what render_markdown makes of its JSON: the stock renderer's
-    dispatch changes nothing for funds."""
+    dispatch changes nothing for funds. (A stock card's report, once one is committed, renders as the stock page.)"""
     paths = sorted((ROOT / "research" / "reports").glob("H*/*.json"))
-    assert len(paths) >= 30
+    fund = 0
     for p in paths:
         report = json.loads(p.read_text())
-        assert "engine" not in report
+        if report.get("engine") == "stocks":
+            assert runner.render_markdown(report) == stock_runner.render_markdown(report), p.name
+            continue
         assert runner.render_markdown(report) == p.with_suffix(".md").read_text(), p.name
+        fund += 1
+    assert fund >= 30
