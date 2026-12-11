@@ -368,6 +368,44 @@ entries:
     test: tests/test_stockbot.py::test_a_stock_back_on_the_list_after_years_away_gets_the_years_in_between
     status: fixed
     closed: '2026-11-30'
+  - id: B033
+    lane: fix
+    opened: '2026-12-11'
+    source: the weekly sprint's live review of the options bot's first week (2026-12-11), reading its ledger and its
+      Friday message
+    what_went_wrong: 'The options bot''s weekly summary prints one line "fill checks: N passed, N failed" under each
+      card, after listing all five of the card''s books, but it counts the baseline''s fills only. On 2026-12-07
+      neighbour O02.n2 sold a put at $0.22 while every real trade in the ten minutes around its quote was between
+      $0.17 and $0.21: its fill check failed. The week''s message said "fill checks: 9 passed, 0 failed" under O02, so
+      the one failed check of the week (1 of 44 checked fills) never reached Discord.'
+    one_change: The weekly summary adds, under each card, one line with its neighbours' fill checks (passed, failed,
+      unchecked, not read), and labels the existing line as the baseline's. Kill rule X keeps counting the baseline
+      only, as the cards say.
+    touches: [code:qlab/optionsbot/bot.py, code:qlab/optionsbot/messages.py]
+    test: tests/test_bank_open_fixes.py::test_the_week_reports_a_neighbours_failed_fill_check
+    status: open
+    note: 'For a session the owner watches: the sprint never edits live code. The regression test is in the suite now,
+      marked xfail(strict=True); when the fix lands it passes, strict xfail fails, and the marker comes off as the
+      entry closes. No decision, fill or kill rule changes.'
+  - id: B034
+    lane: fix
+    opened: '2026-12-11'
+    source: the weekly sprint's reading of the check-in notes (reports/ops/notes.md) for 2026-12-07 to 12-11
+    what_went_wrong: 'The evening review''s note of 2026-12-10 said "no stock bot had a position" on a day SPY fell
+      2.9%, and the note of 12-11 said "All four stock bots were flat today". The four bots it covers are the fund
+      bots (H004, H007 and their controls). The stock bot D09 held 17 and then 19 stocks those days and fell 3.5% on
+      12-10. Step 3 of prompts/evening-review.md never says its bots are fund bots, and the review does not read the
+      stock bot at all, so the note can say the wrong thing about it.'
+    one_change: Step 3 of prompts/evening-review.md calls H004, H007 and their controls the fund bots, and says the
+      stock bot D09 is not covered by `qlab status`, so a note never says a stock bot held nothing.
+    touches: ['data:prompts/evening-review.md']
+    test: tests/test_bank_open_fixes.py::test_the_evening_review_names_the_fund_bots_and_says_the_stock_bot_is_not_covered
+    status: open
+    note: 'A prompts/ change, which the sprint may not make; it needs the owner''s yes (the scheduled task reads this
+      file). The test checks the wording only; as with the options-bot step (2026-12-05), a blind read of one real day
+      by a fresh agent is the real check. Separately, and optional: the evening review could read `qlab stockbot
+      status` (a new allowed command in the scheduled task''s own prompt), which is a second change, not part of this
+      one.'
   # ------------------------------------------------------------------------------------------------ watch
   - id: W001
     lane: watch
@@ -376,8 +414,9 @@ entries:
     observed: Small differences between live and stored prices change the day's picks on 2.5% to 11% of days (1 to 5
       bp of noise, re-run on 2016-21).
     status: watching
-    sessions: 5
-    checked: '2026-12-04: five live sessions (11-30 to 12-04), no check:data_revised incident; all five self-checks matched'
+    sessions: 10
+    checked: '2026-12-11: ten live sessions (11-30 to 12-11), no check:data_revised incident; all ten self-checks
+      matched (12-07 to 12-11: no bars revised)'
     note: Measured from now on by the nightly self-check (incidents "check:data_revised"). It moves to the rule lane
       only if it holds over 60 live sessions.
   - id: W002
@@ -386,8 +425,9 @@ entries:
     source: the D09 red-team memo, L4
     observed: The live decision has to finish by 15:50 New York time to fit a real closing-auction order.
     status: watching
-    sessions: 5
-    checked: '2026-12-04: decisions finished at 15:47 to 15:49 New York (12-01 at 15:49:10, the closest to 15:50); none late'
+    sessions: 10
+    checked: '2026-12-11: ten sessions; this week''s decisions finished at 15:47:31 to 15:49:07 New York (12-09 the
+      latest), and 12-01 at 15:49:10 is still the closest to 15:50; none late'
     note: Each decision's finish time is logged; a decision after 15:50 makes the session not clean.
   - id: W003
     lane: watch
@@ -395,8 +435,9 @@ entries:
     source: the D09 red-team memo, L5
     observed: The S&P 500 member list ends 2026-08-18, so December's and later universes are ranked from it.
     status: watching
-    sessions: 5
-    checked: '2026-12-04 evening: the owner said "Yes, refresh it", but the source has nothing newer (fja05680/sp500 latest commit is still a2430f2 of 2026-09-07, the one already in data/reference/sp500; same 5,530,907 bytes), so nothing was downloaded. Wikipedia''s constituents table shows at least three members added since 2026-08-18 (BE 2026-09-21, VYLR 2026-10-01, TWLO 2026-10-06); its changes table was not read in full.'
+    sessions: 10
+    checked: '2026-12-11: unchanged; the list still ends 2026-08-18 and the source was not re-checked this sprint (no
+      GitHub tool on this machine). 2026-12-04 evening: the owner said "Yes, refresh it", but the source has nothing newer (fja05680/sp500 latest commit is still a2430f2 of 2026-09-07, the one already in data/reference/sp500; same 5,530,907 bytes), so nothing was downloaded. Wikipedia''s constituents table shows at least three members added since 2026-08-18 (BE 2026-09-21, VYLR 2026-10-01, TWLO 2026-10-06); its changes table was not read in full.'
     note: 'Matters at the 2026-12-31 REFRESH, which ranks January from the list''s last row. Before then, re-check the source for a commit after a2430f2; the owner''s yes of 2026-12-04 covers downloading that same file. Do not swap components.csv in place: a member that left after 2026-08-18 would change key (TICKER to TICKER_<date>), which breaks the frozen research files (top200.csv, ranks201-400.csv, the data fingerprint) and any live key still held. A refresh needs a live-only layer with tests and a dry run of the month-end ranking. Another source (Wikipedia changes, the SPY holdings file) needs a new yes.'
   - id: W004
     lane: watch
@@ -405,10 +446,39 @@ entries:
     observed: In every stretch, D09's edge over its twins sat in one year, a few months, a handful of stocks and one
       sector.
     status: watching
-    sessions: 5
-    checked: '2026-12-04: five sessions, live test against 500 twins better than 12% of them (p 0.88); far too few to say whether the edge is lumpy'
+    sessions: 10
+    checked: '2026-12-11: ten sessions, live test against 500 twins better than 13% of them (p 0.87); the book -3.80%
+      against its control''s -2.39%, most of it the market''s fall on 12-10; far too few to say whether the edge is
+      lumpy'
     note: The weekly live test against 500 twins shows whether the live edge is spread out or lumpy. No change is made
       from this alone.
+  - id: W005
+    lane: watch
+    opened: '2026-12-11'
+    source: the weekly sprint's live review of the options bot's first week (its fill_checks table and stored inputs)
+    observed: 'Alpaca''s free option quotes against real trades. In five sessions 44 option fills were checked (10 of
+      them the baselines''): 43 passed, 1 failed. The failure: neighbour O02.n2''s sale on 2026-12-07 at the quoted
+      bid of $0.22 (ask $0.23), while the 76 real trades in the ten minutes around the quote were $0.17 to $0.21.
+      Quotes were fresh at every decision: median age 0.6 to 1.6 seconds across each day''s chain, 0.4 to 13.3
+      seconds for the contracts traded, none stamped after the decision moment. The free trades read at the decision
+      were about 15 minutes old, as Alpaca documents.'
+    status: watching
+    sessions: 5
+    note: Kill rule X (baselines only) flags above 10 failed checks in the latest 100. The fill check is one-sided by
+      design (it catches fills that are too good, never too bad) and the free quotes are altered, so this measures
+      only gross errors. Nothing changes from five sessions.
+  - id: W006
+    lane: watch
+    opened: '2026-12-11'
+    source: the weekly sprint's reading of the options bot's first weekly summary (2026-12-11)
+    observed: 'The first summary said SPY was "-2.20% this week". That is from the bot''s first close (Monday 12-07,
+      $721.14); from the previous Friday''s close ($728.08) SPY fell 3.13%. The code measures the week from the last
+      close the bot itself read before the week, and uses its own first close when it has none: designed that way and
+      tested (tests/test_optionsbot_bot.py::test_the_week_says_how_spy_did).'
+    status: noise
+    sessions: 5
+    note: Cannot recur. From the second week on the bot has the previous Friday's close. Recorded so the first week's
+      figure is read correctly; no fix is proposed.
   # ------------------------------------------------------------------------------------------------ evidence
   - id: E001
     lane: evidence
