@@ -35,7 +35,14 @@ def test_the_real_register_keeps_the_banks_rules():
     assert bank.check(entries, data, ROOT) == []
     assert {e["lane"] for e in entries} == set(bank.LANES)
     fixes = [e for e in entries if e["lane"] == "fix"]
-    assert len(fixes) >= 20 and all(e["status"] == "fixed" for e in fixes)
+    assert len(fixes) >= 20 and all(e["status"] in ("fixed", "open") for e in fixes)
+    # An open fix (since 2026-12-11: B033, B034) waits for a session the owner watches; its regression test already
+    # exists (bank.check above refuses a missing one) and is marked xfail(strict=True) until the fix lands.
+    for e in fixes:
+        if e["status"] == "open":
+            file, name = e["test"].split("::", 1)
+            text = (ROOT / file).read_text()
+            assert f"def {name}(" in text and "xfail(strict=True" in text.split(f"def {name}(")[0].rsplit("\ndef ", 1)[-1]
 
 
 def test_well_formed_entries_pass():

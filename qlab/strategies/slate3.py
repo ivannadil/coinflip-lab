@@ -732,3 +732,7 @@ class SectorCombinationForecast(Strategy):
 SLATE3 = (RiskControlRelevering, ForeignNightAfterUsFall, MidMonthPayday, TaxDateSettlementWindow,
           VixSettlementDay, LunarNewMoonWindow, CrossAssetVote, SectorCombinationForecast)
 _inc.REGISTRY.update({cls.name: cls for cls in SLATE3})
+
+
+# Slate 4 (the sprint of 2026-12-12) registers its classes when imported; importing it from here keeps every import order working.
+from . import slate4  # noqa: E402,F401
