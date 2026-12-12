@@ -973,3 +973,33 @@ unpicked coin flips (0.87), which is plain diversification across the funds. Les
 the untested fund signals with published support are three (H041's situation again), and over the stock gates'
 pre-lockbox span SPY itself reaches a t of only 2.27 (Sharpe 0.95, 5.75 years). Two owner decisions would give a stack
 a fair test: long-short paper research (PROJECT_STATUS Needs you 00g) and longer stock history (00d).
+
+## 2026-12-12 (midday): gates v2 in the code; its fund and stock noise tests pass; Stack 1 carded (H042)
+
+A gate change, made on the owner's yes ("Yes, switch to v2 (Recommended)", about 09:55 Pacific; his words in
+`research/drafts/stack-1/APPROVED.md`, the proposal in `RULES-V2.md` beside it). No trial and no lockbox look (the
+ledger stays at 236 counted trials, 8 looks).
+- **What v2 is.** A new card opts in with `gates: v2` in its header; a card without the field is judged by v1, as
+  every card before it was, and every past verdict stands. v2 changes two gates and nothing else: G2 passes on a
+  positive mean after costs, with no t-hurdle (the t is still shown), and G8 (alpha t >= 2) is computed and shown but
+  never decides. G3 (the coin-flip twins), G4, G5, G6, G7, G9, G10 and the lockbox are v1's, threshold for threshold.
+  Why: the evidence in `RULES-V2.md`. On the saved noise runs, the t-hurdle and the alpha test added almost nothing
+  that the twins did not already catch (no-edge stock rules: G3 alone passed 4.0%, all six gates 0.5%), while the
+  t >= 3 hurdle needs decades of data for the edges published research supports.
+- **Code.** e268fcb and 54dd110 (`gates.pre_lockbox_funds`, `pre_lockbox_stocks(..., gates_version)`, the card
+  field, both runners, `qlab noise-test --gates v2`; 66 new tests; v1 output checked identical to the code before the
+  change on 400 random and nonsense inputs and on both runners end to end). Merged fast-forward at 12:20:33 Pacific
+  (Saturday, no bot running).
+- **Fresh noise tests, limit 5%** (code 54dd110):
+  - Funds: **3 of 200** no-edge fund strategies passed every counted gate (1.5%). By gate: G1 100%, G2 78.5%, G3
+    1.5%, G4 71%, G5 29%; G8 (shown) 0.5%. `research/reports/noise_test_v2.md`.
+  - Stocks: **6 of 200** no-edge stock rules (3.0%; data de873612d989, 100 stock-swap twins each). By gate: G1 100%,
+    G2 97.5%, G3 4.0%, G4 91%, G5 32%; G8 (shown) 0.5%. Ledger verdict row NOISE-STOCKS-V2 (PASS), not trials.
+    `research/reports/noise_test_stocks_v2.md`.
+  - Stacks: to run once Stack 1's code is merged (`qlab noise-test --stacks`). Until it passes, no card is judged by
+    v2.
+- **Stack 1 (H042)**, committed before any data run (b6671ce): eleven published cross-asset fund signals whose data
+  the lab holds (XA01, XA02, XA03, XA05, XA08, XA09, XA11, XA14, XA15, XA20, XA23), 27 funds (the 21 plus USO, DBA,
+  UUP, FXY, TIP and BWX, downloaded on the owner's yes; FRED's Treasury yields were unreachable, so XA10 is out), fixed
+  equal-risk shares, a 0.25% band, 10 bp a side on the six new funds, scored 2007-11-01 to 2021-12-31, judged by v2.
+  Its tombstone: if it fails, Stack 1 stops; no second public-signal fund stack is tried.
