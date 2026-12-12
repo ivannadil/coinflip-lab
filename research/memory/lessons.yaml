@@ -74,3 +74,13 @@ lessons:
     text: 'Slow regime rules switch too rarely for gate G1: H040''s trend guard on put-writing made 22 runs in 29
       years and H039''s curve-sign carry rule 7 in 19, against G1''s 60. Count runs from positions before carding
       a regime rule; a slow premium cannot be told from luck on one market''s history.'
+  - id: H041
+    date: '2026-12-12'
+    source: research/drafts/stack-reel/README.md
+    text: 'A stack''s numbers on the years its parts were chosen on mean nothing: the recipe ''keep signals with a
+      Sharpe of 0.6 or more, add the best ones while their average correlation stays at or below 0.13, size to equal
+      risk'', run on 2,000 coin-flip on/off switches on the 21 funds, gave a 23-stack Sharpe of 2.98 with 79% of months
+      up on its pick years (2007-04 to 2014-06) and 0.90 after (2014-07 to 2021-12), the same as 23 unpicked coin
+      flips (0.87); it beat all its twins on the pick years and did no better than them after (p 0.46 to 0.90). Low correlation is easy; a stack multiplies
+      edge and cannot create it. Fix a stack''s parts and weights before any of their results and judge it against
+      its twins on years it never saw.'

@@ -483,6 +483,34 @@ On the owner's "right now" (about 16:35 Pacific), the answer to when D09's paper
   on 648ca9e) and has never happened live; regression test `tests/test_bank_b035_missing_close.py` (xfail strict).
   For a session the owner watches.
 
+## 2026-12-12 (morning): a stacking claim checked; the owner's question on exits answered
+
+No card, no trial, no lockbox look; no live file, rule or schedule touched. Ledger unchanged (236 counted trials, 8
+looks).
+- **The stacking claim.** The owner sent a trader's short video: 23 signals, average correlation 0.13, stacked to a
+  Sharpe of 2.77 with 50 of 59 months up, by "find signals that work a little, make sure they don't move together,
+  stack them". He asked for it to be built on with the lab's findings. The recipe was run exactly as written on 2,000
+  coin-flip on/off switches on the 21 funds (`research/drafts/stack-reel/`): a 23-stack Sharpe of 2.98 with 79% of
+  months up on its pick years (2007-04 to 2014-06), 0.90 after (2014-07 to 2021-12), the same as 23 unpicked coin
+  flips (0.87); it beat all its twins on the pick years and did no better than them after. Lesson recorded on H041.
+- **No stack card**, because none could be fair here today: the untested fund signals with published support are
+  three (seasonality, long-term reversal, volatility-managed exposure), H041's situation again; and on stocks SPY
+  itself reaches a t of only 2.27 over the 5.75 pre-lockbox years. What would change that: Needs you 00g and 00d.
+- **Exits (his question: do the bots need a model for when to close, since a fixed time "isn't good"?).** Answered no;
+  nothing changes:
+  - D09's ten sessions were a tested choice: its five-session parent D05 did not beat its twins (p 0.072); the
+    ten-session variant did (p 0.016) and was then judged on 2020-2021, years it was not found in. A stock picked
+    again at its exit close is already held ten more sessions (the "hold while the signal is on" exit).
+  - Exits have not added edge in the lab's tests: H038's take-profit and stop on SPY were no better than stepping out
+    at random (twins p 0.45); H017's "sell when it has recovered" won 76% of its trades but lost 22% on one and fell
+    40%, and every trade held past 20 sessions lost. A fixed hold doubles as a time stop.
+  - Options: O01's card (section 8) found early exits lowered returns in costed tests and stops dead as a source of
+    return. His own exits (take profit at half the credit, stop at twice it) already run live as neighbour O01.n4, beside
+    the baseline; read them at the card's checkpoints, never from a few weeks.
+  - Changing D09's exit now would be a new rule: a new card, a band already spent (p at most 0.025), and a reset of the
+    paper record that starts on 2026-12-14. D09's paper ledger will show how its gains arrive across the ten sessions;
+    that is the evidence a later exit card would need, judged on years it was not found in.
+
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
@@ -512,6 +540,11 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
     - A cost rule for less-traded funds (country ETFs) before any country-fund card.
 00c. **Disk.** 11 GB free on 2026-12-11 (15 GB on the evening of 12-04, 42 GB on 11-27); the minute-bar cache
     is 6.3 GB.
+00g. **Long-short paper research (optional, not urgent; from 2026-12-12).** The lab is long-only everywhere
+    (`research/CONVENTIONS-STOCKS.md`). A stack of weak stock signals needs both halves of each signal: long-only keeps
+    about 0.3 of a signal's value against 0.7 to 0.8 for long-short (the stacking note). Allowing short positions in
+    backtests and paper books, never in a real account, would be a convention change: your yes, with borrowing costs
+    written first. Together with longer stock history (00d) it is what would give a stack card a fair test.
 00e. **The options bot (new, 2026-12-05).** Shadow, UNPROVEN, first decision Monday 12-07 at 12:45 Pacific. Yours:
     - nothing to do for it to run; to stop it, move `config/optionsbot.yaml` aside;
     - optional: Alpaca's real option quotes ($99 a month plus an exchange agreement) instead of the free, altered ones;

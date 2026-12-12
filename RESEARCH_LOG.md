@@ -958,3 +958,18 @@ decision of 2026-12-14) and, after `mirror-check` passed, the Alpaca paper mirro
 params and fingerprint (60019a4486f13fcd) are unchanged; it stays UNPROVEN, and the paper stage tests the order path,
 not the edge. Bank: B035 opened (an older shadow-book flaw found by the blind tests). Details in PROJECT_STATUS
 "2026-12-11 (night)".
+
+## 2026-12-12 (morning): a stacking claim checked on coin flips; no card
+
+A method check, not a hypothesis: no card, no trial, no lockbox look (ledger unchanged at 236 counted trials, 8 looks).
+The owner sent a trader's short video claiming a Sharpe of 2.77 (50 of 59 months up) from 23 signals with an average
+correlation of 0.13, by "find signals that work a little on their own, make sure they don't move together, size them
+and stack them", and asked for it to be built on with the lab's findings. The recipe was run exactly as written on
+2,000 coin-flip on/off switches on the 21 funds, long-only, 1.5 bp a switch, pre-lockbox data only
+(`research/drafts/stack-reel/`, fixed seeds, 20 runs): on the pick years (2007-04 to 2014-06) the 23-stack showed a
+Sharpe of 2.98 (5 stacked 2.52, 10 stacked 2.79), average correlation 0.08 and 79% of months up, and beat all 500 of
+its time-shifted twins; after (2014-07 to 2021-12) 0.90, no better than its twins (p 0.46 to 0.90) and the same as 23
+unpicked coin flips (0.87), which is plain diversification across the funds. Lesson recorded on H041. No stack card:
+the untested fund signals with published support are three (H041's situation again), and over the stock gates'
+pre-lockbox span SPY itself reaches a t of only 2.27 (Sharpe 0.95, 5.75 years). Two owner decisions would give a stack
+a fair test: long-short paper research (PROJECT_STATUS Needs you 00g) and longer stock history (00d).
