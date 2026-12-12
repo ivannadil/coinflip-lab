@@ -84,3 +84,13 @@ lessons:
       flips (0.87); it beat all its twins on the pick years and did no better than them after (p 0.46 to 0.90). Low correlation is easy; a stack multiplies
       edge and cannot create it. Fix a stack''s parts and weights before any of their results and judge it against
       its twins on years it never saw.'
+  - id: H042
+    date: '2026-12-12'
+    source: research/reports/H042/prelock.json
+    text: 'Eleven published cross-asset fund signals (momentum, reversal, yield, curve, seasonal and calendar rules),
+      fixed by a written rule before any result and stacked at equal risk on 27 funds, earned +4.7% a year over cash
+      after costs in 2007-11 to 2021-12 (Sharpe 0.51, 80% of years up), but beat only 58% of the same holdings shifted
+      in time (twins p 0.42) and trailed a plain SPY and IEF mix (alpha -1.6% a year, t -1.98). Every neighbour agreed
+      (4.5% to 6.0%). With H041 and the reel check, the third time a diversified fund mix looked steady because it
+      was invested, not because its timing knew anything: public fund-timing signals add nothing a fixed mix lacks
+      after 2007.'

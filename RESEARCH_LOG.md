@@ -1003,3 +1003,43 @@ ledger stays at 236 counted trials, 8 looks).
   UUP, FXY, TIP and BWX, downloaded on the owner's yes; FRED's Treasury yields were unreachable, so XA10 is out), fixed
   equal-risk shares, a 0.25% band, 10 bp a side on the six new funds, scored 2007-11-01 to 2021-12-31, judged by v2.
   Its tombstone: if it fails, Stack 1 stops; no second public-signal fund stack is tried.
+
+## 2026-12-12 (afternoon): Stack 1 (H042) built, tested and rejected; Stack 1 stops
+
+- **The stack noise test passed:** 2 of 200 no-edge stacks (1.0%; code a5f8c47, 01008e4). With funds (1.5%) and
+  stocks (3.0%), gates v2 is in force for new cards. The test's chance stacks were changed before its first official
+  run, on the independent review's finding that the first version leaned toward passing
+  (`research/audits/h042-build-review.md`, SHOULD FIX 1): each sleeve now holds the card's own decisions moved in time.
+  G3 alone passed only 1.0% of them, so for stack-shaped strategies the twin test was stricter than its nominal 5%.
+- **Build trail.**
+  - Builder: 0663ec5 (from 16f1c83).
+  - Blind tests from the card alone: 66, 32b11da. Their own misreadings were fixed in 2e3fa61; the rules are unchanged.
+  - Independent review: 46ab19c. No blocker; its findings were fixed in 2f3c886.
+  - Pre-run checks: `research/drafts/stack-1/PRE-RUN.md`, including XA09's scale check, ok.
+  - Full suite: 3,682 tests, 0 failures. Merged fast-forward at 13:43:08 Pacific.
+- **H042, the one counted run** (13:45 Pacific, code 01008e4, data 8e1dda4fb79a, 2007-11-01 to 2021-12-31):
+  **REJECTED, failed G3 and G9, and G10 fails too.**
+
+  | | Result |
+  |---|---|
+  | Return over cash after costs | +4.70% a year (costs 0.13% a year) |
+  | Sharpe | 0.51 |
+  | t | 2.15 |
+  | Years up | 80% |
+  | Worst drawdown | 26.4% (2008: -12.3%) |
+  | Coin-flip twins (the same holdings, shifted in time) | made 4.53% on average; the stack beat 58.5% of them, p 0.416 |
+  | Alpha against SPY and IEF (shown, not a gate in v2) | -1.60% a year, t -1.98 |
+  | Deflated Sharpe | 0.571 (needs 0.95) |
+
+  - All four neighbours were positive and close: equal capital 5.34%, with the nine CONTESTED signals 5.34%, monthly
+    rebalancing 4.49%, without the six added ETFs 5.99%.
+  - G4, G5 and G6 passed.
+  - Trials 240 to 244: the baseline and four neighbours. The ledger now holds 241 counted trials and 8 looks.
+- **What it means.** The eleven published signals, fixed before any result, earned their return by being invested in
+  a diversified mix, not by when they held it. A plain SPY and IEF mix did a little better. This is the third time
+  (H041, then the reel check, now H042) that a diversified fund mix looked steady for that reason alone.
+- **By the card's Tombstone and PLAN step 6, Stack 1 stops.** No second public-signal fund stack is built, no sleeve or
+  weight is changed, and the lockbox stays closed. There is no stack bot. The running bots carry on unchanged:
+  - D09's paper stage starts Monday 2026-12-14;
+  - the options bot and the fund bots stay in shadow.
+  - Lesson recorded (`research/memory/lessons.yaml`, H042).

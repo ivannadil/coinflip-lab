@@ -1,6 +1,12 @@
 # Project status
 
-Last updated: 2026-12-11, about 23:55 Pacific, by the parent session, after the owner's "right now" (about 16:35) to
+Last updated: 2026-12-12, about 14:00 Pacific, by the parent session. **Gates v2 is in force: the owner's yes,
+plus three noise tests at 1.5%, 3.0% and 1.0% against a 5% limit. Stack 1 (H042) was built, tested blind, reviewed
+and run once: REJECTED.** It made +4.70% a year over cash, but no more than the same holdings shifted in time (twins
+p 0.416), and it lagged a plain SPY and IEF mix (alpha -1.6% a year). Stack 1 stops; there is no stack bot. The
+running bots are unchanged and nothing was pushed. See "2026-12-12 (afternoon)" below.
+
+Before that: 2026-12-11, about 23:55 Pacific, by the parent session, after the owner's "right now" (about 16:35) to
 when D09's paper stage should be built. **D09's paper stage is built, tested blind, reviewed independently and merged
 into this folder (fast-forward to a1e6d51 at 22:33:28, no run in progress). On the owner's two yeses (about 23:15): D09
 is promoted to the paper stage from the decision of Monday 2026-12-14 (stage event 1), and its Alpaca paper mirror is
@@ -510,6 +516,43 @@ looks).
   - Changing D09's exit now would be a new rule: a new card, a band already spent (p at most 0.025), and a reset of the
     paper record that starts on 2026-12-14. D09's paper ledger will show how its gains arrive across the ten sessions;
     that is the evidence a later exit card would need, judged on years it was not found in.
+
+## 2026-12-12 (afternoon): rules v2 in force; Stack 1 (H042) built, tested and rejected; Stack 1 stops
+
+On the owner's three answers of about 09:55 Pacific ("Yes, switch to v2", "Yes, download them", "This week"; his words
+in `research/drafts/stack-1/APPROVED.md`) and his "work now and finish by monday" (about 10:02).
+- **Data.** Six ETFs were stored through the lab's Yahoo source: USO, DBA, UUP, FXY, TIP and BWX (`DATA.md`). FRED's
+  Treasury yields were unreachable and nothing was taken elsewhere, so XA10 is out.
+- **Gates v2 in the code** (e268fcb, 54dd110; merged 12:20:33): a card opts in with `gates: v2`.
+  - G2 is "positive after costs" and G8 is reported, not counted. Every other gate is v1's, and old verdicts stand.
+  - Noise tests: funds 3 of 200 (1.5%), stocks 6 of 200 (3.0%), stacks 2 of 200 (1.0%), all within 5%. So v2 is in
+    force.
+  - A v2 card is refused in code until all three have passed (`runner.check_v2_in_force`).
+- **Stack 1, card H042** (b6671ce, committed before any data run): eleven ALIVE and WEAKENED cross-asset fund signals,
+  27 funds, fixed equal-risk shares, a 0.25% band, 10 bp a side on the six new ETFs, scored 2007-11-01 to 2021-12-31.
+  - Built (0663ec5) and tested blind from the card (66 tests).
+  - Reviewed independently (`research/audits/h042-build-review.md`; no blocker; its two should-fixes and two notes
+    fixed in 2f3c886).
+  - Full suite 3,682 passed; merged 13:43:08.
+- **The one counted run (13:45): REJECTED (G3, G9).**
+  - +4.70% a year over cash after costs, Sharpe 0.51, t 2.15, 80% of years up, worst drawdown 26.4%.
+  - The same holdings shifted in time made 4.53% on average: it beat 58.5% of its twins (p 0.416).
+  - Against SPY and IEF it lagged: alpha -1.60% a year (t -1.98).
+  - Neighbours: 4.49% to 5.99%.
+  - Its return came from being invested, not from its signals' timing. This is H041's finding again, and the reel
+    check's.
+- **Stack 1 stops** (Tombstone; PLAN step 6). No second public-signal fund stack, no change to a sleeve or weight, no
+  lockbox look, and no stack bot. Trials 240 to 244; the ledger now holds 241 counted trials and 8 looks.
+- **Unchanged:**
+  - D09 (paper from Monday 2026-12-14, mirror on);
+  - the options bot (shadow);
+  - the fund bots (shadow);
+  - every schedule.
+  The CostModel's default now charges 10 bp on the six new ETFs, which no bot or older card trades (a test guards
+  this).
+- **Left from the review for any later card on the new funds** (moot for H042):
+  - `qlab data refresh` does not update the six ETFs or T10Y3M;
+  - the monitor and the promotion fingerprint use `panel_for`, which a history-reading strategy cannot use.
 
 ## Needs you
 

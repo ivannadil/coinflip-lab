@@ -1,0 +1,674 @@
+{
+ "id": "H042",
+ "title": "Stack 1: a fixed equal-risk stack of the eleven ALIVE and WEAKENED cross-asset fund signals whose data the lab holds",
+ "stage": "pre_lockbox",
+ "tier": "T2/T3 backtest, pre-lockbox data only",
+ "run_at": "2026-12-12T21:45:13+00:00",
+ "strategy": {
+  "name": "cross_asset_stack",
+  "version": "1",
+  "params": {
+   "weighting": "equal_risk",
+   "rebalance": "sleeve_timing",
+   "band": 0.0025,
+   "added_funds": [
+    "USO",
+    "DBA",
+    "UUP",
+    "FXY",
+    "TIP",
+    "BWX"
+   ],
+   "added_fund_cost_bps": 10.0,
+   "sleeves": [
+    {
+     "id": "XA01",
+     "label": "slow time-series momentum",
+     "rule": "ts_momentum",
+     "funds": [
+      "SPY",
+      "QQQ",
+      "IWM",
+      "EFA",
+      "EEM",
+      "IEF",
+      "TLT",
+      "LQD",
+      "HYG",
+      "GLD"
+     ],
+     "with_added_funds": true,
+     "months": 12,
+     "vol": 0.11
+    },
+    {
+     "id": "XA02",
+     "label": "fast time-series momentum",
+     "rule": "ts_momentum",
+     "funds": [
+      "SPY",
+      "QQQ",
+      "IWM",
+      "EFA",
+      "EEM",
+      "IEF",
+      "TLT",
+      "LQD",
+      "HYG",
+      "GLD"
+     ],
+     "with_added_funds": true,
+     "months": 1,
+     "vol": 0.11
+    },
+    {
+     "id": "XA03",
+     "label": "cross-asset relative momentum, 12-1",
+     "rule": "xs_momentum",
+     "funds": [
+      "SPY",
+      "EFA",
+      "EEM",
+      "IEF",
+      "TLT",
+      "LQD",
+      "HYG",
+      "GLD"
+     ],
+     "with_added_funds": true,
+     "months": 12,
+     "skip_months": 1,
+     "hold": "third",
+     "vol": 0.11
+    },
+    {
+     "id": "XA05",
+     "label": "country momentum",
+     "rule": "xs_momentum",
+     "funds": [
+      "SPY",
+      "EFA",
+      "EEM"
+     ],
+     "with_added_funds": false,
+     "months": 12,
+     "skip_months": 1,
+     "hold": "third",
+     "vol": 0.18
+    },
+    {
+     "id": "XA08",
+     "label": "five-year reversal",
+     "rule": "long_reversal",
+     "funds": [
+      "SPY",
+      "EFA",
+      "EEM",
+      "IEF",
+      "TLT",
+      "LQD",
+      "HYG",
+      "GLD"
+     ],
+     "with_added_funds": true,
+     "from_months": 66,
+     "to_months": 54,
+     "hold": "third",
+     "vol": 0.11
+    },
+    {
+     "id": "XA09",
+     "label": "equity yield",
+     "rule": "dividend_yield",
+     "funds": [
+      "SPY",
+      "EFA",
+      "EEM"
+     ],
+     "with_added_funds": false,
+     "months": 12,
+     "hold": 1,
+     "vol": 0.18
+    },
+    {
+     "id": "XA11",
+     "label": "curve-slope timing",
+     "rule": "slope_timing",
+     "fund": "IEF",
+     "spread": "T10Y3M",
+     "threshold": 0.0,
+     "lag_sessions": 1,
+     "vol": 0.065
+    },
+    {
+     "id": "XA14",
+     "label": "same-calendar-month seasonality",
+     "rule": "same_month_seasonality",
+     "funds": [
+      "XLB",
+      "XLE",
+      "XLF",
+      "XLI",
+      "XLK",
+      "XLP",
+      "XLU",
+      "XLV",
+      "XLY"
+     ],
+     "with_added_funds": false,
+     "years": 20,
+     "min_years": 5,
+     "hold": 3,
+     "vol": 0.18
+    },
+    {
+     "id": "XA15",
+     "label": "November to April",
+     "rule": "halloween",
+     "funds": [
+      "SPY",
+      "EFA",
+      "EEM"
+     ],
+     "first_month": 11,
+     "last_month": 4,
+     "vol": 0.18
+    },
+    {
+     "id": "XA20",
+     "label": "FOMC cycle, even weeks",
+     "rule": "fomc_cycle",
+     "fund": "SPY",
+     "weeks": [
+      0,
+      2,
+      4,
+      6
+     ],
+     "vol": 0.15
+    },
+    {
+     "id": "XA23",
+     "label": "relative T-bill rate",
+     "rule": "bill_rate_timing",
+     "fund": "SPY",
+     "months": 12,
+     "vol": 0.15
+    }
+   ],
+   "extra_sleeves": []
+  },
+  "symbols": [
+   "SPY",
+   "QQQ",
+   "IWM",
+   "EFA",
+   "EEM",
+   "IEF",
+   "TLT",
+   "LQD",
+   "HYG",
+   "GLD",
+   "USO",
+   "DBA",
+   "UUP",
+   "FXY",
+   "TIP",
+   "BWX",
+   "XLB",
+   "XLE",
+   "XLF",
+   "XLI",
+   "XLK",
+   "XLP",
+   "XLU",
+   "XLV",
+   "XLY",
+   "T10Y3M"
+  ],
+  "near_close_proxy": false
+ },
+ "data": {
+  "first": "2007-11-01",
+  "last": "2021-12-31",
+  "fingerprint": "8e1dda4fb79a"
+ },
+ "code_sha": "01008e4",
+ "card_sha": "5ab8b2e0ace4",
+ "costs_bps_per_side": 1.4999999999999998,
+ "verdict": "REJECTED",
+ "failed_gates": [
+  "G3",
+  "G9"
+ ],
+ "gates": [
+  {
+   "gate": "G0",
+   "name": "No look-ahead (scramble test)",
+   "passed": true,
+   "value": 13,
+   "need": "decisions unchanged when the future is scrambled or blanked",
+   "note": ""
+  },
+  {
+   "gate": "G1",
+   "name": "Enough history",
+   "passed": true,
+   "value": "498 trades, 14.15 years",
+   "need": ">= 60 trades and >= 10 years",
+   "note": ""
+  },
+  {
+   "gate": "G2",
+   "name": "Positive after costs",
+   "passed": true,
+   "value": "mean 4.70%/yr, t = 2.15",
+   "need": "mean > 0 (v2: no t-hurdle)",
+   "note": ""
+  },
+  {
+   "gate": "G3",
+   "name": "Beats its coin-flip twins",
+   "passed": false,
+   "value": "p = 0.4158 (same trades, shifted in time)",
+   "need": "p <= 0.05",
+   "note": ""
+  },
+  {
+   "gate": "G4",
+   "name": "Survives doubled costs",
+   "passed": true,
+   "value": "4.57%/yr at 2x costs",
+   "need": "> 0",
+   "note": ""
+  },
+  {
+   "gate": "G5",
+   "name": "Stable through time",
+   "passed": true,
+   "value": "dev 4.16%, val 5.43%, 80% of years up, top year 20% of profit",
+   "need": "both periods > 0, >= 55% of years up, top year <= 40%",
+   "note": ""
+  },
+  {
+   "gate": "G6",
+   "name": "Holds after the source paper's sample",
+   "passed": true,
+   "value": "5.76%/yr over 5.0 years (t = 1.68)",
+   "need": "> 0",
+   "note": ""
+  },
+  {
+   "gate": "G7",
+   "name": "Neighbouring settings agree",
+   "passed": true,
+   "value": "equal capital instead of equal risk (each sleeve 1/11): 5.34%, adding the CONTESTED catalog signals whose data is held (XA04, XA06, XA07, XA13, XA16, XA21, XA22, XA24, XA25): 5.34%, monthly rebalancing only (each sleeve takes its state for the first session of the month): 4.49%, without the six added ETFs (sleeves restricted to the 21 held funds): 5.99%",
+   "need": "all > 0 and median >= 50% of baseline",
+   "note": ""
+  },
+  {
+   "gate": "G8",
+   "name": "More than a stake in the market",
+   "passed": null,
+   "value": "alpha -1.60%/yr, t = -1.98, beta [0.452, 0.265]",
+   "need": "alpha t >= 2.0",
+   "note": "v2: reported, not a gate"
+  },
+  {
+   "gate": "G9",
+   "name": "Deflated Sharpe Ratio",
+   "passed": false,
+   "value": "0.571 with 14 trials in the family (0.183 against all 241 lab trials)",
+   "need": ">= 0.95",
+   "note": ""
+  },
+  {
+   "gate": "G10",
+   "name": "Batch false-discovery control",
+   "passed": false,
+   "value": "q = 0.416 (Holm p = 0.416) across 1 hypotheses",
+   "need": "q <= 0.1",
+   "note": ""
+  }
+ ],
+ "evidence": {
+  "metrics": {
+   "sessions": 3567,
+   "years": 14.15,
+   "first": "2007-11-01",
+   "last": "2021-12-31",
+   "mean_excess_annual": 0.04700923754802453,
+   "gross_mean_excess_annual": 0.048355975681742464,
+   "cost_annual": 0.0013462762891570195,
+   "vol_annual": 0.0922300923040884,
+   "sharpe": 0.5096952239083978,
+   "sortino": 0.7110348102883621,
+   "t_hac": 2.1454065607999087,
+   "max_drawdown": 0.264269374646821,
+   "longest_underwater_sessions": 478,
+   "calmar": 0.17788378850500308,
+   "skew": -0.2996369882842173,
+   "kurtosis": 15.57292906976535,
+   "var_95_daily": -0.008670113078808805,
+   "cvar_95_daily": -0.014354856808081322,
+   "exposure": 0.806243791360318,
+   "turnover_annual": 6.5670165175826805,
+   "share_positive_years": 0.8,
+   "n_years_active": 15,
+   "top_year_share_of_pnl": 0.20391812082123884,
+   "by_year": {
+    "2007": -0.01895,
+    "2008": -0.1226,
+    "2009": 0.13321,
+    "2010": 0.11018,
+    "2011": 0.02095,
+    "2012": 0.08108,
+    "2013": 0.07779,
+    "2014": 0.0395,
+    "2015": 0.00488,
+    "2016": 0.0369,
+    "2017": 0.0916,
+    "2018": -0.06722,
+    "2019": 0.11495,
+    "2020": 0.05308,
+    "2021": 0.09792
+   },
+   "bps_per_night_held": 1.5671484153023216,
+   "bps_per_day_held": 0.5960536525858642,
+   "trades": 498,
+   "win_rate": 0.5803212851405622,
+   "avg_win": 0.09981620085877396,
+   "avg_loss": -0.05913740870951307,
+   "expectancy_per_trade": 0.03310675427288644,
+   "median_trade": 0.013118095025863663,
+   "profit_factor": 2.3339433041479403,
+   "max_consecutive_losses": 7,
+   "avg_segments_held": 251.92168674698794,
+   "sr_daily": 0.03210778111664294
+  },
+  "zeroed_weights": 0,
+  "leak": {
+   "ok": true,
+   "failures": [],
+   "dates_tested": 13,
+   "strict": true
+  },
+  "twins": {
+   "applicable": true,
+   "actual_annual": 0.04669929070786659,
+   "twin_mean_annual": 0.04528342693630199,
+   "twin_p95_annual": 0.059880334513050526,
+   "p_value": 0.41579210394802596,
+   "percentile": 58.45,
+   "n_twins": 2000,
+   "kind": "same trades, shifted in time"
+  },
+  "cost_stress": {
+   "mean_excess_annual": 0.04566250478894419,
+   "sharpe": 0.49510601937341386
+  },
+  "alpha": {
+   "alpha_annual": -0.016004099074053545,
+   "betas": [
+    0.452,
+    0.265
+   ],
+   "alpha_t": -1.979468218338659,
+   "r2": 0.8818744255776265,
+   "benchmarks": [
+    "SPY",
+    "IEF"
+   ]
+  },
+  "bootstrap": {
+   "mean_annual": [
+    0.004166439051845064,
+    0.09044271023728113
+   ],
+   "sharpe": [
+    0.045862057767419244,
+    1.0268784611153616
+   ],
+   "p_mean_le_0": 0.0145
+  },
+  "drawdown_1y": {
+   "p50": 0.06763845288309017,
+   "p95": 0.16012001524969605,
+   "p99": 0.2016927727340671
+  },
+  "psr": 0.9715878635574561,
+  "slices": {
+   "development": {
+    "first": "2007-11-01",
+    "last": "2015-12-31",
+    "years": 8.16,
+    "mean_excess_annual": 0.04162255732972105,
+    "sharpe": 0.4066123445238226,
+    "t_hac": 1.3365364910324877,
+    "max_drawdown": 0.264269374646821,
+    "trades": 304,
+    "win_rate": 0.5427631578947368,
+    "expectancy_per_trade": 0.024380100966399428,
+    "exposure": 0.824087167212211
+   },
+   "validation": {
+    "first": "2016-01-04",
+    "last": "2021-12-31",
+    "years": 6.0,
+    "mean_excess_annual": 0.05433883022097752,
+    "sharpe": 0.711797268543984,
+    "t_hac": 1.8049311068270102,
+    "max_drawdown": 0.16910187612362737,
+    "trades": 210,
+    "win_rate": 0.6095238095238096,
+    "expectancy_per_trade": 0.03929133139766075,
+    "exposure": 0.7819645188576758
+   },
+   "post_publication": {
+    "first": "2017-01-03",
+    "last": "2021-12-31",
+    "years": 5.0,
+    "mean_excess_annual": 0.057642853394170496,
+    "sharpe": 0.7229818591968408,
+    "t_hac": 1.6760558291190468,
+    "max_drawdown": 0.1691018761236266,
+    "trades": 181,
+    "win_rate": 0.6298342541436464,
+    "expectancy_per_trade": 0.03771600657871277,
+    "exposure": 0.7859827937673952
+   }
+  },
+  "neighbours": [
+   {
+    "label": "equal capital instead of equal risk (each sleeve 1/11)",
+    "params": {
+     "weighting": "equal_capital"
+    },
+    "mean_excess_annual": 0.05335664591915516,
+    "sharpe": 0.46374978156860325,
+    "t_hac": 1.9894985393281281,
+    "sr_daily": 0.02921349029978689,
+    "trades": 498,
+    "years": 14.15
+   },
+   {
+    "label": "adding the CONTESTED catalog signals whose data is held (XA04, XA06, XA07, XA13, XA16, XA21, XA22, XA24, XA25)",
+    "params": {
+     "extra_sleeves": [
+      {
+       "id": "XA04",
+       "label": "sector momentum, 6 months",
+       "rule": "xs_momentum",
+       "funds": [
+        "XLB",
+        "XLE",
+        "XLF",
+        "XLI",
+        "XLK",
+        "XLP",
+        "XLU",
+        "XLV",
+        "XLY"
+       ],
+       "with_added_funds": false,
+       "months": 6,
+       "skip_months": 0,
+       "hold": 3,
+       "vol": 0.18
+      },
+      {
+       "id": "XA06",
+       "label": "Treasury-curve momentum, risk-neutral",
+       "rule": "curve_momentum_tilt",
+       "funds": [
+        "SHY",
+        "IEF",
+        "TLT"
+       ],
+       "months": 12,
+       "sessions": 252,
+       "vol": 0.065
+      },
+      {
+       "id": "XA07",
+       "label": "bond trend as an equity filter",
+       "rule": "bond_trend_filter",
+       "fund": "SPY",
+       "bond": "IEF",
+       "months": 12,
+       "vol": 0.15
+      },
+      {
+       "id": "XA13",
+       "label": "low beta, sector version",
+       "rule": "low_beta",
+       "funds": [
+        "XLB",
+        "XLE",
+        "XLF",
+        "XLI",
+        "XLK",
+        "XLP",
+        "XLU",
+        "XLV",
+        "XLY"
+       ],
+       "market": "SPY",
+       "sessions": 252,
+       "hold": 3,
+       "vol": 0.15
+      },
+      {
+       "id": "XA16",
+       "label": "volatility-managed exposure",
+       "rule": "vol_managed",
+       "funds": [
+        "SPY",
+        "QQQ",
+        "IWM",
+        "EFA",
+        "EEM",
+        "HYG",
+        "LQD"
+       ],
+       "vol": 0.15
+      },
+      {
+       "id": "XA21",
+       "label": "pre-holiday sessions",
+       "rule": "pre_holiday",
+       "funds": [
+        "SPY",
+        "QQQ",
+        "IWM",
+        "DIA"
+       ],
+       "vol": 0.15
+      },
+      {
+       "id": "XA22",
+       "label": "VIX level",
+       "rule": "vix_timing",
+       "fund": "SPY",
+       "sessions": 252,
+       "vol": 0.15
+      },
+      {
+       "id": "XA24",
+       "label": "one-month sector momentum",
+       "rule": "xs_momentum",
+       "funds": [
+        "XLB",
+        "XLE",
+        "XLF",
+        "XLI",
+        "XLK",
+        "XLP",
+        "XLU",
+        "XLV",
+        "XLY"
+       ],
+       "with_added_funds": false,
+       "months": 1,
+       "skip_months": 0,
+       "hold": 3,
+       "vol": 0.18
+      },
+      {
+       "id": "XA25",
+       "label": "LQD last month as an SPY timer",
+       "rule": "lead_timing",
+       "fund": "SPY",
+       "signal": "LQD",
+       "vol": 0.15
+      }
+     ]
+    },
+    "mean_excess_annual": 0.05337973492300124,
+    "sharpe": 0.6058482825577465,
+    "t_hac": 2.566817554645362,
+    "sr_daily": 0.03816485447341401,
+    "trades": 426,
+    "years": 14.15
+   },
+   {
+    "label": "monthly rebalancing only (each sleeve takes its state for the first session of the month)",
+    "params": {
+     "rebalance": "monthly"
+    },
+    "mean_excess_annual": 0.04487810725480615,
+    "sharpe": 0.4713288229735038,
+    "t_hac": 1.980949853935259,
+    "sr_daily": 0.02969092503153995,
+    "trades": 498,
+    "years": 14.15
+   },
+   {
+    "label": "without the six added ETFs (sleeves restricted to the 21 held funds)",
+    "params": {
+     "added_funds": []
+    },
+    "mean_excess_annual": 0.0598679188152895,
+    "sharpe": 0.615192881294829,
+    "t_hac": 2.5931500111378667,
+    "sr_daily": 0.03875350886293802,
+    "trades": 410,
+    "years": 14.15
+   }
+  ],
+  "dsr": {
+   "family": 0.570526854678328,
+   "n_family": 14,
+   "lab": 0.18337767228479185,
+   "n_lab": 241
+  }
+ },
+ "gates_version": "v2",
+ "fdr": {
+  "p": 0.41579210394802596,
+  "bh_q": 0.41579210394802596,
+  "holm_p": 0.41579210394802596,
+  "passes_fdr": false,
+  "batch_size": 1
+ }
+}
