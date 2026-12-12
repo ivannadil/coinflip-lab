@@ -311,7 +311,10 @@ account is not ACTIVE, blocked, or under $60,000 of equity. It sells only shares
 and CHECK, reports partial fills, the whole-share gap and the gap to the official close against the cost model (a rough
 check: Alpaca fills paper closing orders at its own quote), and reconciles what it holds with the account. Every mirror
 problem is a WARNING recorded as mirror health; none touches the paper book or the clean count. On a return to shadow
-it sells nothing: what it holds stays in the account until the owner closes it there.
+it sells nothing: what it holds stays in the account until the owner closes it there. An order Alpaca answers with an
+HTTP error, a 5xx included, is recorded as `rejected` and is final: it is never looked up again, so if Alpaca in fact
+accepted it behind that error, its shares stay in the account, the mirror never sells them, and the owner can see and
+close them in Alpaca's dashboard.
 
 Dry runs and replays use a recording mirror that plans the same way and never reads a key or sends anything.
 

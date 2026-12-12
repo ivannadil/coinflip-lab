@@ -2380,10 +2380,18 @@ class StockBot:
 
     def _paper_status(self, view) -> dict:
         """The paper book for `status`: each paper stage's sessions, orders and parity checks, and the current one's
-        equity and holdings."""
-        out = {"epochs": [], "current": None}
+        equity and holdings. A paper book that cannot be read is one status line (its error's type), never a failure
+        of `status`, which the weekly critic reads too."""
         if not self.paths.paper_db.exists():
-            return out
+            return {"epochs": [], "current": None}
+        try:
+            return self._read_paper_status(view)
+        except Exception as exc:  # noqa: BLE001 - a corrupt or unreadable paper.db must not take status down
+            log.warning("status: the paper book could not be read (%s)", type(exc).__name__)
+            return {"epochs": [], "current": None, "error": type(exc).__name__}
+
+    def _read_paper_status(self, view) -> dict:
+        out = {"epochs": [], "current": None}
         with contextlib.closing(paper_mod.PaperBook(self.paths.paper_db, readonly=True)) as book:
             for e in book.epochs():
                 n = e["epoch"]
@@ -2506,6 +2514,8 @@ def format_status(st: dict) -> str:
         else:
             lines.append(f"Paper book against the shadow book: matched on {cur.get('matched', 0)} of "
                          f"{cur.get('checked', 0)} session(s) checked")
+    if paper.get("error"):
+        lines.append(f"Paper book: var/stockbot/paper.db could not be read ({paper['error']})")
     m = st.get("mirror")
     if m is not None and st["rules"]:
         if not m.get("enabled"):

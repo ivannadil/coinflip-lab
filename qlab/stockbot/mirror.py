@@ -552,7 +552,10 @@ class Mirror:
                 if r["symbol"] in sells and r["bot_id"] in bot_ids and r["status"] not in OWN_FINAL \
                         and r["status"] not in FINAL_STATUSES:
                     self._time(day, now_fn)
-                    self._read_one(book, adapter, r)
+                    try:
+                        self._read_one(book, adapter, r)
+                    except Exception as exc:  # noqa: BLE001 - a lookup that fails stops the step: nothing is sent
+                        return self._lookup_failed(book, day, epoch, orders, r, exc, equity_prev)
         except _CutOff as cut:
             unsent = self._unsent_all(book, day, epoch, orders, cut.why, equity_prev=equity_prev)
             self._health(book, day, "send", False, cut.why)
@@ -597,6 +600,14 @@ class Mirror:
             if not self._insert(book, qty=it.qty, status="sending", why="", **row):
                 unsent.append({"side": it.side, "ticker": it.ticker, "why": WHY_ALREADY})
                 continue
+            try:                                       # the time again right before the call: the write may be slow
+                self._time(day, now_fn)
+            except _CutOff as cut:
+                cut_why = cut.why
+                self._update(book, it.client_order_id, status="not_sent", qty=0, why=cut_why)
+                unsent.append({"side": it.side, "ticker": it.ticker, "why": cut_why})
+                problems.append(f"{it.side} {it.ticker}: {cut_why}")
+                continue
             gap = (it.exact_qty - it.qty) if it.exact_qty is not None else 0.0
             try:
                 res = adapter.submit(MirrorOrder(it.ticker, it.side, it.qty, gap=gap, tif="cls",
@@ -620,6 +631,16 @@ class Mirror:
         _line("mirror: sent %d, not sent %d (%s)", len(sent), len(unsent),
               "; ".join(sorted({u["why"] for u in unsent}))[:300] or "nothing held back")
         return self._report("sent", intents=intents, sent=sent, not_sent=unsent)
+
+    def _lookup_failed(self, book, day, epoch, orders, r: dict, exc, equity_prev) -> dict:
+        """A failed look-up of an earlier order (step 5): the step stops, every order of the session gets a not_sent
+        row and `send` is not ok, with one warning. The earlier row is left as it was, still unconfirmed."""
+        error = str(exc)[:200] if isinstance(exc, AlpacaPaperError) else f"{type(exc).__name__}: {str(exc)[:160]}"
+        why = WHY_ACCOUNT_UNREACHABLE.format(error=error)
+        unsent = self._unsent_all(book, day, epoch, orders, why, equity_prev=equity_prev)
+        self._health(book, day, "send", False, f"looking up the earlier order {r['client_order_id']} failed: {why}")
+        _line("mirror: sent 0, not sent %d (%s)", len(unsent), why)
+        return self._report("stopped", why=why, not_sent=unsent)
 
     def _unreachable(self, book, day, epoch, orders, check: str, exc, equity_prev) -> dict:
         why = WHY_ACCOUNT_UNREACHABLE.format(error=str(exc)[:200])

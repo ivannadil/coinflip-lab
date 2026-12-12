@@ -283,6 +283,7 @@ Every mirror problem is a WARNING ("Alpaca paper mirror: ... on DATE") and never
 | "the stage record has a problem" (ERROR) | acts in shadow, the session not clean | restore `stage: shadow` in `config/stockbot.yaml`, or `var/stockbot/state.db` from the last backup if the table was edited; never edit `stage_events` by hand |
 | "Alpaca paper mirror: ... on DATE" (WARNING) | the paper book is not affected | read the detail; `Q stockbot mirror-check` shows the account (reads only) |
 | "Alpaca paper mirror refused its keys or address" (ERROR) | nothing was sent | check what `ops/set-secret.sh` stored: only a paper key (PK...) is ever used |
+| a mirror order `rejected` with "Alpaca refused it (HTTP 5xx)" | recorded as refused and final: never looked up again | if Alpaca's dashboard shows that order filled after all, the mirror never sells those shares; close them there |
 
 ## Uninstall everything
 
