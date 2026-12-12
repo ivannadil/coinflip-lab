@@ -24,7 +24,7 @@ PRICE_FIELDS = ("o", "h", "l", "c")
 @dataclass
 class Panel:
     sessions: pd.DatetimeIndex
-    fields: dict[str, pd.DataFrame]            # o, h, l, c (adjusted), v, raw_o, raw_c
+    fields: dict[str, pd.DataFrame]            # o, h, l, c (adjusted), v, raw_o, raw_c, dividend (cash, ex-date)
     aux: dict[str, pd.Series] = field(default_factory=dict)  # VIX (close), RF (annual, decimal)
 
     @property
@@ -78,7 +78,7 @@ def build_panel(symbols: list[str], start: str | None = None, end: str | None = 
     hi = min(pd.Timestamp(end), last) if end else last
     sess = cal.sessions(lo, hi)
 
-    cols: dict[str, dict[str, pd.Series]] = {k: {} for k in (*PRICE_FIELDS, "v", "raw_o", "raw_c")}
+    cols: dict[str, dict[str, pd.Series]] = {k: {} for k in (*PRICE_FIELDS, "v", "raw_o", "raw_c", "dividend")}
     for sym, f in frames.items():
         f = f.reindex(sess)
         factor = f["adj_close"] / f["close"]
@@ -89,6 +89,8 @@ def build_panel(symbols: list[str], start: str | None = None, end: str | None = 
         cols["v"][sym] = f["volume"]
         cols["raw_o"][sym] = f["open"]
         cols["raw_c"][sym] = f["close"]
+        # cash per share on the ex-date, as stored (card H042's XA09 reads it); data only, never a price
+        cols["dividend"][sym] = f["dividend"] if "dividend" in f.columns else pd.Series(np.nan, index=sess)
     fields = {k: pd.DataFrame(v, index=sess) for k, v in cols.items()}
 
     aux: dict[str, pd.Series] = {}

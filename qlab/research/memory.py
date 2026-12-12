@@ -185,7 +185,7 @@ def daily_returns(idea: str, db: Path | None = None, root: Path | None = None) -
         from ..backtest.engine import CostModel, run_backtest
         from ..strategies import incubator
         from . import cards
-        from .runner import panel_for
+        from .runner import scored_panel
         rec = find(idea, db, root)
         card = cards.find(idea)
         strategy = incubator.make(card.meta["strategy"], card.meta.get("params") or {})
@@ -194,7 +194,7 @@ def daily_returns(idea: str, db: Path | None = None, root: Path | None = None) -
         else:
             end = (pd.Timestamp(config.LOCKBOX_START) - pd.Timedelta(days=1)).date().isoformat()
             why = f"before {config.LOCKBOX_START} only (its lockbox was never opened)"
-        panel = panel_for(strategy, [], end)
+        strategy, panel = scored_panel(strategy, [], end)    # a history-reading card: its own scored window
         wn, wd = strategy.weights(panel)
         res = run_backtest(wn, wd, panel, CostModel())
         return res.daily_excess, f"the card's baseline recomputed by the engine, {why}; not a new trial"

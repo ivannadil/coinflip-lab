@@ -150,6 +150,26 @@ def cmd_noise_stocks(args) -> int:
     return 0 if out["ok"] else 1
 
 
+def cmd_noise_stacks(args) -> int:
+    """The stack noise test (research/drafts/stack-1/RULES-V2.md, item 9): no-edge stacks built as Stack 1 (card H042)
+    through gates v2 (always: it calibrates v2 for stacks), one progress line a stack; a stopped run continues where
+    it stopped. `--stacks` sets this handler itself (see main), so cmd_noise is unchanged."""
+    from .research import stack_noise
+    from .research.runner import PipelineError
+    if getattr(args, "stocks", False) or getattr(args, "twins", None) is not None:
+        print("  --stacks takes only --n (--stocks and --twins are for the stock noise test)")
+        return 2
+    try:
+        out = stack_noise.run(n=args.n)
+    except PipelineError as exc:
+        print(f"  refused: {exc}")
+        return 1
+    print(json.dumps({k: v for k, v in out.items() if k != "rows"}, indent=1, default=str))
+    print(f"  report: research/reports/{out.get('name', stack_noise.NAME)}.md"
+          + ("" if out.get("official", True) else " (a trial setting: not the calibration, nothing in the ledger)"))
+    return 0 if out["ok"] else 1
+
+
 def cmd_promote(args) -> int:
     from .research import promote, runner
     if args.seal:
@@ -388,6 +408,8 @@ def main(argv: list[str] | None = None) -> int:
 
     n = sub.add_parser("noise-test", help="calibrate the gates on strategies with no edge")
     n.add_argument("--n", type=int, default=200)
+    n.add_argument("--stacks", action="store_const", dest="fn", const=cmd_noise_stacks,
+                   help="gates v2 on no-edge stacks built as Stack 1, card H042 (research/drafts/stack-1/RULES-V2.md)")
     n.add_argument("--stocks", action="store_true",
                    help="the stock gates instead: no-edge top-200 stock rules (research/drafts/stock-gates/SPEC.md)")
     n.add_argument("--twins", type=int, default=None, help="stock-swap twins a rule, with --stocks (default 100)")

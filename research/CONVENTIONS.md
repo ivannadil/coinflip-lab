@@ -36,6 +36,10 @@ Positions change only at the open (start of a day segment) or the close (start o
 - 1.5 basis points of traded value per side (0.5 spread + 1.0 slippage), charged on the absolute change in
   each symbol's weight between consecutive segments, at the segment where the new weight starts.
 - The first position of a test pays an entry cost; no exit cost is charged for a position still open at the end.
+- 2026-12-12 (card H042, rule R8): USO, DBA, UUP, FXY, TIP and BWX cost 10 basis points per side, half of an 18 bp
+  quoted spread plus 1 bp of slippage, because no spread history from 2007 on was found for them. The engine's
+  default `CostModel` carries them in `per_symbol_bps` (`engine.ADDED_FUND_BPS`), so every card that trades them pays
+  it. Every other symbol stays at 1.5 bp. Doubled costs (G4) double these too: 20 bp.
 
 ## Test period
 - A test starts at the first date on which every symbol the strategy trades has data.

@@ -45,12 +45,92 @@ def panel_for(strategy, benchmarks: list[str], end: str | None) -> Panel:
     return panel.window(start, panel.sessions[-1])
 
 
+# ------------------------------------------------------------------ strategies that read history (opt-in)
+# A strategy that sets `reads_history = True` (card H042, R2 and R9) reads every series from its first stored row,
+# before the date panel_for would cut at, and is scored only on its own window. It gives score_start(panel), its first
+# scored session S*, and accepts weights(panel, start=...): nothing held before `start`. Every other strategy takes the
+# v1 path below unchanged (scored_panel returns it and panel_for's panel).
+class HistoryView:
+    """A history-reading strategy seen through a scored window. weights(p) runs the strategy on the stored history
+    before p's first session joined to p, and returns p's sessions only: so the scramble test (G0) changes only data on
+    or after each tested decision, never the history, and the engine, twins, costs, alpha and slices see the window
+    alone. `hold_from` is the first session the strategy may hold (its S*, or its baseline's for a neighbour).
+    Everything else (symbols, params, describe, ...) is the strategy's own."""
+
+    def __init__(self, strategy, history: Panel, hold_from=None):
+        self.strategy = strategy
+        self.history = history
+        self.hold_from = None if hold_from is None else pd.Timestamp(hold_from)
+
+    def __getattr__(self, name):
+        if name in ("strategy", "history", "hold_from") or name.startswith("__"):
+            raise AttributeError(name)
+        return getattr(self.strategy, name)
+
+    def joined(self, panel: Panel) -> Panel:
+        """The stored history before panel's first session, then panel."""
+        h = self.history
+        keep = h.sessions[h.sessions < panel.sessions[0]] if len(panel.sessions) else h.sessions
+        if not len(keep):
+            return panel
+        fields = {k: pd.concat([h.fields[k].loc[keep], v]) for k, v in panel.fields.items()}
+        aux = {k: pd.concat([h.aux[k].loc[keep], v]) if k in h.aux else v.reindex(keep.append(panel.sessions))
+               for k, v in panel.aux.items()}
+        return Panel(keep.append(panel.sessions), fields, aux)
+
+    def _cut(self, out, panel: Panel):
+        return tuple(df.reindex(panel.sessions) for df in out)
+
+    def weights(self, panel: Panel):
+        kw = {} if self.hold_from is None else {"start": self.hold_from}
+        return self._cut(self.strategy.weights(self.joined(panel), **kw), panel)
+
+    def null_weights(self, panel: Panel, rng: np.random.Generator):
+        out = self.strategy.null_weights(self.joined(panel), rng)
+        return None if out is None else self._cut(out, panel)
+
+
+def scored_panel(strategy, benchmarks: list[str], end: str | None, hold_from=None, score_from=None):
+    """(strategy, panel) for a run to evaluate.
+
+    A v1 strategy: itself and panel_for(strategy, benchmarks, end), exactly as before (hold_from and score_from are
+    not used). A strategy with reads_history: build_panel over its symbols and the benchmarks, from the earliest
+    stored row, cut at `end`. It may hold from S* = its score_start on that panel (or from `hold_from` if later: a
+    neighbour holds from its baseline's S*); the scored window runs from `score_from` (the lockbox: 2022-01-01; a
+    neighbour: its baseline's first session) or else from where it may hold, to `end`. It comes back in a HistoryView
+    that holds the stored history before the window."""
+    if not getattr(strategy, "reads_history", False):
+        return strategy, panel_for(strategy, benchmarks, end)
+    full = build_panel(sorted(set(strategy.symbols) | set(benchmarks)))
+    if end:
+        full = full.truncate(end)
+    hold = pd.Timestamp(strategy.score_start(full))
+    if hold_from is not None:
+        hold = max(hold, pd.Timestamp(hold_from))
+    first = pd.Timestamp(score_from) if score_from is not None else hold
+    window = full.window(first, full.sessions[-1])
+    if not len(window.sessions):
+        raise PipelineError(f"{strategy.name}: no session to score from {first.date()} to {full.sessions[-1].date()}")
+    history = full.truncate(window.sessions[0] - pd.Timedelta(days=1))
+    return HistoryView(strategy, history, hold_from=hold), window
+
+
+def neighbour_panel(baseline, baseline_panel: Panel, strategy, benchmarks: list[str], end: str | None):
+    """(strategy, panel) for a neighbour. A v1 card's neighbour: its own panel_for panel, as before. A history-reading
+    card's neighbour: scored on the baseline's window and holding from the baseline's S* (card H042: every neighbour
+    is scored on the baseline's window)."""
+    if isinstance(baseline, HistoryView):
+        return scored_panel(strategy, benchmarks, end, hold_from=baseline.hold_from,
+                            score_from=baseline_panel.sessions[0])
+    return strategy, panel_for(strategy, benchmarks, end)
+
+
 def benchmark_excess(panel: Panel, symbols: list[str]) -> np.ndarray:
     """Daily excess return of simply holding each benchmark, no costs."""
     cols = []
     for s in symbols:
         w = pd.DataFrame({s: 1.0}, index=panel.sessions)
-        cols.append(run_backtest(w, w, panel, CostModel(0.0, 0.0)).daily_excess.to_numpy())
+        cols.append(run_backtest(w, w, panel, CostModel(0.0, 0.0, {})).daily_excess.to_numpy())
     return np.column_stack(cols)
 
 
@@ -176,7 +256,7 @@ def run_prelock(hyp_id: str, rerun: bool = False) -> dict:
     costs = CostModel()
     strategy = make_strategy(card)
     benchmarks = list(meta.get("benchmarks") or strategy.symbols)
-    panel = panel_for(strategy, benchmarks, config.VALIDATION_END)
+    strategy, panel = scored_panel(strategy, benchmarks, config.VALIDATION_END)
     names = sorted(set(strategy.symbols) | set(benchmarks)) + ["VIX", "^IRX"]
     common = dict(hyp_id=hyp_id, family=meta["family"], strategy=meta["strategy"],
                   data_until=config.VALIDATION_END, data_fingerprint=store.dataset_fingerprint(names),
@@ -204,7 +284,7 @@ def run_prelock(hyp_id: str, rerun: bool = False) -> dict:
     for nb in meta.get("neighbors") or []:
         s2 = make_strategy(card, nb["params"])
         b2 = list(meta.get("benchmarks") or s2.symbols)
-        p2 = panel_for(s2, b2, config.VALIDATION_END)
+        s2, p2 = neighbour_panel(strategy, panel, s2, b2, config.VALIDATION_END)
         e2, _ = evaluate(s2, p2, b2, meta["null"], costs, full=False)
         row = {"label": nb["label"], "params": nb["params"],
                **{k: e2["metrics"][k] for k in ("mean_excess_annual", "sharpe", "t_hac", "sr_daily", "trades", "years")}}
@@ -292,7 +372,7 @@ def run_lockbox(hyp_id: str) -> dict:
     costs = CostModel()
     strategy = make_strategy(card)
     benchmarks = list(meta.get("benchmarks") or strategy.symbols)
-    panel = panel_for(strategy, benchmarks, None)
+    strategy, panel = scored_panel(strategy, benchmarks, None, score_from=config.LOCKBOX_START)
     wn, wd = strategy.weights(panel)
     res = run_backtest(wn, wd, panel, costs)
     lb = res.slice(config.LOCKBOX_START, None)
@@ -343,7 +423,7 @@ def refresh_derived(hyp_id: str, note: str) -> dict:
         raise PipelineError(f"{hyp_id}: card changed since the run")
     strategy = make_strategy(card)
     benchmarks = list(card.meta.get("benchmarks") or strategy.symbols)
-    panel = panel_for(strategy, benchmarks, config.VALIDATION_END)
+    strategy, panel = scored_panel(strategy, benchmarks, config.VALIDATION_END)
     wn, wd = strategy.weights(panel)
     res = run_backtest(wn, wd, panel, CostModel())
     x = res.daily_excess.to_numpy()

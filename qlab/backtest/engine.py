@@ -20,6 +20,12 @@ from .. import cal
 from ..data.panel import Panel
 
 
+# Per-side cost of the six funds added for card H042 (rule R8; research/CONVENTIONS.md, 2026-12-12): 10 bp, half of
+# an 18 bp quoted spread plus 1 bp of slippage, because their spreads from 2007 on are unknown. Every other symbol
+# keeps the default half_spread_bps + slippage_bps (1.5 bp).
+ADDED_FUND_BPS = {"USO": 10.0, "DBA": 10.0, "UUP": 10.0, "FXY": 10.0, "TIP": 10.0, "BWX": 10.0}
+
+
 @dataclass
 class CostModel:
     """Per-side trading cost as a fraction of traded value.
@@ -29,11 +35,13 @@ class CostModel:
         at all, so charging it is conservative).
     slippage_bps: allowance for the auction print moving against a retail order and
         for whole-share rounding.
+    per_symbol_bps: a symbol's own full per-side cost, replacing the two above; by default
+        ADDED_FUND_BPS. multiplier scales every cost (G4 doubles them all).
     """
 
     half_spread_bps: float = 0.5
     slippage_bps: float = 1.0
-    per_symbol_bps: dict[str, float] = field(default_factory=dict)
+    per_symbol_bps: dict[str, float] = field(default_factory=lambda: dict(ADDED_FUND_BPS))
     multiplier: float = 1.0
 
     def side_cost(self, symbol: str) -> float:
