@@ -43,6 +43,7 @@ ADDED = ["USO", "DBA", "UUP", "FXY", "TIP", "BWX"]
 SANDY_CLOSURES = (pd.Timestamp("2012-10-29"), pd.Timestamp("2012-10-30"))   # XA21: not holidays (announced too late)
 TRADING_DAYS = 252
 EPS = 1e-12          # float tolerance of R7's band and cap comparisons (a change of exactly 0.25% trades)
+CHANCE_MONTHS_MIN = 24     # chance stacks: a monthly sleeve's own decisions move at least 24 month-ends each way
 CALENDAR_SHIFT = (1, 252)   # chance stacks: a calendar sleeve's held pattern moves 1 to 252 sessions
 
 # The card's baseline params (H042, front matter), as the YAML loads them. tests/test_stack1_build.py checks that
@@ -271,6 +272,7 @@ class _Data:
         raw = panel.fields.get("raw_c")
         self.raw = raw.reindex(columns=symbols).to_numpy(dtype=float) if raw is not None else np.full((T, len(symbols)), np.nan)
         div = panel.fields.get("dividend")
+        self.has_dividends = div is not None                          # XA09 refuses a panel without the field
         dv = div.reindex(columns=symbols).to_numpy(dtype=float) if div is not None else np.zeros((T, len(symbols)))
         self.div = np.where(np.isfinite(dv), dv, 0.0)                     # no record = no dividend that day
         mp = cal.month_positions(sess)
@@ -367,6 +369,9 @@ def _plan(d: _Data, s: Sleeve):
         av = okm & _lag(okm, p["from_months"])
         return av, av.sum(axis=1) >= 2
     if r == "dividend_yield":
+        if not d.has_dividends:
+            _bad(f"sleeve {s.id} reads dividends, and this panel carries no dividend field: it fails closed rather "
+                 "than read no record as no dividend (the build review's NOTE 4)")
         m = p["months"]
         a_pos = np.full(n_me, -1)
         if m < n_me:
@@ -430,9 +435,8 @@ def _plan(d: _Data, s: Sleeve):
     raise AssertionError(r)
 
 
-def _decide(d: _Data, s: Sleeve, j: int, av: np.ndarray, draw, cache: dict) -> np.ndarray:
-    """The sleeve's weights over its funds for the month after decision j (a live decision). `draw` is None for the
-    card's rule, or this decision's chance draws (chance stacks)."""
+def _decide(d: _Data, s: Sleeve, j: int, av: np.ndarray, cache: dict) -> np.ndarray:
+    """The sleeve's weights over its funds for the month after decision j (a live decision), by the card's rule."""
     p, f, r = s.spec, s.funds, s.rule
     me = d.me
     b = me[j]
@@ -443,18 +447,15 @@ def _decide(d: _Data, s: Sleeve, j: int, av: np.ndarray, draw, cache: dict) -> n
         n = len(idx)
         cash = d.RF(a, b)
         for i in idx:
-            take = (draw[i] < 0.5) if draw is not None else (d.R(f[i], a, b) - cash > 0.0)
-            if take:
+            if d.R(f[i], a, b) - cash > 0.0:
                 w[i] = 1.0 / n
         return w
     if r == "xs_momentum":
         a, e = me[j - p["months"]], me[j - p["skip_months"]]
-        score = draw if draw is not None else {i: d.R(f[i], a, e) for i in idx}
+        score = {i: d.R(f[i], a, e) for i in idx}
         return _pick(f, idx, score, p["hold"])
     if r == "long_reversal":
         a, e = me[j - p["from_months"]], me[j - p["to_months"]]
-        if draw is not None:
-            return _pick(f, idx, draw, p["hold"])
         score = {}
         for i in idx:
             k = d.k(f[i])
@@ -463,8 +464,6 @@ def _decide(d: _Data, s: Sleeve, j: int, av: np.ndarray, draw, cache: dict) -> n
             score[i] = math.log(mean / d.P[b, k])
         return _pick(f, idx, score, p["hold"])
     if r == "dividend_yield":
-        if draw is not None:
-            return _pick(f, idx, draw, p["hold"])
         a = me[j - p["months"]]
         score = {}
         for i in idx:
@@ -472,8 +471,6 @@ def _decide(d: _Data, s: Sleeve, j: int, av: np.ndarray, draw, cache: dict) -> n
             score[i] = float(d.div[a + 1:b + 1, k].sum()) / float(d.raw[b, k])
         return _pick(f, idx, score, p["hold"])
     if r == "same_month_seasonality":
-        if draw is not None:
-            return _pick(f, idx, draw, p["hold"])
         score = {}
         for i in idx:
             k = d.k(f[i])
@@ -487,16 +484,10 @@ def _decide(d: _Data, s: Sleeve, j: int, av: np.ndarray, draw, cache: dict) -> n
             score[i] = float(np.mean(vals))
         return _pick(f, idx, score, p["hold"])
     if r == "slope_timing":
-        if draw is not None:
-            w[0] = 1.0 if draw < 0.5 else 0.0
-            return w
         spread = cache.setdefault(("spread", p["spread"]), d.series(p["spread"]))
         w[0] = 1.0 if spread[b - p["lag_sessions"]] > float(p["threshold"]) else 0.0
         return w
     if r == "bill_rate_timing":
-        if draw is not None:
-            w[0] = 1.0 if draw < 0.5 else 0.0
-            return w
         m = p["months"]
         now = Fraction(float(d.rf_level[b]))
         before = sum(Fraction(float(d.rf_level[me[j - q]])) for q in range(1, m + 1)) / m
@@ -612,6 +603,25 @@ def _calendar_full(s: Sleeve) -> np.ndarray:
             _PRE_HOLIDAY[key] = _pre_holiday_full(full)
         return _PRE_HOLIDAY[key]
     raise AssertionError(s.rule)
+
+
+def shift_decisions(dec: np.ndarray, decided: np.ndarray, rng: np.random.Generator, sid: str) -> np.ndarray:
+    """A monthly sleeve's chance version (the stack noise test, RULES-V2 item 9; the build review's SHOULD FIX 1,
+    option a). The sleeve's own decisions at the month-ends on or after P0 (`decided`, a run to the panel's last
+    month-end) are rolled in time by k of those month-ends, k drawn once from rng, uniformly from CHANCE_MONTHS_MIN to
+    n - CHANCE_MONTHS_MIN (n = their number), so no decision lands within two years of its own month either way. The
+    sleeve keeps the card's holding sizes, how much of the time it is invested, how long it keeps a choice and how
+    much it trades (apart from the one seam where the roll wraps around); only the timing goes. A moved decision can
+    name a fund outside that month's choice set, which is allowed: every fund can be held from P0 (R2)."""
+    pos = np.flatnonzero(decided)
+    n = len(pos)
+    if n < 2 * CHANCE_MONTHS_MIN + 1:
+        _bad(f"sleeve {sid}: {n} month-ends from P0 are too few for a chance version (it moves each decision at "
+             f"least {CHANCE_MONTHS_MIN} month-ends)")
+    k = int(rng.integers(CHANCE_MONTHS_MIN, n - CHANCE_MONTHS_MIN + 1))
+    out = dec.copy()
+    out[pos] = np.roll(dec[pos], k, axis=0)
+    return out
 
 
 # ====================================================================================================== R7
@@ -741,11 +751,13 @@ class CrossAssetStack(Strategy):
         return {s.id: list(s.funds) for s in self._sleeves}
 
     def chance_stack(self, seed: int) -> "CrossAssetStack":
-        """The same stack with every sleeve's information replaced by chance (the stack noise test, RULES-V2 item 9):
-        random scores for the ranking sleeves, a coin flip per fund per decision for time-series momentum, a coin flip
-        per decision for the timers, and the calendar sleeves' held pattern shifted by a random whole number of
-        sessions (1 to 252). Shares, funds, choice sets, decision dates, holding sizes, band, costs and S* are this
-        stack's. The draws come from numpy default_rng([seed, sleeve position]) and repeat exactly on every call."""
+        """The same stack with every sleeve's timing replaced by chance (the stack noise test, RULES-V2 item 9): each
+        monthly sleeve's own decisions rolled in time by an independent random number of month-ends, at least
+        CHANCE_MONTHS_MIN each way (shift_decisions), and each calendar sleeve's held pattern by a random whole number
+        of sessions (CALENDAR_SHIFT). So each sleeve keeps the card's holding sizes, exposure, run lengths and turnover,
+        and loses its timing (the build review's SHOULD FIX 1: fresh coin flips every month held the timers half the
+        time and traded half as much again). Shares, funds, decision dates, band, costs and S* are this stack's. The
+        shifts come from numpy default_rng([seed, sleeve position]) and repeat exactly on every call."""
         bad = [s.id for s in self._sleeves if s.rule not in CHANCE_RULES]
         if bad:
             _bad(f"no chance version for sleeves {bad} (only the baseline's eleven rules have one)")
@@ -873,15 +885,13 @@ class CrossAssetStack(Strategy):
             else:
                 av, has = plans[s]
                 live = has & (d.me >= p0)
-                draws = None
-                if rng is not None:
-                    draws = rng.random(len(d.me)) if F == 1 and s.rule in ("slope_timing", "bill_rate_timing") \
-                        else rng.random((len(d.me), F))
                 if s.rule == "vol_managed":
                     cache["vol_managed", s.id] = _vol_managed_tables(d, s, av)
                 dec = np.zeros((len(d.me), F))
                 for j in np.flatnonzero(live):
-                    dec[j] = _decide(d, s, int(j), av[j], None if draws is None else draws[j], cache)
+                    dec[j] = _decide(d, s, int(j), av[j], cache)
+                if rng is not None:                  # a chance stack: the card's own decisions, moved in time
+                    dec = shift_decisions(dec, d.me >= p0, rng, s.id)
                 jt = np.searchsorted(d.me, np.arange(d.T), side="right") - 1     # latest decision at or before t
                 target = np.where((jt >= 0)[:, None], dec[np.maximum(jt, 0)], 0.0)
                 wd = np.zeros_like(target)

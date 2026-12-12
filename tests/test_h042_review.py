@@ -91,10 +91,6 @@ def test_the_card_stack_on_the_trend_world_is_what_the_finding_says():
     assert exposure > 0.9 and turnover < 6.0
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "SHOULD FIX 1 (research/audits/h042-build-review.md): CrossAssetStack.chance_stack draws a fresh coin flip or "
-    "random score at every decision, so a chance stack holds the timers and XA01/XA02 half the time and changes its "
-    "rankings almost every month, whatever the card stack does. Its exposure and turnover are not the card stack's."))
 def test_chance_stacks_keep_the_card_stacks_exposure_and_turnover():
     # RULES-V2 item 9: "no-edge stacks built exactly as a real stack would be". On a world where every card signal
     # is persistent, a chance stack that keeps the holding pattern and removes only the timing must be about as
@@ -136,10 +132,6 @@ def v2_sandbox(tmp_path, monkeypatch):
     return tmp_path
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "SHOULD FIX 2 (research/audits/h042-build-review.md): runner.run_prelock judges a `gates: v2` card by v2 and "
-    "records its counted trial with no check that the v2 noise tests (funds, stocks, stacks) have passed; "
-    "`qlab research run --all` would spend H042's one run today."))
 def test_a_gates_v2_card_is_refused_until_the_v2_noise_tests_pass(v2_sandbox):
     # Card H042, Tombstone: "The counted run waits until the fresh noise tests (funds, stocks and stacks) each pass
     # at most 5% of no-edge strategies. If any test does not, the card waits for the owner." This sandbox holds no
@@ -151,10 +143,6 @@ def test_a_gates_v2_card_is_refused_until_the_v2_noise_tests_pass(v2_sandbox):
 # =====================================================================================================================
 # NOTE 4: a panel without the dividend field reads as "no dividends" instead of failing closed
 # =====================================================================================================================
-@pytest.mark.xfail(strict=True, reason=(
-    "NOTE 4 (research/audits/h042-build-review.md): _Data reads a panel without `dividend` as zero dividends, so "
-    "XA09 silently holds EEM (the earliest ticker of three equal yields) every month instead of failing closed. "
-    "The counted run's panel always carries the field (build_panel), so the run itself is not affected."))
 def test_xa09_fails_closed_on_a_panel_without_dividends():
     p = trend_world()
     fields = {k: v for k, v in p.fields.items() if k != "dividend"}

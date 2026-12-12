@@ -311,6 +311,7 @@ def verdict_gates(home: Path, stage: str) -> list:
 
 def test_the_fund_runner_passes_the_cards_gate_set_through(fund_lab, monkeypatch):
     card, home = fund_lab
+    monkeypatch.setattr(runner, "check_v2_in_force", lambda: None)   # the noise tests' lock: its own tests below
     calls, real = [], gates.pre_lockbox_funds
 
     def spy(ev, t_hurdle, **kw):
@@ -370,6 +371,7 @@ def test_the_fund_runner_refuses_a_bad_gates_field_before_anything_is_recorded(f
 # ===================================================================================================== the stock runner
 def test_the_stock_runner_passes_gates_v2_through(sandbox, monkeypatch):
     state, tmp = sandbox
+    monkeypatch.setattr(runner, "check_v2_in_force", lambda: None)   # the noise tests' lock: its own tests below
     calls = []
 
     def spy(ev, t_hurdle, **kw):
@@ -406,6 +408,37 @@ def test_a_stock_card_without_the_field_takes_exactly_the_v1_call(sandbox, monke
     assert all("gates_version" not in x for x in json.loads(row[0]))
     md = (tmp / "research" / "reports" / "H950" / "prelock.md").read_text()
     assert f"**Gates:** {gates.GATES_VERSION_NOTES['v1']}." in md
+
+
+def test_the_stock_runner_refuses_a_v2_card_until_the_v2_noise_tests_pass(sandbox):
+    # The build review's SHOULD FIX 2 (research/audits/h042-build-review.md): v2 is in force only after its three
+    # noise tests pass; this sandbox holds none, so the run is refused before anything is recorded.
+    state, tmp = sandbox
+    state["card"] = cards.Card(state["card"].path, stock_meta(neighbors=[], gates="v2"), "body")
+    with pytest.raises(runner.PipelineError, match="gates v2 is not in force yet"):
+        stock_runner.run_prelock("H950", n_twins=20)
+    assert state["built"] == [] and state["snapshots"] == []
+    assert rows(tmp, "SELECT COUNT(*) FROM trials WHERE hyp_id='H950'") == [(0,)]
+
+
+def test_gates_v2_is_in_force_only_when_all_three_noise_tests_passed(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "RESEARCH", tmp_path / "research")
+    reports = tmp_path / "research" / "reports"
+    reports.mkdir(parents=True)
+    with pytest.raises(runner.PipelineError, match="noise_test_v2 \\(no result\\)"):
+        runner.check_v2_in_force()
+    for name in runner.V2_NOISE_REPORTS:
+        (reports / f"{name}.json").write_text(json.dumps({"ok": True, "official": True}))
+    runner.check_v2_in_force()                                          # all three passed: in force
+    for bad in ({"ok": False, "official": True}, {"ok": True, "official": False}, {"official": True}):
+        (reports / "noise_test_stacks_v2.json").write_text(json.dumps(bad))
+        with pytest.raises(runner.PipelineError, match="noise_test_stacks_v2"):
+            runner.check_v2_in_force()
+    (reports / "noise_test_stacks_v2.json").write_text(json.dumps({"ok": True}))    # no "official" key: its name
+    runner.check_v2_in_force()                                          # alone marks the approved setting
+    (reports / "noise_test_v2.json").write_text("not json")
+    with pytest.raises(runner.PipelineError, match="noise_test_v2 \\(no result\\)"):
+        runner.check_v2_in_force()
 
 
 def test_the_stock_runner_refuses_a_bad_gates_field_before_anything_is_recorded(sandbox):

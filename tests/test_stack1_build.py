@@ -849,15 +849,15 @@ def test_the_hook_scrambles_only_the_window_and_still_exposes_a_stack_that_peeks
         assert np.array_equal(view.weights(p1)[1].iloc[:pos + 1].to_numpy(), w0.iloc[:pos + 1].to_numpy())
     real = stack1._decide
 
-    def peek(d, s, j, av, draw, cache):                    # XA01 reads the close of the session AFTER ME(m)
-        if s.rule == "ts_momentum" and draw is None and d.me[j] + 1 < d.T:
+    def peek(d, s, j, av, cache):                          # XA01 reads the close of the session AFTER ME(m)
+        if s.rule == "ts_momentum" and d.me[j] + 1 < d.T:
             a, b = d.me[j - s.spec["months"]], d.me[j] + 1
             w = np.zeros(len(s.funds))
             for i in np.flatnonzero(av):
                 if d.R(s.funds[i], a, b) - d.RF(a, b) > 0:
                     w[i] = 1.0 / len(np.flatnonzero(av))
             return w
-        return real(d, s, j, av, draw, cache)
+        return real(d, s, j, av, cache)
 
     monkeypatch.setattr(stack1, "_decide", peek)
     w0 = view.weights(window)[1]
@@ -1016,7 +1016,8 @@ def test_run_prelock_and_lockbox_score_a_history_card_on_its_window(sandbox):
     assert ledger.count_trials(con, "test_history") == 3
     ledger.set_status(con, "T042", "PASSED_PRE_LOCKBOX", "forced, to test the lockbox path")
     out = runner.run_lockbox("T042")
-    assert out["data"]["first"] == "2022-01-03" and out["evidence"]["full_history"]["first"] == "2022-01-03"
+    # one continuous run from S*, sliced at the lockbox, as for every card (the build review's NOTE 2)
+    assert out["data"]["first"] == "2022-01-03" and out["evidence"]["full_history"]["first"] == "2006-01-03"
     con.close()
 
 
@@ -1083,46 +1084,55 @@ def test_xa09_scale_check():
 # =====================================================================================================================
 # The stack noise test (RULES-V2, item 9)
 # =====================================================================================================================
-def test_chance_stacks_keep_everything_but_the_information(panel):
+def test_chance_stacks_keep_everything_but_the_timing(panel):
+    # The stack noise test's chance stacks (RULES-V2 item 9; the build review's SHOULD FIX 1, option a, 2026-12-12):
+    # each monthly sleeve holds the card's own decisions, rolled in time by k month-ends, k drawn from
+    # default_rng([seed, position]).integers(24, n - 24 + 1). The calendar sleeves are the next test's.
     base = make()
     st = base.chance_stack(123)
     assert st.symbols == base.symbols and st.shares == base.shares and st.params == base.params
     assert st.score_start(panel) == base.score_start(panel) and st.first_live(panel) == base.first_live(panel)
-    cs = base.choice_sets(panel)
-    a, b = st.sleeve_weights(panel), base.sleeve_weights(panel)
-    me = panel.sessions[(cal.month_positions(panel.sessions)["from_end"] == 1).to_numpy()]
-    nxt = {m: panel.sessions[panel.sessions.get_loc(m) + 1] for m in me[me >= ts("2007-10-31")][:-1]}
-    for sid in ("XA01", "XA02", "XA03", "XA05", "XA08", "XA09", "XA14", "XA11", "XA23"):
-        d_chance = a[sid][1]
-        for m, first in nxt.items():                       # each decision's month, from its first session
-            row, members = d_chance.loc[first], cs[sid].loc[m]
-            n = int(members.sum())
-            held = row[row > 0]
-            assert set(held.index) <= set(members[members].index), (sid, m)     # only the card's choice set
-            if sid in ("XA01", "XA02"):
-                assert set(np.round(held * n, 9)) <= {1.0}                      # 1/N slots, each a coin flip
-            elif sid in ("XA03", "XA05", "XA08") and n >= 2:
-                assert len(held) == math.ceil(n / 3) and np.allclose(held, 1 / math.ceil(n / 3))
-            elif sid == "XA09" and n >= 2:
-                assert held.tolist() == [1.0]
-            elif sid == "XA14" and n >= 2:
-                assert len(held) == min(3, n) and np.allclose(held, 1 / 3)
-            elif sid in ("XA11", "XA23"):
-                assert row.sum() in (0.0, 1.0)
-    # the coin flips really change the picks, and the same seed repeats them exactly
-    differs = sum(not np.array_equal(a[s][1].to_numpy(), b[s][1].to_numpy()) for s in a)
-    assert differs == 11
+    d = base._data(panel)
+    plans, p0 = base._plans(d), base._p0(d)
+    card = dict(zip([s.id for s in base.sleeves], base._sleeve_arrays(d, plans, p0)))
+    got = dict(zip([s.id for s in st.sleeves], st._sleeve_arrays(d, plans, p0)))
+    decided = d.me >= p0
+    n = int(decided.sum())
+    rows = d.me[decided][:-1] + 1          # day[first session of m+1] holds the decision at ME(m); the last is unseen
+    for pos, s in enumerate(base.sleeves):
+        if s.kind != "monthly":
+            continue
+        k = int(np.random.default_rng([123, pos]).integers(stack1.CHANCE_MONTHS_MIN, n - stack1.CHANCE_MONTHS_MIN + 1))
+        B, C = card[s.id][1][rows], got[s.id][1][rows]
+        for j in range(n - 1):
+            src = (j - k) % n
+            if src == n - 1:
+                continue                   # the decision at the panel's last month-end is held after the panel
+            assert np.array_equal(C[j], B[src]), (s.id, j, k)
+        # so the sleeve is invested as much of the time as the card's (up to the two rows not compared)
+        assert abs(C.sum(axis=1).mean() - B.sum(axis=1).mean()) <= 2.0 / (n - 1), s.id
+        assert not np.array_equal(C, B) or np.ptp(B, axis=0).max() == 0, s.id   # moved, unless it never changes
+    # the same seed repeats exactly; another seed moves something else
     again = base.chance_stack(123).sleeve_weights(panel)
-    assert all(np.array_equal(again[s][1].to_numpy(), a[s][1].to_numpy()) for s in a)
+    a = st.sleeve_weights(panel)
+    assert all(np.array_equal(again[x][1].to_numpy(), a[x][1].to_numpy()) for x in a)
     other = base.chance_stack(124).sleeve_weights(panel)
-    assert any(not np.array_equal(other[s][1].to_numpy(), a[s][1].to_numpy()) for s in a)
-    # timers: on in about half the live months
-    on = a["XA11"][1]["IEF"].loc[list(nxt.values())]
-    assert 0.3 < on.mean() < 0.7
-    # time-series momentum: one coin flip per fund per decision, not one per decision for every fund
-    held = [int((a["XA01"][1].loc[first] > 0).sum()) for first in nxt.values()]
-    ns = [int(cs["XA01"].loc[m].sum()) for m in nxt]
-    assert sum(0 < h < n for h, n in zip(held, ns)) > len(ns) / 2 and 0.4 < sum(held) / sum(ns) < 0.6
+    assert any(not np.array_equal(other[x][1].to_numpy(), a[x][1].to_numpy()) for x in a)
+
+
+def test_shift_decisions_rolls_only_the_decided_month_ends_by_24_or_more_each_way():
+    dec = np.arange(200, dtype=float).reshape(100, 2)
+    decided = np.r_[np.zeros(30, bool), np.ones(70, bool)]             # 70 month-ends from P0: k in 24..46
+    seen = set()
+    for seed in range(300):
+        out = stack1.shift_decisions(dec, decided, np.random.default_rng(seed), "XA99")
+        assert np.array_equal(out[:30], dec[:30])                       # before P0: untouched
+        k = int(np.flatnonzero(out[30:, 0] == dec[30, 0])[0])           # where the first decided row went
+        assert np.array_equal(out[30:], np.roll(dec[30:], k, axis=0))
+        seen.add(k)
+    assert min(seen) == 24 and max(seen) == 46
+    with pytest.raises(ValueError, match="too few"):
+        stack1.shift_decisions(dec[:78], decided[:78], np.random.default_rng(0), "XA99")   # 48 month-ends
 
 
 def test_chance_calendar_sleeves_are_the_card_pattern_shifted_whole_sessions(panel):

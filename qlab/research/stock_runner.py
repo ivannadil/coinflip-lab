@@ -40,6 +40,7 @@ from ..stocks.costs import StockCostModel
 from ..stocks.earnings_rules import PredictedEarningsWindow
 from . import cards, gates, league4, ledger
 from .league import LeagueError, _sr_daily
+from . import runner as _fund_runner
 from .runner import (PipelineError, _f, _pct, _report_dir, _write_report, card_gates_version, gates_kwargs, gates_lines,
                      ledger_gates)
 
@@ -353,6 +354,8 @@ def run_prelock(hyp_id: str, rerun: bool = False, n_twins: int = N_TWINS) -> dic
     card = cards.find(hyp_id)
     first, hurdle = check_card(card)
     version = card_gates_version(card)           # gates v2: the card's gate set, or PipelineError
+    if version == "v2":
+        _fund_runner.check_v2_in_force()         # v2 is in force only after its three noise tests pass
     strategy, neighbours = card_rules(card)
     code_sha = check_repository()
     check_data_committed()

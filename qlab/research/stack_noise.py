@@ -2,15 +2,18 @@
 edge, built exactly as Stack 1 (card H042) is built. Paper research only. `qlab noise-test --stacks [--n 200]`.
 
 Every stack is H042's baseline (the card's params, read from the committed card): the same eleven sleeves, shares,
-funds, choice sets, decision dates, holding sizes, band, costs and scored window (S* to 2021-12-31, with the stored
-history before it), with every sleeve's information replaced by chance (CrossAssetStack.chance_stack):
-  - random scores for the ranking sleeves (XA03, XA05, XA08, XA09, XA14);
-  - a coin flip per fund per decision for the time-series momentum sleeves (XA01, XA02);
-  - a coin flip per decision for the timers (XA11, XA23);
-  - for the calendar sleeves (XA15, XA20), the held pattern shifted in time by a random whole number of sessions
-    (1 to 252).
-Stack i draws from settings()[i]["seed"]: numpy.random.default_rng(0), integers(0, 10**9), stack by stack, fixed
-before the run.
+funds, decision dates, band, costs and scored window (S* to 2021-12-31, with the stored history before it), with
+every sleeve's timing replaced by chance (CrossAssetStack.chance_stack):
+  - each monthly sleeve (XA01, XA02, XA03, XA05, XA08, XA09, XA11, XA14, XA23) holds the card's own decisions,
+    rolled in time by an independent random number of month-ends, at least 24 each way (stack1.shift_decisions);
+  - each calendar sleeve (XA15, XA20) holds the card's pattern shifted by a random whole number of sessions (1 to
+    252).
+So each sleeve keeps the card's holding sizes, how much of the time it is invested, how long it keeps a choice and
+how much it trades, and loses only its timing. (Changed on 2026-12-12, before the first official run, on the build
+review's SHOULD FIX 1: the first version drew fresh coin flips and random scores every month, which held the timers
+half the time and traded half as much again as the card, leaning the test toward passing.) The generator reads the
+card's positions only, never a return. Stack i draws from settings()[i]["seed"]: numpy.random.default_rng(0),
+integers(0, 10**9), stack by stack, fixed before the run.
 
 Each stack is judged as H042's counted run judges the card, on one shared panel (runner.scored_panel): costs
 CostModel() (R8), the generic time-shift twins (runner.twins, kind "shift", 2,000 twins, seed i), doubled costs,
@@ -223,7 +226,9 @@ def run(n: int = N_STACKS, out_dir: Path | str | None = None, record: bool = Tru
                                                                    "last": rows[0].get("last")},
         "benchmarks": list(benchmarks),
         "settings": f"numpy.random.default_rng({SETTINGS_SEED}), stack by stack: seed integers(0, 10**9); each "
-                    "sleeve draws from default_rng([seed, its position in the stack])",
+                    "sleeve draws its shift from default_rng([seed, its position in the stack]): monthly sleeves "
+                    "integers(24, n - 24 + 1) month-ends (n = month-ends from P0), calendar sleeves integers(1, 253) "
+                    "sessions",
         "costs": "engine.CostModel(): 1.5 bp per side, 10 bp for USO, DBA, UUP, FXY, TIP and BWX (R8)",
         "seconds": round(time.time() - started, 1)}
     report = {**summary, "rows": rows}
@@ -265,10 +270,11 @@ def markdown(r: dict) -> str:
          "PAPER research: made-up stacks with no edge, scored on past prices. They calibrate rules v2's gates for "
          "stacks (research/drafts/stack-1/RULES-V2.md, item 9); they are not hypotheses and are not counted as "
          "trials.", "",
-         f"{r['n']} stacks built exactly as Stack 1 (card {r['card']}): its eleven sleeves, shares, funds, choice "
-         "sets, decision dates, holding sizes, band, costs and window, with every sleeve's information replaced by "
-         "chance (random scores for the ranking sleeves, a coin flip per fund per decision for time-series momentum, "
-         "a coin flip per decision for the timers, the calendar sleeves' pattern shifted by 1 to 252 sessions). "
+         f"{r['n']} stacks built exactly as Stack 1 (card {r['card']}): its eleven sleeves, shares, funds, decision "
+         "dates, holding sizes, band, costs and window, with every sleeve's timing replaced by chance: each monthly "
+         "sleeve holds the card's own decisions moved in time by a random 24 or more month-ends, each calendar "
+         "sleeve the card's pattern moved by 1 to 252 sessions, so each keeps the card's exposure and turnover and "
+         "loses its timing. "
          f"Scored {w.get('first', '?')} to {w.get('last', '?')}, each beside {r['n_twins']} time-shift twins; costs: "
          f"{r['costs']}, doubled for G4; gates {r['gates_version']}. Settings: {r['settings']}. Code {r['code_sha']}, "
          f"data {r['data_fingerprint']}.", "",

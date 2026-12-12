@@ -96,7 +96,7 @@ def scored_panel(strategy, benchmarks: list[str], end: str | None, hold_from=Non
     A v1 strategy: itself and panel_for(strategy, benchmarks, end), exactly as before (hold_from and score_from are
     not used). A strategy with reads_history: build_panel over its symbols and the benchmarks, from the earliest
     stored row, cut at `end`. It may hold from S* = its score_start on that panel (or from `hold_from` if later: a
-    neighbour holds from its baseline's S*); the scored window runs from `score_from` (the lockbox: 2022-01-01; a
+    neighbour holds from its baseline's S*); the scored window runs from `score_from` (a
     neighbour: its baseline's first session) or else from where it may hold, to `end`. It comes back in a HistoryView
     that holds the stored history before the window."""
     if not getattr(strategy, "reads_history", False):
@@ -222,6 +222,31 @@ def card_gates_version(card: cards.Card) -> str:
         raise PipelineError(f"{card.id}: {exc}") from exc
 
 
+V2_NOISE_REPORTS = ("noise_test_v2", "noise_test_stocks_v2", "noise_test_stacks_v2")   # funds, stocks, stacks
+
+
+def check_v2_in_force() -> None:
+    """Gates v2 is in force only after its three noise tests (funds, stocks, stacks) have each passed at the approved
+    setting, at most 5% of no-edge strategies (CLAUDE.md; research/drafts/stack-1/RULES-V2.md; card H042's
+    Tombstone). Each official run writes research/reports/<name>.json under exactly that name (any other setting
+    writes under another). PipelineError, raised before anything is recorded, unless all three exist and say ok. Both
+    runners call it for a `gates: v2` card (the build review's SHOULD FIX 2: `qlab research run --all` must not spend
+    a v2 card's one counted run early)."""
+    missing = []
+    for name in V2_NOISE_REPORTS:
+        path = config.RESEARCH / "reports" / f"{name}.json"
+        try:
+            rep = json.loads(path.read_text())
+        except (OSError, ValueError):
+            missing.append(f"{name} (no result)")
+            continue
+        if rep.get("ok") is not True or rep.get("official") is False:
+            missing.append(f"{name} (ok {rep.get('ok')!r}, official {rep.get('official', True)!r})")
+    if missing:
+        raise PipelineError("gates v2 is not in force yet: its three noise tests must each pass first (at most 5% of "
+                            "no-edge strategies); not passed: " + ", ".join(missing))
+
+
 def gates_kwargs(gates_version: str) -> dict:
     """The keyword arguments that pass a gate set to a gate function: none for v1, so that a v1 card's call takes
     each function's default (v1) with the arguments it always had (gates.pre_lockbox_stocks(ev, t_hurdle) exactly)."""
@@ -247,6 +272,8 @@ def run_prelock(hyp_id: str, rerun: bool = False) -> dict:
     if not cards.is_committed(card.path):
         raise PipelineError(f"{hyp_id}: commit the card before testing it (the commit proves the rules came first)")
     version = card_gates_version(card)
+    if version == "v2":
+        check_v2_in_force()                  # before anything is recorded
     con = ledger.connect()
     meta = card.meta
     ledger.upsert_hypothesis(con, hyp_id, meta["title"], meta["family"], str(card.path.relative_to(config.ROOT)))
@@ -372,7 +399,10 @@ def run_lockbox(hyp_id: str) -> dict:
     costs = CostModel()
     strategy = make_strategy(card)
     benchmarks = list(meta.get("benchmarks") or strategy.symbols)
-    strategy, panel = scored_panel(strategy, benchmarks, None, score_from=config.LOCKBOX_START)
+    # One continuous run from the card's first scored session, sliced at the lockbox, as for every card (the build
+    # review's NOTE 2): the lockbox's first night counts and only the change in weight pays. A history-reading card's
+    # panel starts at S* (scored_panel), with its stored history before it.
+    strategy, panel = scored_panel(strategy, benchmarks, None)
     wn, wd = strategy.weights(panel)
     res = run_backtest(wn, wd, panel, costs)
     lb = res.slice(config.LOCKBOX_START, None)
