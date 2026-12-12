@@ -1,6 +1,14 @@
 # Project status
 
-Last updated: 2026-12-05, about 09:40 Pacific, by the options-bot session. On the owner's request of 2026-12-04 and
+Last updated: 2026-12-11, about 16:30 Pacific, by the weekly research sprint (run Friday after the close as the sprint
+of Saturday 12-12; write-up `reports/weekly/2026-12-11.md`). **The live week was clean on all three sides; D09 reached
+ten clean sessions; four new cards (H038 exits, H039 carry, H040 trend-guarded modelled put-writing, H041 the owner's
+stack) were run in one batch and all were rejected; O03, a weekly put spread for the options bot, is registered
+forward-only.** On the owner's words in the sprint's chat ("i want something that works", downloads "Yes, all of it",
+"Keep 6"; `research/drafts/slate-4/APPROVED.md`). Nothing pushed, nothing promoted, no live code changed. See
+"2026-12-11: weekly sprint" below.
+
+Before that: 2026-12-05, about 09:40 Pacific, by the options-bot session. On the owner's request of 2026-12-04 and
 his "continue your work and accept everything" (about 22:15): **the options bot is built, tested, reviewed and
 merged into this folder (00:53:47, fast-forward, locks held); it runs in shadow, UNPROVEN, from Monday 2026-12-07,
 first decision 15:45 New York (12:45 Pacific).** Two cards, O01 (the weekly at-the-money SPY put) and O02 (the
@@ -77,7 +85,9 @@ passes. Nothing is pushed. Weekly usage after that night: about half of the Fabl
 | Promoted rules are frozen and checked | working | each bot entry carries a behaviour fingerprint; a test fails and `Q status` says CHANGED if strategy code a listed bot uses is edited (tested with a planted edit) |
 | Monthly review prompt; headless wrapper | written, not scheduled | wrapper syntax check only. The terminal `claude` on this Mac is not signed in, so the headless route cannot run until the owner signs it in |
 
-Tests: 2,990 passed, 1 skipped (`.venv/bin/python -m pytest`, 2026-12-05 about 00:50 Pacific on branch options-bot
+Tests: 3,126 collected, the whole suite passing (exit 0; 2026-12-11 about 15:58 Pacific, after slate 4: the builder's 40
+tests, 93 cases written blind from the cards, and two strict-xfail regression tests for the open bank fixes B033 and B034).
+Before that: 2,990 passed, 1 skipped (`.venv/bin/python -m pytest`, 2026-12-05 about 00:50 Pacific on branch options-bot
 as merged: the options bot added 666 tests and 4 backup tests). Before that: 2,321 passed, 1 skipped (2026-12-04
 evening on branch stock-batch-2, after a
 one-line test fix: since H037's report was committed (50d2a75), `test_fund_reports_render_exactly_as_committed` read
@@ -148,6 +158,8 @@ See `STRATEGY_REGISTRY.md` (generated) and `RESEARCH_LOG.md`.
 - Passed everything to 2021, then failed its lockbox look: H005 (FOMC day).
 - In shadow: H004 (20% of virtual capital), H007 (10%), each with a coin-flip control bot.
 - Parked: H014 and H015 (need minute bars), H016 (too few observations).
+- Rejected before the lockbox, slate 4 (2026-12-11): H038 (the owner's exits on SPY), H039 (Treasury carry), H040
+  (trend-guarded modelled put-writing), H041 (the owner's signal stack of the three). Registered forward-only: O03.
 - Rejected before the lockbox, the first stock card (2026-12-04): H037, the earnings-announcement premium (twins p
   0.367, t 1.79, alpha t 0.59).
 - The weekend's second stock batch (2026-12-04, night): no card. Three families were read and closed before a card
@@ -397,6 +409,27 @@ through the stock gates. It wrote no card. Write-up: `reports/weekly/2026-12-05-
   of alpha for G8, against published large-stock estimates of 8 to 15 bp. With five or six years of stock data before
   2022, the number of years is the binding limit (Needs you 00d).
 
+## 2026-12-11: weekly sprint (the sprint of 12-12); four cards rejected; O03 registered
+
+On the parent session's brief and the owner's words in the sprint's chat (APPROVED.md). Write-up
+`reports/weekly/2026-12-11.md`; details in `RESEARCH_LOG.md`.
+- **Live week, all three sides clean.** Fund bots flat (critic: H004 +6.10% above its range, the November rally;
+  H007 -0.07% on watch). D09: 10 of 10 clean, -3.9% vs control -2.5%, live p 0.87, costs 0.88x model. Options bot: 5
+  of 5 clean, O02 +0.23% over its control after 4 cycles (noise), O01's first sale 12-11; quotes 0.4-13 s old at
+  decisions; 43 of 44 fill checks passed. Bank: B033 and B034 (open fixes, for a watched session; B034 is a prompts/
+  change), W005, W006; W001-W004 at 10 sessions.
+- **Read:** five notes (`research/papers/2026-12-11-*`): carry (long-only WEAKENED), trend after H022 (long-only DEAD
+  for return), stacking and realistic Sharpe ratios (no record of a net 2+ for long-only unlevered ETF trading), option
+  selling with the tail (Cboe's indexes paid and AI use barred; no download), strongest untested effects (best:
+  dividend-payment days, needs data).
+- **Downloaded:** FRED T10Y3M only (187 KB, `data/reference/fred/`, `research/drafts/slate-4/DATA.md`).
+- **Tested (cards df503a2 before any run; code 7d02c9e; a blind tester's 93 cases found two disagreements, fixed
+  before the run):** all REJECTED. H038 +7.39%, t 3.04, twins p 0.450, alpha t 1.35; H039 +3.11%, 7 trades, twins p
+  0.743; H040 (model) +4.88%, t 3.31, 22 trades, twins p 0.287; H041 Sharpe 0.91, 95% of years up, twins p 0.714,
+  alpha t 1.23 (diversification, not timing). A storage bug in T10Y3M (bond-holiday gaps) made the first run of H039
+  and H041 NaN; data fixed, decisions identical, both rerun as counted trials. Ledger 236 counted trials, 8 looks.
+- **No card:** forced flows (data or rescues), stand-alone trend (H022's family), a sixth idea (none strong enough).
+
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
@@ -406,7 +439,18 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
     G3 use a twin test that accounts for the rule's own jumpiness (the review's S2)? It would be a gate change, so it
     needs your yes and a fresh noise test. Nothing waits on it today.
 00b. ~~Ledger backups~~ Done on your yes (2026-12-04, fc2b27d): daily at 21:30, 14 days kept (`docs/BACKUPS.md`).
-00c. **Disk (new).** 15 GB free on the evening of 12-04 (17 GB that afternoon, 42 GB on 11-27); the minute-bar cache
+00f. **From the sprint of 2026-12-11** (details in `reports/weekly/2026-12-11.md`, Needs you):
+    - **D09 to the paper stage:** eligible today (10 clean shadow sessions, every replay matched); `qlab stockbot
+      promote-to-paper` only on your word, in a session you watch; it stays UNPROVEN pretend money. The Alpaca paper
+      mirror (`qlab/execution/alpaca_paper.py`) needs paper keys you store yourself and a config change.
+    - **B033** (options summary: the neighbours' fill checks) and **B034** (evening review calls the fund bots "stock
+      bots"; a `prompts/` change, your yes): fixes for a session you watch; regression tests already in the suite.
+    - **O03** (weekly put spread): a watched session to build a bought leg into the options bot, then your yes.
+    - **Cboe's data terms:** the lab reads Cboe's VIX file daily; Cboe's index documents bar AI use of its index data
+      without consent. Worth reading the VIX history's terms.
+    - **Dividend payment dates** (for the best untested forced flow): a university database; you would check terms.
+    - A cost rule for less-traded funds (country ETFs) before any country-fund card.
+00c. **Disk.** 11 GB free on 2026-12-11 (15 GB on the evening of 12-04, 42 GB on 11-27); the minute-bar cache
     is 6.3 GB.
 00e. **The options bot (new, 2026-12-05).** Shadow, UNPROVEN, first decision Monday 12-07 at 12:45 Pacific. Yours:
     - nothing to do for it to run; to stop it, move `config/optionsbot.yaml` aside;
@@ -474,7 +518,11 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
 ## Next (for the next working session)
 
-0a. **For the sprint of 2026-12-12 (owner's yes, 2026-12-04): test take-profit and cut-loss exit rules on fund data.**
+0a. ~~For the sprint of 2026-12-12: test take-profit and cut-loss exit rules on fund data~~ Done 2026-12-11 as H038:
+    REJECTED (twins p 0.450, alpha t 1.35). Next sprint: the forward tests (O01, O02), B033/B034 if the owner says
+    so, and a new forced-flow source if one turns up; nothing new to card from this week's reading.
+    (The original entry follows.) **For the sprint of 2026-12-12 (owner's yes, 2026-12-04): test take-profit and
+    cut-loss exit rules on fund data.**
     His words: sell "when theres a profit, or when the loss is only going to get worse".
     - Exits reshape outcomes but are no edge by themselves. Kaminski and Lo (2014) found stops help only when prices
       trend.

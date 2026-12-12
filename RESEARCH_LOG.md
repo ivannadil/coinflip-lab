@@ -892,3 +892,57 @@ session "options-bot". Write-up: `reports/options/2026-12-06.md`.
   give a backtest number).
 - **Merged** into this folder on Saturday 2026-12-05 at 00:53:47 Pacific by fast-forward, with the fund tick's and the
   stock bot's locks held (0.05 s). First live session Monday 2026-12-07; first decision 15:45 New York.
+
+## 2026-12-11 (after the close): weekly sprint, run Friday as the sprint of 12-12; four cards rejected, O03 registered
+
+- **Brief and words.** The parent session's brief (the owner's ideas: carry, forced flows, trend, option selling with
+  the tail modelled, signal stacking, plus the queued exits), with step 0's trading-day and one-sprint checks waived
+  and its own stopping rule (usage under half a weekly window; never past Monday 04:30), which this run read as
+  replacing the 150-minute limit, as on 12-04. Started 14:25 Pacific after both bots' last step; `var/SPRINT_RUNNING`
+  written then. In the sprint's own chat the owner added "do deeper research ... i want something that works!", and
+  answered "Yes, all of it" to small free downloads and "Keep 6" to the cap (research/drafts/slate-4/APPROVED.md).
+- **Cap.** O01 and O02 were registered 2026-12-05 05:55 UTC (Friday 12-04 21:55 Pacific) and counted in that week's
+  four (R001, H037, O01, O02). This week (12-07 to 12-13): H038, H039, H040, H041, O03: five of six.
+- **Checks.** Data refresh: all series usable (FRED's DTB3 cross-check timed out, as before). Suite passed before any
+  change. Bank check passed; no incident waited.
+- **Live week.** Fund bots flat; critic `research/reviews/review-2026-12-11.md` (H004 above its range from the 11-20 to
+  11-30 rally; the rest inside). D09: 10 of 10 clean, -3.9% vs control -2.5% (16th percentile of its range), live p
+  0.87, costs 0.88x model over 19 buys, decisions done by 15:49:07. Options bot: 5 of 5 clean; O02 four cycles, lead
+  +0.231%; O01's first sale 12-11 (705 put, $8.20); quote ages at decisions median 0.6-1.6 s, traded contracts 0.4-13.3
+  s, none after the moment; free trades about 15 minutes old; fill checks 43 of 44 (O02.n2's 12-07 sale at $0.22 above
+  every trade, $0.17-0.21). The 116 bp stand-in gap of 12-09 was a real late rally. The lid closed 13:31-13:50 Pacific
+  on 12-11; the stock bot's REFRESH caught up with CHECK. Bank: B033, B034 (open, strict-xfail regression tests in
+  tests/test_bank_open_fixes.py), W005, W006 (noise); W001-W004 at 10 sessions; tests/test_bank.py now allows open fixes.
+- **Reading** (five scouts; notes `research/papers/2026-12-11-*`): carry (published = long-short futures, Sharpe 1.2;
+  long-only slope timing WEAKENED); trend after H022 (all long-only filters one family; DEAD for return, ALIVE for
+  drawdowns; relative momentum close to H026); stacking (no net Sharpe 2+ on record for long-only unlevered ETF
+  trading; long/flat rules on one market correlate at least sqrt(p1 p2)); option selling with the tail (Cboe's
+  strategy indexes paid, terms bar AI use: not downloaded; VIX timing CONTESTED; model labels); strongest untested
+  effects (dividend-payment days ALIVE but needs pay dates; the rest t about 1.3-2.2 on lab data or rescues).
+- **Downloaded:** FRED T10Y3M, 186,905 bytes (data/reference/fred; DATA.md). No Cboe file; no ETF bars.
+- **Cards** (df503a2, before any run; registered 23:17 UTC; memory checked on each card): H038 the owner's exits on SPY
+  (t 3.0); H039 IEF while T10Y3M > 0 (t 2.0); H040 monthly ATM put-writing modelled from SPY and VIX (A1 VIX/1.15, A2
+  skew 1.18/1.39, A3 Black-Scholes q 1.8%, A4 half-spreads 3.6/6.95/14.3% of price, A5 monthly roll held to expiry,
+  A6 fully secured, A7 T-bill cash, A8 daily marks, A9 as a fund), sold only while SPY is above its ten-month average
+  (t 3.0; the overlap with H022's signal stated); H041 the stack of the three at fixed equal-risk shares from published
+  volatilities (20.8/48.0/31.2%). SPEC 73f32a6. O03 (forward-only weekly put spread for the options bot; t 3.0, 3.64 a
+  checkpoint) committed and registered later the same afternoon.
+- **Build:** a builder (slate4 classes, qlab/research/putmodel.py, 40 tests) and a blind tester (93 cases from the
+  cards and SPEC alone; 12 planted misreadings caught) that found two disagreements in the lead's classes (H038's
+  first decision follows the fund's first close; the stack's defaults are the card's baseline), fixed before any run.
+  Feasibility from positions: H038 83 trades, H039 7, H040 22, H041 80 (H039 and H040 under G1's 60: the lead's miss
+  for H040; a lesson recorded). Code 7d02c9e; whole suite exit 0.
+- **Results** (pre-lockbox, after costs, over cash), all REJECTED: H038 +7.39%, Sharpe 0.54, t 3.04, twins p 0.450,
+  alpha +2.27% t 1.35, worst fall 47% (G3, G8, G9); H039 +3.11%, t 2.35, 7 trades, twins p 0.743, alpha -0.26% (G1,
+  G3, G8, G9); H040 +4.88%, t 3.31, 22 trades, twins p 0.287, alpha over always selling +1.60% t 1.24 (G1, G3, G8,
+  G9; neighbours: the put spread +4.39% t 3.88, 5% below +1.62%, model numbers); H041 +4.57%, Sharpe 0.91, t 4.35, 95%
+  of years up, worst fall 12.5%, twins p 0.714, alpha +0.92% t 1.23 (G3, G8). Batch false-discovery check q 0.743 each.
+- **A bug, fixed.** The first run of H039 and H041 (15:59) gave nan: FRED's T10Y3M has no value on bond holidays
+  (Columbus Day, Veterans Day) and was exactly 0.00 on 7 sessions; the engine computes a return for every panel column,
+  and 0 x NaN is NaN. Fixed in the stored data only (forward-filled onto NYSE sessions, the card's rule; exact 0.00
+  stored as -0.000001); H039's decisions identical at all three thresholds; both rerun with --rerun (counted). The nan
+  runs stay in the ledger. Ledger: 236 counted trials (22 new), 8 lockbox looks.
+- **No card:** forced flows (L11 already tested the leveraged-ETF close; index effects and payment-day pressure need
+  data the lab lacks; month-end is H004/H007), stand-alone trend (a rescue of H022), a sixth idea (none strong enough).
+- **Lessons recorded** (research/memory/lessons.yaml): H041 (a premia stack's steadiness was diversification, not
+  timing); H040 (count a regime rule's runs against G1 before carding it).
