@@ -579,6 +579,8 @@ class Oracle:
         i = b - int(sl.get("lag_sessions", 1))
         v = self.spread[i] if i >= 0 else np.nan
         self._n = 1
+        if not self.has(sl["fund"], b):               # R4 l.302-303: no close at ME(m), not in the choice set
+            return None
         if not np.isfinite(v):
             return None
         self._noise(float(v), float(sl["threshold"]), "XA11 reading")
@@ -609,7 +611,7 @@ class Oracle:
     def bill_rate_timing(self, sl, j):
         m = int(sl["months"])
         self._n = 1
-        if j - m < 0:
+        if j - m < 0 or not self.has(sl["fund"], self.back(j, 0)):     # R4: the fund needs a close at ME(m)
             return None
         vals = [self.rf[self.back(j, i)] for i in range(m + 1)]
         if not all(np.isfinite(v) for v in vals):
@@ -711,7 +713,7 @@ class Oracle:
         b = self.back(j, 0)
         L = int(sl["sessions"])
         self._n = 1
-        if b - L < 0:
+        if b - L < 0 or not self.has(sl["fund"], b):                    # R4: the fund needs a close at ME(m)
             return None
         v, win = self.vix[b], self.vix[b - L:b]                          # the 252 sessions before ME(m)
         if not (np.isfinite(v) and np.isfinite(win).all()):
@@ -724,7 +726,7 @@ class Oracle:
         a, b = self.back(j, 1), self.back(j, 0)
         s = sl["signal"]
         self._n = 1
-        if not (self.has(s, a) and self.has(s, b)):
+        if not (self.has(s, a) and self.has(s, b) and self.has(sl["fund"], b)):   # R4: the fund's close at ME(m)
             return None
         r = self.R(s, a, b)
         self._noise(r, 0.0, "XA25")

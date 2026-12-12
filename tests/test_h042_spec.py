@@ -857,18 +857,20 @@ def test_R7_the_cards_worked_example(root):
     assert np.allclose(hq.to_numpy(float), s / 11, atol=1e-13, rtol=0)
 
 
-@pytest.mark.parametrize("nudge", ["at the band", "one float above the change"])
+@pytest.mark.parametrize("nudge", ["at the band", "just above the change"])
 def test_R7_band_at_exactly_the_band_trades_and_just_under_it_holds(root, nudge):
     # R7 l.407-408: "If |T_f(g) - H_f(g-)| >= 0.0025 ... H_f(g) = T_f(g). Otherwise H_f(g) = H_f(g-)." No real target
     # change equals 0.0025 exactly in floating point, so the band parameter (params["band"], l.12) is set to the
     # exact change d of QQQ's target at day[2008-02-01] (s/11 -> s/12, read from the class's own targets): with
-    # band = d the change trades; with band = the next float above d it does not.
+    # band = d the change trades; with band = d + 1e-9 it does not. (Review, 2026-12-12: the build compares with a
+    # float allowance of 1e-12, stack1.EPS, so that a change equal to the band in real numbers trades whatever its
+    # last bit; "one float above d" sits inside that allowance and is not a rule the card writes.)
     base = S.run(card_table_world(), params(), root)
     t0 = value(base.targets, "day", "2008-01-31", "QQQ")
     t1 = value(base.targets, "day", "2008-02-01", "QQQ")
     d = abs(t1 - t0)
     assert 0.0005 < d < 0.0025
-    band = d if nudge == "at the band" else float(np.nextafter(d, np.inf))
+    band = d if nudge == "at the band" else d + 1e-9
     r = S.run(card_table_world(), {**params(), "band": band}, root)
     assert value(r.targets, "day", "2008-02-01", "QQQ") == t1
     assert value(r.weights, "day", "2008-01-31", "QQQ") == t0            # H(g-) = T(g-): the earlier moves traded
@@ -1336,18 +1338,30 @@ def test_R9_the_runner_reads_history_from_the_first_stored_row_and_scores_from_S
     # computed on that window"). Checked through the two public runner functions that run_prelock chains for the
     # baseline and for every neighbour: runner.panel_for, then runner.evaluate (full=False: no counted extras, no
     # ledger). If the build reaches the window another way, this test names the gap for the review.
+    # Review, 2026-12-12: the build reaches the window through runner.scored_panel (run_prelock, run_lockbox and
+    # refresh_derived call it; panel_for is left as it was for every other card) and runner.neighbour_panel for the
+    # neighbours, so the chain checked is scored_panel, then evaluate; and neighbour 4, whose own symbols lack BWX,
+    # must still hold from and be scored on the baseline's window (l.266, l.497-505).
     from qlab.research import runner
     w = std_world()
     r = S.run(w, params(), root)
     with r.ctx():
-        panel = runner.panel_for(r.strategy, ["SPY", "IEF"], "2021-12-31")
-        assert panel.sessions[0] == D("2000-01-03"), (
-            f"runner.panel_for starts the stack's panel on {panel.sessions[0].date()}, not at the first stored row "
-            "(2000-01-03): the signals cannot read their history (R2 l.251-253, R9 l.443-444)")
-        assert r.strategy.score_start(panel) == D("2005-10-03")
-        ev, res = runner.evaluate(r.strategy, panel, ["SPY", "IEF"], "shift", CostModel(), full=False)
+        view, window = runner.scored_panel(r.strategy, ["SPY", "IEF"], "2021-12-31")
+        joined = view.joined(window)
+        assert joined.sessions[0] == D("2000-01-03"), (
+            f"the stack's panel starts on {joined.sessions[0].date()}, not at the first stored row (2000-01-03): the "
+            "signals cannot read their history (R2 l.251-253, R9 l.443-444)")
+        assert r.strategy.score_start(joined) == D("2005-10-03")
+        assert window.sessions[0] == D("2005-10-03")
+        ev, res = runner.evaluate(view, window, ["SPY", "IEF"], "shift", CostModel(), full=False)
+        n4 = S.make(params("neighbour 4"))
+        v4, w4 = runner.neighbour_panel(view, window, n4, ["SPY", "IEF"], "2021-12-31")
+        assert w4.sessions[0] == window.sessions[0] and w4.sessions[-1] == window.sessions[-1]
+        assert v4.hold_from == view.hold_from == D("2005-10-03")
+        e4, _ = runner.evaluate(v4, w4, ["SPY", "IEF"], "shift", CostModel(), full=False)
     assert ev["metrics"]["first"] == "2005-10-03", "the run is not scored from S* (R2 l.261, R9 l.447-448)"
     assert ev["metrics"]["last"] == "2007-12-31"
+    assert e4["metrics"]["first"] == "2005-10-03" and e4["metrics"]["last"] == "2007-12-31"
 
 
 def test_R9_signals_read_only_the_panel_never_the_cache_again(root):
