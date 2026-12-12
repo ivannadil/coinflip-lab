@@ -79,7 +79,9 @@ Behaviour worth knowing:
 ## Stop
 
 - **Pause trading, keep everything else:** `Q kill --reason "why"`. No new entries; open positions are closed
-  at the next auction. Undo with `Q unkill`.
+  at the next auction. Undo with `Q unkill`. For the stock bot in its paper stage the kill switch works differently:
+  it ends D09's paper stage at its next decision and closes nothing, and `Q unkill` does not bring the paper stage
+  back (see "The stock bot's paper stage" below).
 - **Remove the background job:** `ops/uninstall.sh`. The paper book, reports and data are left alone.
 - **Pause or remove a scheduled Claude task:** in the Claude desktop app, click Scheduled in the sidebar,
   open one of the three "Coin-Flip Lab" tasks, and switch its Status to Paused or click Delete. Or ask Claude
@@ -233,6 +235,54 @@ A then counts its peak from that day; rule C keeps the whole record.
 Backups: the nightly backup (docs/BACKUPS.md) copies `var/optionsbot/state.db` once it exists (from the bot's first
 run). The inputs folder (`var/optionsbot/inputs/`, the decisions' stored quotes) is not in it; copy it by hand while no
 options-bot run holds `var/optionsbot/lock`.
+
+## The stock bot's paper stage (D09)
+
+`docs/STOCK-BOT.md` section 10 is its page; `research/drafts/d09-paper/SPEC.md` the full specification. The stage is
+recorded in `var/stockbot/state.db`, never set in `config/stockbot.yaml` (which says `stage: shadow` for good: any other
+value is a hand edit, and the bot then acts in shadow, alerts, and the session is not clean). In stage paper D09's
+closing trades become orders in the lab's own simulator, `var/stockbot/paper.db`, and the nightly check proves the
+paper book equal to the shadow book to the cent. Nothing goes to Alpaca unless the mirror is switched on as well.
+
+**Promote** (only on the owner's yes, between sessions: after the day's CHECK, about 16:50 New York):
+
+    Q stockbot promote-to-paper                                  # prints the first check that fails, or what is missing
+    Q stockbot promote-to-paper --owner-yes --owner-words "<his words, with their date>"
+
+It refuses unless D09 has ten clean sessions in a row, is not suspended, its stage record is sound, its rule code is
+sealed and unchanged, the mirror is off, the kill switch is off, every session is fully booked and the decision's run-up
+(from 15:32 New York) has not started. It prints the promotion message and `recorded: stage event N, paper stage N,
+effective YYYY-MM-DD`; the paper stage starts with that decision. `Q stockbot status` then shows `stage PAPER since ...`.
+
+**Stop** (on the owner's word; nothing else is checked): `Q stockbot back-to-shadow --owner-yes [--owner-words "..."]`.
+No orders from the next decision that has not run. The mirror sells nothing on its own: what it bought stays in the
+Alpaca paper account until the owner closes it in Alpaca's dashboard (`status` lists it).
+
+**The kill switch** (`Q kill`): at the start of the next paper decision the bot records a return to shadow (cause
+`kill_switch`), places no order, closes nothing and posts a warning. That session still counts as clean. `Q unkill` does
+not restore paper: that needs ten clean sessions in a row and a new promotion on the owner's yes.
+
+**The Alpaca paper mirror** (a separate yes, after the promotion):
+1. `Q stockbot mirror-check` (reads only; sends nothing). It must say `keys: found (values never shown)`, the account
+   `ACTIVE`, trading allowed, and `fit: ... OK` (equity of at least $60,000.00), and exit 0.
+2. In a commit, set `alpaca_paper_mirror: {enabled: true, owner_words: "<his yes, with its date>"}` in
+   `config/stockbot.yaml`. `execution.alpaca_paper.enabled` in `config/system.yaml` must stay false (the fund side's
+   mirror treats the whole account as its own; D09's mirror sends nothing while it is on).
+3. It starts at the next decision, at 5 times the book in whole shares, holding nothing at first and building to about
+   20 positions over 10 sessions. It never sells positions bought before it started, never sends at or after 15:49:30
+   New York or on an early-close day, and never touches the owner's own positions in that account.
+4. Off: set `enabled: false` again in a commit. It sends nothing more; what it holds stays in the account.
+Every mirror problem is a WARNING ("Alpaca paper mirror: ... on DATE") and never makes a session not clean.
+
+**Recover.**
+| Symptom | What the bot did | What to do |
+|---|---|---|
+| "the paper book differed from the shadow book" (ERROR) | the session is not clean; an incident `paper:parity`; back to shadow from the next decision | a bug in the paper path or its data until shown otherwise: read the alert and the incident (`var/stockbot/state.db`, table `incidents`; `var/stockbot/paper.db`, table `parity`), fix it in a reviewed change, wait for ten clean sessions in a row, then ask the owner before promoting again |
+| "paper orders not placed" (ERROR) | the decision stands in the shadow book; nothing was sent; back to shadow from the next session | as for a parity error: read the alert, fix, ten clean sessions, the owner's yes |
+| "the paper book of DATE could not be updated" (WARNING) | the shadow close is booked; the self-check tries the paper book once more | nothing, unless the self-check then reports a parity error |
+| "the stage record has a problem" (ERROR) | acts in shadow, the session not clean | restore `stage: shadow` in `config/stockbot.yaml`, or `var/stockbot/state.db` from the last backup if the table was edited; never edit `stage_events` by hand |
+| "Alpaca paper mirror: ... on DATE" (WARNING) | the paper book is not affected | read the detail; `Q stockbot mirror-check` shows the account (reads only) |
+| "Alpaca paper mirror refused its keys or address" (ERROR) | nothing was sent | check what `ops/set-secret.sh` stored: only a paper key (PK...) is ever used |
 
 ## Uninstall everything
 

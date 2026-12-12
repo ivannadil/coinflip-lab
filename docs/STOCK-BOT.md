@@ -3,9 +3,12 @@
 Written 2026-11-29, about 22:45 Pacific, on the owner's instructions; the fixes of 2026-11-30 (the independent
 review and the red team's stop rules, `research/bank/bank.yaml` B012 to B020) are in sections 2, 2a, 6, 6a, 7 and 8.
 Originally (`research/drafts/league-4/APPROVED.md`, the last
-two sections). **Paper only.** Nothing here may place a real order, connect to a trading endpoint, or read a live key:
-the only network calls are Alpaca's market-data API (data only, through the paper keys the lab already uses) and the
-Discord webhook the lab already uses.
+two sections). The paper stage (built 2026-12-11 from `research/drafts/d09-paper/SPEC.md`) is section 10.
+**Paper only.** Nothing here may place a real order, connect to a live trading endpoint, or read a live key. The
+network calls are Alpaca's market-data API (data only, through the paper keys the lab already uses), the Discord
+webhook the lab already uses, and one more only in stage paper with D09's mirror switched on: Alpaca's paper trading
+host, `https://paper-api.alpaca.markets`, reached by `qlab/stockbot/mirror.py` through the unchanged guards of
+`qlab.execution.alpaca_paper.AlpacaPaper` (section 10.4). Nothing else in the stock bot can reach a trading host.
 
 ## 1. What it is
 
@@ -15,7 +18,8 @@ the exact panel of `qlab/stocks/panel.py`, so the live decision is the backteste
 
 ```yaml
 # config/stockbot.yaml (example shape)
-stage: shadow            # shadow: decisions and would-be fills, no orders. paper comes only with the owner's yes.
+stage: shadow            # always shadow: the stage is recorded in var/stockbot/state.db (section 10.1); another value
+                         # here is a hand edit, and the bot then acts in shadow, alerts, and the session is not clean
 capital: 10000.0         # pretend dollars, for the would-be fills and the P&L shown in Discord
 rules:
   - id: D08
@@ -24,7 +28,13 @@ rules:
     capital_fraction: 1.0  # the rules' fractions sum to at most 1; each rule's own weights are scaled by it
     card: research/drafts/league-4/D08-predicted-dividend-run-up.md
 control: {seed: 11}      # one coin-flip twin per rule (section 6)
+alpaca_paper_mirror:     # D09's own switch for the Alpaca paper mirror (section 10.4); off by default
+  enabled: false
+  owner_words: null      # when enabled is true: the owner's yes, quoted, with its date
 ```
+
+The stage switch is not in this file: `qlab stockbot promote-to-paper --owner-yes --owner-words "..."` and
+`qlab stockbot back-to-shadow --owner-yes` record it in the ledger (section 10.1).
 
 ## 2. The day (New York time; the exchange calendar decides sessions and early closes)
 
@@ -146,9 +156,15 @@ A warning, a review or a retire condition is sent when its condition starts, not
 
 **Reverting the code.** The bot from 2026-11-30 adds a `cash` column to the ledger's `marks`. Code from before then
 cannot write marks to such a ledger. To go back, first drop that column (`ALTER TABLE marks DROP COLUMN cash`, SQLite
-3.35 or later). Switch code only between two ticks (the tick runs the working tree).
+3.35 or later). The paper-stage build (2026-12-11) adds the table `stage_events` to the ledger and, from a promotion
+on, the file `var/stockbot/paper.db`; code from before it ignores both, but it also knows no paper stage, so go back only
+while the stage is shadow. Switch code only between two ticks (the tick runs the working tree).
 
-## 7. Discord (the existing webhook; every message labelled PAPER and SHADOW)
+## 7. Discord (the existing webhook; every message labelled PAPER, and SHADOW or PAPER by the stage it acted in)
+
+Every message about a session the bot acted in shadow starts `Stock bot [SHADOW]`, as below. A session it acted in
+stage paper starts `Stock bot [PAPER]` instead (before that session's decision, the stage recorded for it decides),
+and its decision and close messages speak of orders (section 10.5). The shadow texts are unchanged.
 
 - After `OPEN_BOOK`: "Stock bot (shadow): sold at the open: ...", with prices, when there were sales.
 - After `DECIDE`: one message per rule: buys and sells for the close, with each key's ticker, the reason in a few
@@ -190,6 +206,13 @@ cannot write marks to such a ledger. To go back, first drop that column (`ALTER 
    close message, matching the ledger's marks, holdings and sales and the fund report; a failure to build it is one
    alert while every phase still finishes; none for sessions caught up after a sleep.
 9. The whole test suite passes, `qlab bank check` included.
+10. **The paper stage (2026-12-11)**: `tests/test_d09_paper_build.py` (the builder's) and `tests/test_d09_paper_spec*.py`
+    (a blind tester's, written from `research/drafts/d09-paper/SPEC.md` alone): the stage record and its hand edits,
+    every refusal of the promotion, paper deciding and booking exactly as shadow (parity to the cent on every session,
+    reruns changing nothing), the pre-order checks, planted parity differences, the kill switch and the automatic
+    returns to shadow, the mirror on a fake transport only (its cutoff, clock, account, cash, ids, partial fills and
+    reconciliation; never the network: every test module trips on any socket connect), dry runs and replays that
+    send nothing, the commands, the messages' fixed texts and the backup of `var/stockbot/paper.db`.
 
 ## 9. Commands
 
@@ -201,5 +224,103 @@ cannot write marks to such a ledger. To go back, first drop that column (`ALTER 
   afterwards, printing the messages.
 - `qlab stockbot tick`: one run of whatever is due (the fund tick starts it; see section 2a).
 - `qlab stockbot resume --owner-yes`: restart after a suspension; the stop rules count from here.
-- `qlab stockbot promote-to-paper`: refused unless ten sessions have run in shadow with matching replays, and the owner
-  says so.
+- `qlab stockbot replay YYYY-MM-DD [--stage paper] [--compare] [--ledger PATH]`: `--stage paper` seeds the sandbox
+  into stage paper first; `--ledger PATH` replays from a copy of `state.db` (a daily backup from the evening before)
+  and the bot's stored data only, never downloading; `--compare` runs the session in shadow and in paper from the same
+  inputs and prints `decisions: identical` and `books: paper equals shadow (parity matched)` (and, with `--ledger`,
+  whether the replay equals the live decision), exit 0 only when all match. Replays always send nothing.
+- `qlab stockbot run-phase PHASE --dry-run [--stage paper] [--as-of HH:MM] [--ledger PATH]`: the dry run on a copy, in
+  stage paper if asked (seeded on the copy), as if it were HH:MM today (after today's close only), from a backup
+  ledger; it prints the paper orders and the mirror's intents. These options are refused without `--dry-run`.
+- `qlab stockbot promote-to-paper --owner-yes --owner-words "..."`: the move to stage paper (section 10.2). Without
+  `--owner-yes` it prints the first check that fails.
+- `qlab stockbot back-to-shadow --owner-yes [--owner-words "..."]`: back to shadow from the next decision that has not
+  run.
+- `qlab stockbot mirror-check`: reads the Alpaca paper account (clock, account, positions) and sends nothing; run it only
+  with the owner's yes, as part of turning the mirror on.
+
+## 10. The paper stage (built 2026-12-11; `research/drafts/d09-paper/SPEC.md` is the full specification)
+
+**Not switched on by the build.** D09 stays in shadow until the owner says yes to the promotion, and the Alpaca paper
+mirror stays off until he says a separate yes after it (SPEC section 13).
+
+### 10.1 The stage
+
+The stage lives in one place: the append-only table `stage_events` in `var/stockbot/state.db`. Each row says to which
+stage (shadow or paper), from which session (its effective session: the first decision that acts in it), why (the
+owner's word, the kill switch, a parity error, paper orders that could not be recorded, a promotion that could not be
+completed, or a replay's or dry run's seeding of a copy), the owner's yes and words when he gave them, and the clean
+counts. Each row carries the SHA-256 of itself and the row before it, and the flag `stage_head` holds the last row's
+id and sha, so a hand edit anywhere is found (`qlab.stockbot.stage.verify`). The stage of a session comes from the
+event in force: the last event whose effective session is that session or earlier. Its id is the paper stage's number.
+
+A hand edit (`stage: paper` in `config/stockbot.yaml`, a changed or deleted row, a missing head, an event the bot never
+writes, a replay's event in the live ledger) makes the bot act in shadow (no orders, no mirror), sends one ERROR alert a
+session, and the session is not clean: the streak of ten restarts.
+
+### 10.2 Promotion and the way back
+
+`promote-to-paper` checks, in order: ten clean sessions in a row; not suspended; the stage record sound; not already
+in paper; every rule sealed, unchanged and closing-only (a rule that sells at the open is refused: this build places
+closing-auction orders only); the mirror switched off; the kill switch off; nothing waiting to be booked (every session
+up to the last one fully booked); not inside the run-up to today's decision (15:32 New York, 12:32 on an early close);
+and the owner's yes with his words quoted. It records one event that takes effect at the next decision, and opens the
+paper book from the shadow book as it stands (its positions, and an opening mark at the last booked close).
+
+`back-to-shadow --owner-yes` needs nothing else: stopping must be easy. It takes effect from the next decision that has
+not run. Three automatic returns to shadow fail closed: the kill switch file (`var/KILL`) at the start of a paper
+decision (that decision acts in shadow; the session stays clean: it was the owner's stop), paper orders that could not
+all be recorded, and a parity error (both from the next session, and that session is not clean). Nothing returns the
+bot to paper by itself: a return always needs ten clean sessions in a row and the owner's yes. The kill switch closes
+nothing: a sale the rule did not decide would be a new decision.
+
+### 10.3 The paper book (`var/stockbot/paper.db`, never the fund bots' `var/paper.db`)
+
+In stage paper each closing trade of D09's own book (the decision's `buy` and `sell` rows) becomes a closing-auction
+(`cls`) order with the order model of `qlab/execution/broker.py`: id `D09:YYYY-MM-DD:DECIDE:KEY`, the lifecycle SIGNAL,
+RISK_CHECK, PROPOSED, ACCEPTED (or REJECTED by a named pre-order check), FILLED (or EXPIRED), POSITION_UPDATE, and the
+book's PERFORMANCE_UPDATE, every step an event. The orders are written right after the decision commits; the decision
+never waits on them and is never undone for them. The pre-order checks: an exchange session, the lab in paper mode,
+the stage, fresh data and no suspension (buys only), the stock tradable (buys only), no leverage, the decision finished
+inside its window, and the kill switch off. A REJECTED order or a failed write ends the paper stage from the next
+session.
+
+The orders fill in CLOSE_BOOK at the official close with the shadow book's own arithmetic: an order's real size is its
+weight of the book's equity (its shares are indicative only), its value is that weight times the equity at the close,
+its cost that value times the stock's conventions-1.4 rate. So the paper book equals the shadow book, and CHECK proves
+it every night (parity, to $0.005 and weights to 1e-12: every trade, its price, value and cost; every holding, its
+weight, entry and price; the equity and the cash). A difference is a bug: the session is not clean, an ERROR alert and
+an incident go out, and the bot goes back to shadow. D09 never sells at the open, and the coin-flip control stays booked
+in shadow only, as before.
+
+`qlab/execution/sim.py` is not used: its fills are in shares fixed when an order is sent, which cannot equal the
+shadow book to the cent. Share-level reality (whole shares, Alpaca's own fills) is the mirror's to show.
+
+### 10.4 The Alpaca paper mirror (`qlab/stockbot/mirror.py`; off by default)
+
+Only in stage paper, with `alpaca_paper_mirror: {enabled: true, owner_words: "..."}` in `config/stockbot.yaml`, and only
+after the paper orders are recorded: it copies them to Alpaca's paper account as whole-share `cls` market orders at a
+fixed 5 times the book (a code constant, chosen before any result; about $2,500 a position, half of a default $100,000
+paper account). It sends nothing on an early-close day (Alpaca does not document that cutoff), nothing at or after
+15:49:30 (30 seconds before Alpaca's 15:50 cutoff; the time is read before every call, each call has a 5-second
+timeout), nothing while the fund side's mirror (`execution.alpaca_paper.enabled` in `config/system.yaml`) is on or the
+kill switch is on, and nothing when Alpaca's clock is more than 5 seconds from this Mac's or names another close, or the
+account is not ACTIVE, blocked, or under $60,000 of equity. It sells only shares it bought itself in this paper stage
+(never the owner's, never short) and buys only with the account's cash (never on margin). Each order id
+(`qlab-D09-YYYYMMDD-DECIDE-KEY`) is written before it is sent and is never sent twice. It reads its fills at CLOSE_BOOK
+and CHECK, reports partial fills, the whole-share gap and the gap to the official close against the cost model (a rough
+check: Alpaca fills paper closing orders at its own quote), and reconciles what it holds with the account. Every mirror
+problem is a WARNING recorded as mirror health; none touches the paper book or the clean count. On a return to shadow
+it sells nothing: what it holds stays in the account until the owner closes it there.
+
+Dry runs and replays use a recording mirror that plans the same way and never reads a key or sends anything.
+
+### 10.5 Messages, status and backups
+
+In stage paper: the decision's message lists the orders for the closing auction and the mirror's line; the close
+message lists the orders filled (and any not filled) and the mirror's fills; the portfolio and the week's summary carry
+the PAPER prefix, the week with the paper orders, the parity checks and the mirror's week. A stage change has its own
+message (promoted, back in shadow on the owner's word, the kill switch, a parity error, orders not placed).
+`qlab stockbot status` shows the stage from the ledger (never from the YAML), whether the record is verified, the paper
+book and its parity record, the mirror, ended paper stages and the last three stage events. The daily backup copies
+`var/stockbot/paper.db` as `stockbot-paper.db` whenever it exists (docs/BACKUPS.md).
