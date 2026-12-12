@@ -49,6 +49,9 @@ first batch) and live paper trading. Only T5 can confirm anything. A backtest on
   twin, its t-statistic hurdle (2.0 replication, 3.0 new) and its tombstone conditions.
 - Gates and thresholds are code: `qlab/research/gates.py`. Do not change a threshold to pass something. A
   change needs the owner's yes, a note in the research log and a fresh `qlab noise-test`.
+- Gates v2 (owner's yes 2026-12-12, `research/drafts/stack-1/RULES-V2.md`): a new card opts in with `gates: v2`
+  (no field means v1); v2 is in force only after the v2 noise tests pass (`qlab noise-test --gates v2`, with
+  and without `--stocks`, and the stack one), each at most 5%.
 - Order of work for a passing hypothesis: pre-lockbox gates, then the independent clean-room audit, then the
   one lockbox look, then the red-team memo, then promotion to shadow. Audit before the lockbox, so a bug is
   found while the lockbox is still unopened.
