@@ -34,5 +34,10 @@ control: {seed: 11}
 # in stage paper, at 5 times the book in whole shares, through Alpaca's paper host only. Turning it on needs the
 # owner's own yes, quoted with its date in owner_words, after `qlab stockbot mirror-check`.
 alpaca_paper_mirror:
-  enabled: false        # D09's own switch; the fund side's execution.alpaca_paper is never read for this
-  owner_words: null     # when enabled is true: the owner's yes, quoted, with its date
+  enabled: true         # D09's own switch; the fund side's execution.alpaca_paper is never read for this
+  # the owner's yes, quoted, with its date; switched on 2026-12-11 after `qlab stockbot mirror-check` passed
+  owner_words: '"Yes, check then turn on (Recommended)": the option the owner chose in the parent session''s
+    chat on 2026-12-11 at about 23:15 Pacific, answering "If D09 is promoted, should it also copy its paper
+    orders to your Alpaca paper account (fake money, 5 times its book in whole shares, about $2,500 per stock)?";
+    mirror-check passed at about 23:19 Pacific (keys found, account ACTIVE, trading allowed, equity $100,000.00,
+    fit OK, no positions)'
