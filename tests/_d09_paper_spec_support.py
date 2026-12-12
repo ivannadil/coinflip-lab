@@ -95,13 +95,13 @@ def day(x) -> str:
 
 
 def cfg(mirror: bool = False):
-    """SPEC section 9: the real config/stockbot.yaml (the D09 entry with its sealed fingerprint); with the mirror on,
-    dataclasses.replace(c, mirror_enabled=True, mirror_owner_words="yes (test)"). The loader is the one bound when
-    this module was imported, so tests that monkeypatch qlab.stockbot.config.load can still call cfg()."""
+    """SPEC section 9: the real config/stockbot.yaml (the D09 entry with its sealed fingerprint), with the mirror
+    switch set by the test: on with dataclasses.replace(c, mirror_enabled=True, mirror_owner_words="yes (test)"), off
+    otherwise, whatever the real file says (the owner switches it on there with his words, SPEC section 13). The
+    loader is the one bound when this module was imported, so tests that monkeypatch qlab.stockbot.config.load can
+    still call cfg()."""
     c = _load_config(REPO / "config" / "stockbot.yaml")
-    if mirror:
-        c = dataclasses.replace(c, mirror_enabled=True, mirror_owner_words="yes (test)")
-    return c
+    return dataclasses.replace(c, mirror_enabled=bool(mirror), mirror_owner_words="yes (test)" if mirror else None)
 
 
 # ================================================================================================ safety fixtures

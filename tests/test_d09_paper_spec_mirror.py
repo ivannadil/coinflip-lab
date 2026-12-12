@@ -248,13 +248,16 @@ def test_the_intent_dataclass():
 
 def test_the_mirror_switch_in_the_config():
     """SPEC 5.1 and R1: the block accepts only `enabled` (a bool) and `owner_words`, refuses enabled without words
-    and every other key (a URL, a scale), and the real file keeps it off and the stage shadow."""
+    and every other key (a URL, a scale); the real file says stage shadow and has the switch off, or on with the
+    owner's words (SPEC section 13: he turns it on in a commit that quotes him)."""
     from qlab.stockbot.config import BotConfig, StockBotConfigError, parse
     assert BotConfig().mirror_enabled is False and BotConfig().mirror_owner_words is None
-    real = cfg()
-    assert (real.stage, real.mirror_enabled, real.mirror_owner_words) == ("shadow", False, None)
+    assert (cfg().stage, cfg().mirror_enabled, cfg().mirror_owner_words) == ("shadow", False, None)
     raw = yaml.safe_load((REPO / "config" / "stockbot.yaml").read_text())
-    assert raw["stage"] == "shadow" and raw["alpaca_paper_mirror"] == {"enabled": False, "owner_words": None}
+    block = raw["alpaca_paper_mirror"]                     # the real file: off, or on with the owner's words (SPEC 13)
+    assert raw["stage"] == "shadow" and set(block) == {"enabled", "owner_words"}
+    assert block == {"enabled": False, "owner_words": None} or \
+        block["enabled"] is True and isinstance(block["owner_words"], str) and block["owner_words"].strip()
     on = parse({"alpaca_paper_mirror": {"enabled": True, "owner_words": "yes, 2026-12-12 (test)"}})
     assert (on.mirror_enabled, on.mirror_owner_words) == (True, "yes, 2026-12-12 (test)")
     assert parse({"alpaca_paper_mirror": {"enabled": False, "owner_words": None}}).mirror_enabled is False

@@ -58,10 +58,10 @@ def NY(text):
 
 
 def real_cfg(mirror_on: bool = False):
+    """The real config/stockbot.yaml (D09's sealed entry) with the mirror switch set by the test, whatever the real
+    file says: the owner switches it on there with his words (SPEC section 13)."""
     c = load(REPO / "config" / "stockbot.yaml")
-    if mirror_on:
-        c = dataclasses.replace(c, mirror_enabled=True, mirror_owner_words="yes (test)")
-    return c
+    return dataclasses.replace(c, mirror_enabled=bool(mirror_on), mirror_owner_words="yes (test)" if mirror_on else None)
 
 
 class Resp:
@@ -258,8 +258,11 @@ def test_the_mirror_switch_in_the_configuration():
                 {"enabled": False, "scale": 8}):
         with pytest.raises(StockBotConfigError):
             parse({**good, "alpaca_paper_mirror": bad})
-    real = real_cfg()
-    assert real.stage == "shadow" and real.mirror_enabled is False and real.rules[0].fingerprint == "60019a4486f13fcd"
+    real = load(REPO / "config" / "stockbot.yaml")          # the real file, as it is: off, or on with his words
+    assert real.stage == "shadow" and real.rules[0].fingerprint == "60019a4486f13fcd"
+    assert real.mirror_enabled is False and real.mirror_owner_words is None or \
+        real.mirror_enabled is True and str(real.mirror_owner_words or "").strip()
+    assert real_cfg().mirror_enabled is False and real_cfg(True).mirror_enabled is True
 
 
 # =====================================================================================================================
