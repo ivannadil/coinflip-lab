@@ -818,6 +818,12 @@ def test_back_to_shadow_on_the_owners_word(ten_days, research, costs, tmp_path):
         assert note.sent[-1][1] == "Stock bot [SHADOW]: D09 is back in shadow from 2026-11-19"
         assert bot.back_to_shadow(now=NY("2026-11-19 11:00")) == {"already": "shadow"}
         assert len(stage.events(bot.ledger)) == 2
+        text = sb.format_status(bot.status())
+        assert "Stage record: verified; shadow since 2026-11-19 (the owner's word)" in text
+        assert f"Paper stage {res['epoch']}: 2026-11-19 to 2026-11-19, 0 order(s)" in text
+        from qlab.stockbot import runner
+        assert runner._stage_prefix(bot.ledger, pd.Timestamp("2026-11-19")) == "Stock bot [SHADOW]"
+        assert messages.PREFIX_PAPER == "Stock bot [PAPER]"
     finally:
         bot.close()
 
@@ -883,6 +889,9 @@ def test_the_kill_switch_ends_the_paper_stage_at_the_next_decision(ten_days, res
     note = FakeNotifier()
     bot, res = promoted(ten_days, tmp_path / "B", research, costs, note=note)
     try:
+        from qlab.stockbot import runner
+        assert runner._stage_prefix(bot.ledger, pd.Timestamp("2026-11-19")) == "Stock bot [PAPER]"
+        assert runner._stage_prefix(bot.ledger, pd.Timestamp("2026-11-18")) == "Stock bot [SHADOW]"
         _run_days(bot, ["2026-11-19"])
         (tmp_path / "B" / "KILL").write_text("stop")
         _run_days(bot, ["2026-11-20"])
@@ -1334,6 +1343,30 @@ def test_mirror_failures_never_touch_the_book(ten_days, research, costs, tmp_pat
     finally:
         bot.close()
         shadow.close()
+
+
+def test_a_guard_refusal_is_an_error_and_sends_nothing(ten_days, research, costs, tmp_path):
+    fake = FakeAlpaca()
+    root = tmp_path / "G"
+    b, _ = promoted(ten_days, root, research, costs)
+    b.close()
+
+    def live_key():
+        return AlpacaPaper("AKLIVE-not-a-paper-key", SECRET, transport=fake, timeout=mirror.REQUEST_TIMEOUT)
+    bot = make_bot(root, research, costs, cfg=real_cfg(True), mirror_adapter_factory=live_key)
+    bot.live_clock = lambda: NY("2026-11-19 15:48")
+    try:
+        T = "2026-11-19"
+        for phase in ("OPEN_BOOK", "DECIDE"):
+            bot.run_phase(T, phase, clock.times(pd.Timestamp(T))[phase] + pd.Timedelta(minutes=1))
+        with book_of(root) as book:
+            rows = book._rows("SELECT * FROM mirror_orders")
+        assert fake.calls == [] and rows and all(r["why"] == mirror.WHY_GUARD for r in rows)
+        guard = [a for a in bot.ledger.alerts(50) if a["cause"] == "mirror:guard"]
+        assert len(guard) == 1 and guard[0]["severity"] == "ERROR" and "AKLIVE" not in guard[0]["body"]
+        assert bot.ledger.session_record(T)["clean"] is True
+    finally:
+        bot.close()
 
 
 def test_reading_fills_and_reconciling(ten_days, research, costs, tmp_path):

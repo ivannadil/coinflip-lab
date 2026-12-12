@@ -407,16 +407,17 @@ class Mirror:
 
     # ------------------------------------------------------------------ the adapter
     def _adapter(self):
-        """(adapter, why, guard): the paper adapter, or the reason there is none."""
+        """(adapter, why, guard_error): the paper adapter, or the reason there is none; guard_error is the guard's
+        refusal (AlpacaPaperError, which never shows a key) when that is the reason."""
         if self.factory is None:
-            return None, WHY_KEYS, False
+            return None, WHY_KEYS, None
         try:
             a = self.factory()
         except AlpacaPaperError as exc:
-            return None, f"{WHY_GUARD} ({exc})", True
+            return None, WHY_GUARD, str(exc)[:200]
         if a is None:
-            return None, WHY_KEYS, False
-        return a, "", False
+            return None, WHY_KEYS, None
+        return a, "", None
 
     # ------------------------------------------------------------------ DECIDE: the send step
     def _report(self, status: str, **kw) -> dict:
@@ -472,7 +473,7 @@ class Mirror:
             if why is not None:
                 early = why == WHY_EARLY
                 unsent = self._unsent_all(book, day, epoch, orders, why, equity_prev=equity_prev)
-                self._health(book, day, "preconditions", early, why, alert=not early,
+                self._health(book, day, "preconditions", early, guard or why, alert=not early,
                              cause="mirror:guard" if guard else None)
                 _line("mirror: sent 0, not sent %d (%s)", len(unsent), why)
                 return self._report("stopped", why=why, not_sent=unsent)
@@ -750,7 +751,7 @@ class Mirror:
             names.update(tickers or {})
             adapter, why, guard = self._adapter()
             if adapter is None:
-                self._health(book, day, "recon", False, why, cause="mirror:guard" if guard else None)
+                self._health(book, day, "recon", False, guard or why, cause="mirror:guard" if guard else None)
                 return {"error": why}
             try:
                 account = adapter.positions() or {}
@@ -798,7 +799,7 @@ class RecordingMirror(Mirror):
         super().__init__(book_path, cfg, None, kill_file=kill_file, alert=alert, root=root)
 
     def _adapter(self):                                  # never: a dry run reads no key
-        return None, WHY_DRY_RUN, False
+        return None, WHY_DRY_RUN, None
 
     def send_for_decision(self, session, epoch, orders, *, equity_prev, split_factor, now_fn,
                           catching_up: bool = False) -> dict:
