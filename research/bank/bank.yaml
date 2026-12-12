@@ -423,7 +423,7 @@ entries:
       next session opens and the held weight is carried as the engine already carries it. What the rule buys and
       sells does not change.
     touches: [code:qlab/stockbot/ledger.py, code:qlab/stockbot/bot.py, code:qlab/stockbot/messages.py]
-    test: tests/test_bank_open_fixes.py::test_the_session_after_a_missing_official_close_opens
+    test: tests/test_bank_b035_missing_close.py::test_the_session_after_a_missing_official_close_opens
     status: open
     note: 'For a session the owner watches, after his finals: it touches the shadow book''s code. The regression test is
       in the suite now, marked xfail(strict=True); the paper stage''s blind test T22 has its last step split out the

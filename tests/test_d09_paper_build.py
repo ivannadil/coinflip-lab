@@ -8,6 +8,7 @@ import dataclasses
 import hashlib
 import json
 import math
+import os
 import re
 import shutil
 import socket
@@ -527,6 +528,17 @@ def test_static_paper_only_checks():
             names.add(node.module or "")
     for banned in ("requests", "urllib", "http.client", "httpx", "socket"):
         assert not any(n == banned or n.startswith(banned + ".") for n in names), banned
+    src = (REPO / "qlab" / "stockbot" / "mirror.py").read_text()
+    assert "mirror_targets(" not in src and ".cancel(" not in src
+
+
+ACCEPTANCE_REASON = ("an acceptance check of the paper build against main 9b93c30 (SPEC section 10), run before the "
+                     "merge; once the build is on main it would flag every later change to these files, so it runs only "
+                     "with QLAB_D09_PAPER_ACCEPTANCE=1")
+
+
+@pytest.mark.skipif(os.environ.get("QLAB_D09_PAPER_ACCEPTANCE") != "1", reason=ACCEPTANCE_REASON)
+def test_the_execution_layer_is_byte_identical_to_main_before_the_build():
     for name in ("alpaca_paper.py", "broker.py", "sim.py"):
         rel = f"qlab/execution/{name}"
         try:
@@ -534,8 +546,6 @@ def test_static_paper_only_checks():
         except (subprocess.CalledProcessError, FileNotFoundError):
             pytest.skip("git history is not available")
         assert (REPO / rel).read_bytes() == base, rel
-    src = (REPO / "qlab" / "stockbot" / "mirror.py").read_text()
-    assert "mirror_targets(" not in src and ".cancel(" not in src
 
 
 def test_the_backup_copies_the_paper_book_when_it_exists(tmp_path):

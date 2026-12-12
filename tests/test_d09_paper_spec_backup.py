@@ -11,6 +11,7 @@ Offline and in temporary folders only: see tests/_d09_paper_spec_support.py.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -128,6 +129,13 @@ def test_the_backup_docs_name_the_paper_book():
 
 
 # ===================================================================================================== T50, R2, R3
+ACCEPTANCE_REASON = ("an acceptance check of the paper build against main 9b93c30 (SPEC section 10), run before the "
+                     "merge; once the build is on main it would flag every later change to these files, so it runs only "
+                     "with QLAB_D09_PAPER_ACCEPTANCE=1")
+ACCEPTANCE_ONLY = pytest.mark.skipif(os.environ.get("QLAB_D09_PAPER_ACCEPTANCE") != "1", reason=ACCEPTANCE_REASON)
+
+
+@ACCEPTANCE_ONLY
 def test_T50_no_existing_test_file_changed():
     """T50 and SPEC 10 item 2: every file under tests/ at main 9b93c30 is byte-identical to it."""
     out = _git("ls-tree", "-r", "--name-only", BASE, "tests/")
@@ -142,6 +150,7 @@ UNTOUCHED = ["config/bots.yaml", "qlab/data/minute.py", "ops", "prompts", "qlab/
              "qlab/stockbot/control.py", "qlab/stockbot/universe.py", "qlab/stockbot/feed.py", "config/system.yaml"]
 
 
+@ACCEPTANCE_ONLY
 def test_R2_R3_the_frozen_and_untouched_areas_have_no_diff():
     """R2 (D09 frozen), R3 (untouched areas) and SPEC 10 item 3: `git diff 9b93c30 -- <those paths>` is empty."""
     out = _git("diff", "--stat", BASE, "--", *UNTOUCHED)
