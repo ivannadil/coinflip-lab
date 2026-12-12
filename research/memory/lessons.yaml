@@ -60,3 +60,17 @@ lessons:
     source: research/reviews/review-2026-12-11.md
     text: 'Weekly critic: above the 95th percentile of its own history for a window this long: suspect a bug or luck
       before reading anything into it.'
+  - id: H041
+    date: '2026-12-11'
+    source: research/reports/H041/prelock.json
+    text: 'A fixed equal-risk stack of three long-only premia (SPY with the owner''s exits, IEF while the curve slopes
+      up, modelled put-writing in uptrends) earned +4.6% a year over cash at a Sharpe of 0.91 with 95% of years up
+      in 2002-2021, but no more than the same mix held at random times (twins p 0.71) and no alpha over holding its
+      funds (t 1.23): the steadiness came from diversifying across premia, not from any rule''s timing, and part of
+      it rests on the put model''s assumed premium.'
+  - id: H040
+    date: '2026-12-11'
+    source: research/reports/H040/prelock.json
+    text: 'Slow regime rules switch too rarely for gate G1: H040''s trend guard on put-writing made 22 runs in 29
+      years and H039''s curve-sign carry rule 7 in 19, against G1''s 60. Count runs from positions before carding
+      a regime rule; a slow premium cannot be told from luck on one market''s history.'

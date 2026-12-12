@@ -50,6 +50,10 @@ Generated from the ledger by `qlab research status`. Do not edit by hand.
 | H035 | Each month, split capital between SPY and IEF by an equal-weight vote of two cross-asset signals (credit and the T-bill rate) | forecast_combination | REJECTED | failed G3, G8 |
 | H036 | Each month, hold the three sector funds with the highest walk-forward combination forecast built from all nine sectors' last-month returns | forecast_combination | REJECTED | failed G2, G3, G8, G9 |
 | H037 | Own a top-200 stock from five sessions before its predicted earnings report through the session that carries the report | event_risk_premium | REJECTED | failed G2, G3, G5, G8, G9 |
+| H038 | Own SPY, but step aside for a month after a 10% gain or a 5% loss from the price paid | trend_following | REJECTED | failed G3, G8, G9 |
+| H039 | Hold 7-10 year Treasuries (IEF) while the 10-year minus 3-month yield spread is positive, T-bills otherwise | carry | REJECTED | failed G1, G3, G8, G9 |
+| H040 | Sell a monthly at-the-money SPY put (modelled from SPY and VIX), but only while SPY is above its ten-month average | volatility_risk_premium | REJECTED | failed G1, G3, G8, G9 |
+| H041 | A fixed equal-risk stack of this week's three backtestable cards (H038, H039, H040) | forecast_combination | REJECTED | failed G3, G8 |
 | L01 | Own SPY in the last half hour when the first half hour (from the previous close) was up | options_hedging | REJECTED | league 1 round 1: failed made money after costs, made money at double cost, beat its coin-flip twins |
 | L02 | Own SPY after it breaks above a volatility band drawn from the open, checked every half hour | intraday_momentum | REJECTED | league 1 round 1: failed made money at double cost, beat its coin-flip twins |
 | L03 | Own QQQ in every minute that follows a close above the session's VWAP | intraday_momentum | REJECTED | league 1 round 1: failed made money after costs, made money at double cost |
@@ -68,9 +72,10 @@ Generated from the ledger by `qlab research status`. Do not edit by hand.
 | L16 | Own SPY in the last half hour after an up first half hour, only on unusually volatile mornings | options_hedging | REJECTED | league 1 round 1: failed made money after costs, made money at double cost, beat its coin-flip twins |
 | O01 | Sell a one-week at-the-money SPY put at 15:45 on the last session of each week, fully cash-secured, and buy it back at 15:45 on its expiry day | volatility_risk_premium | FORWARD_TEST | running in the options bot in shadow from 2026-12-07, UNPROVEN; judged only forward against its delta-matched control (no backtest exists); merged 2026-12-05 00:53 Pacific |
 | O02 | Each session at 15:45, sell an at-the-money SPY put that expires at the next session, fully cash-secured, and buy it back at 15:45 on that session | volatility_risk_premium | FORWARD_TEST | running in the options bot in shadow from 2026-12-07, UNPROVEN; judged only forward against its delta-matched control (no backtest exists); merged 2026-12-05 00:53 Pacific |
+| O03 | Sell a one-week at-the-money SPY put spread (the put 5% below bought as a wing) at 15:45 on the last session of each week, fully cash-secured as O01, and close both legs at 15:45 on their expiry day | volatility_risk_premium | CARD | card registered (committed before any data); forward-only, waits for options-bot code built in a session the owner watches |
 | R001 | D09 with one change. Each session leave out the stocks that filed an SEC 8-K with item 2.02 (results), 4.02 (earlier accounts no longer to be relied on) or 5.02 (a director or officer leaving or joining) during the five formation sessions | liquidity_provision | REJECTED | bank bar on ranks 201-400: beat its twins with p at most 0.05, t of at least 3 |
 | S07 | Own SPY for an hour after it crosses up through a multiple of $5 | intraday_momentum | REJECTED | league 2 round 1: failed made money after costs, made money at double cost, beat its coin-flip twins |
 | S09 | Buy SPY at its first touch of yesterday's low from above; sell after an hour, at a break below the level, or at the close | liquidity_provision | REJECTED | league 2 round 1: failed made money after costs, made money at double cost, beat its coin-flip twins |
 
-Trials recorded so far: 214 (every backtest run counts).
+Trials recorded so far: 236 (every backtest run counts).
 Lockbox looks used: 8.

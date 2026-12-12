@@ -1,0 +1,328 @@
+{
+ "id": "H039",
+ "title": "Hold 7-10 year Treasuries (IEF) while the 10-year minus 3-month yield spread is positive, T-bills otherwise",
+ "stage": "pre_lockbox",
+ "tier": "T2/T3 backtest, pre-lockbox data only",
+ "run_at": "2026-12-12T00:00:51+00:00",
+ "strategy": {
+  "name": "treasury_carry_slope",
+  "version": "1",
+  "params": {
+   "fund": "IEF",
+   "spread": "T10Y3M",
+   "threshold": 0.0
+  },
+  "symbols": [
+   "IEF",
+   "T10Y3M"
+  ],
+  "near_close_proxy": false
+ },
+ "data": {
+  "first": "2002-07-30",
+  "last": "2021-12-31",
+  "fingerprint": "8aa90d0a827a"
+ },
+ "code_sha": "4427c79",
+ "card_sha": "bf0c1d2374d2",
+ "costs_bps_per_side": 1.4999999999999998,
+ "verdict": "REJECTED",
+ "failed_gates": [
+  "G1",
+  "G3",
+  "G8",
+  "G9"
+ ],
+ "gates": [
+  {
+   "gate": "G0",
+   "name": "No look-ahead (scramble test)",
+   "passed": true,
+   "value": 13,
+   "need": "decisions unchanged when the future is scrambled or blanked",
+   "note": ""
+  },
+  {
+   "gate": "G1",
+   "name": "Enough history",
+   "passed": false,
+   "value": "7 trades, 19.41 years",
+   "need": ">= 60 trades and >= 10 years",
+   "note": ""
+  },
+  {
+   "gate": "G2",
+   "name": "Positive after costs, beyond chance",
+   "passed": true,
+   "value": "mean 3.11%/yr, t = 2.35",
+   "need": "mean > 0 and t >= 2.0",
+   "note": ""
+  },
+  {
+   "gate": "G3",
+   "name": "Beats its coin-flip twins",
+   "passed": false,
+   "value": "p = 0.7431 (same trades, shifted in time)",
+   "need": "p <= 0.05",
+   "note": ""
+  },
+  {
+   "gate": "G4",
+   "name": "Survives doubled costs",
+   "passed": true,
+   "value": "3.10%/yr at 2x costs",
+   "need": "> 0",
+   "note": ""
+  },
+  {
+   "gate": "G5",
+   "name": "Stable through time",
+   "passed": true,
+   "value": "dev 4.25%, val 0.55%, 70% of years up, top year 27% of profit",
+   "need": "both periods > 0, >= 55% of years up, top year <= 40%",
+   "note": ""
+  },
+  {
+   "gate": "G6",
+   "name": "Holds after the source paper's sample",
+   "passed": true,
+   "value": "0.84%/yr over 9.0 years (t = 0.54)",
+   "need": "> 0",
+   "note": ""
+  },
+  {
+   "gate": "G7",
+   "name": "Neighbouring settings agree",
+   "passed": true,
+   "value": "long Treasuries (TLT) instead of IEF: 5.17%, hold only while the spread is above 0.5 points: 2.56%, hold only while the spread is above 1.0 point: 2.70%",
+   "need": "all > 0 and median >= 50% of baseline",
+   "note": ""
+  },
+  {
+   "gate": "G8",
+   "name": "More than a stake in the market",
+   "passed": false,
+   "value": "alpha -0.26%/yr, t = -0.66, beta [0.914]",
+   "need": "alpha t >= 2.0",
+   "note": ""
+  },
+  {
+   "gate": "G9",
+   "name": "Deflated Sharpe Ratio",
+   "passed": false,
+   "value": "0.744 with 8 trials in the family (0.268 against all 234 lab trials)",
+   "need": ">= 0.95",
+   "note": ""
+  },
+  {
+   "gate": "G10",
+   "name": "Batch false-discovery control",
+   "passed": false,
+   "value": "q = 0.743 (Holm p = 1.000) across 4 hypotheses",
+   "need": "q <= 0.1",
+   "note": ""
+  }
+ ],
+ "evidence": {
+  "metrics": {
+   "sessions": 4892,
+   "years": 19.41,
+   "first": "2002-07-30",
+   "last": "2021-12-31",
+   "mean_excess_annual": 0.031069690937738023,
+   "gross_mean_excess_annual": 0.031170078552045077,
+   "cost_annual": 0.00010044971381847915,
+   "vol_annual": 0.062315934462491174,
+   "sharpe": 0.49858340736973633,
+   "sortino": 0.7192171976444176,
+   "t_hac": 2.354770769772537,
+   "max_drawdown": 0.10751885242212955,
+   "longest_underwater_sessions": 1024,
+   "calmar": 0.28896970380371406,
+   "skew": 0.046620830146988916,
+   "kurtosis": 5.851506322674128,
+   "var_95_daily": -0.006230698651560657,
+   "cvar_95_daily": -0.008820542087777942,
+   "exposure": 0.9128168438266557,
+   "turnover_annual": 0.6696647587898611,
+   "share_positive_years": 0.7,
+   "n_years_active": 20,
+   "top_year_share_of_pnl": 0.26865579397629036,
+   "by_year": {
+    "2002": 0.05907,
+    "2003": 0.04246,
+    "2004": 0.02695,
+    "2005": -0.00556,
+    "2006": -0.01885,
+    "2007": 0.05113,
+    "2008": 0.16312,
+    "2009": -0.06722,
+    "2010": 0.0922,
+    "2011": 0.15598,
+    "2012": 0.03583,
+    "2013": -0.06136,
+    "2014": 0.09043,
+    "2015": 0.01466,
+    "2016": 0.00698,
+    "2017": 0.0161,
+    "2018": -0.00964,
+    "2019": 0.03013,
+    "2020": 0.01835,
+    "2021": -0.03362
+   },
+   "bps_per_night_held": 0.1389143323336368,
+   "bps_per_day_held": 1.2139727230599335,
+   "trades": 7,
+   "win_rate": 0.7142857142857143,
+   "avg_win": 0.1487860091561905,
+   "avg_loss": -0.02395847068279048,
+   "expectancy_per_trade": 0.09943044348791022,
+   "median_trade": 0.01268460791999756,
+   "profit_factor": 15.525407602817532,
+   "max_consecutive_losses": 1,
+   "avg_segments_held": 1275.857142857143,
+   "sr_daily": 0.03140780246960787
+  },
+  "zeroed_weights": 0,
+  "leak": {
+   "ok": true,
+   "failures": [],
+   "dates_tested": 13,
+   "strict": true
+  },
+  "twins": {
+   "applicable": true,
+   "actual_annual": 0.031022759160137955,
+   "twin_mean_annual": 0.03356760455278656,
+   "twin_p95_annual": 0.03941926072923248,
+   "p_value": 0.743128435782109,
+   "percentile": 25.7,
+   "n_twins": 2000,
+   "kind": "same trades, shifted in time"
+  },
+  "cost_stress": {
+   "mean_excess_annual": 0.030969303323431008,
+   "sharpe": 0.496957624529211
+  },
+  "alpha": {
+   "alpha_annual": -0.0026064613306468172,
+   "betas": [
+    0.914
+   ],
+   "alpha_t": -0.6553313466148507,
+   "r2": 0.9135595748210618,
+   "benchmarks": [
+    "IEF"
+   ]
+  },
+  "bootstrap": {
+   "mean_annual": [
+    0.0062563708537826295,
+    0.056245474841894384
+   ],
+   "sharpe": [
+    0.10221632399468654,
+    0.8977062267906711
+   ],
+   "p_mean_le_0": 0.009
+  },
+  "drawdown_1y": {
+   "p50": 0.05113434263809585,
+   "p95": 0.10057245546320306,
+   "p99": 0.12564865320605978
+  },
+  "psr": 0.9859833833601267,
+  "slices": {
+   "development": {
+    "first": "2002-07-30",
+    "last": "2015-12-31",
+    "years": 13.42,
+    "mean_excess_annual": 0.04250644253158741,
+    "sharpe": 0.6178239289073787,
+    "t_hac": 2.4394313012402837,
+    "max_drawdown": 0.10471609753724798,
+    "trades": 4,
+    "win_rate": 0.75,
+    "expectancy_per_trade": 0.16250486016993837,
+    "exposure": 0.9238391008577344
+   },
+   "validation": {
+    "first": "2016-01-04",
+    "last": "2021-12-31",
+    "years": 6.0,
+    "mean_excess_annual": 0.005478918509673977,
+    "sharpe": 0.12316095168351368,
+    "t_hac": 0.3098590095368879,
+    "max_drawdown": 0.10751885242213055,
+    "trades": 4,
+    "win_rate": 0.75,
+    "expectancy_per_trade": 0.007170407441631438,
+    "exposure": 0.8881535407015222
+   },
+   "post_publication": {
+    "first": "2013-01-02",
+    "last": "2021-12-31",
+    "years": 9.0,
+    "mean_excess_annual": 0.008443747195148217,
+    "sharpe": 0.1689847995047821,
+    "t_hac": 0.5413029563643855,
+    "max_drawdown": 0.10751885242212622,
+    "trades": 4,
+    "win_rate": 0.75,
+    "expectancy_per_trade": 0.017110285684249715,
+    "exposure": 0.925452139391266
+   }
+  },
+  "neighbours": [
+   {
+    "label": "long Treasuries (TLT) instead of IEF",
+    "params": {
+     "fund": "TLT"
+    },
+    "mean_excess_annual": 0.05165344176905059,
+    "sharpe": 0.3971972008367134,
+    "t_hac": 1.915519723074726,
+    "sr_daily": 0.025021071782498093,
+    "trades": 7,
+    "years": 19.41
+   },
+   {
+    "label": "hold only while the spread is above 0.5 points",
+    "params": {
+     "threshold": 0.5
+    },
+    "mean_excess_annual": 0.025580058731088817,
+    "sharpe": 0.42138893424431956,
+    "t_hac": 1.9848432895362242,
+    "sr_daily": 0.02654500774392902,
+    "trades": 5,
+    "years": 19.41
+   },
+   {
+    "label": "hold only while the spread is above 1.0 point",
+    "params": {
+     "threshold": 1.0
+    },
+    "mean_excess_annual": 0.02704508701995464,
+    "sharpe": 0.46366847742774164,
+    "t_hac": 2.1838774407868016,
+    "sr_daily": 0.029208368620327857,
+    "trades": 3,
+    "years": 19.41
+   }
+  ],
+  "dsr": {
+   "family": 0.7438709385690488,
+   "n_family": 8,
+   "lab": 0.2676255591881638,
+   "n_lab": 234
+  }
+ },
+ "fdr": {
+  "p": 0.743128435782109,
+  "bh_q": 0.743128435782109,
+  "holm_p": 1.0,
+  "passes_fdr": false,
+  "batch_size": 4
+ }
+}
