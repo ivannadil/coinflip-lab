@@ -38,3 +38,24 @@ Done 2026-12-12 at about 10:02 Pacific (details and checks in `DATA.md` beside t
   bytes for 60 and then 200 seconds, and the home page an HTTP/2 INTERNAL_ERROR at once, while federalreserve.gov
   answered normally. Nothing was taken from another source, because the yes named FRED. If FRED still fails when the
   card is written, XA10 is out by the inclusion rule: its data is not held.
+
+## Push to GitHub (2026-12-12)
+
+After H042's write-up, the parent session's next-step box asked: "Push the 37 lab commits to GitHub?" At about 13:53
+Pacific he answered **"Yes, push"**.
+- **What is pushed.** A fast-forward of `main` from 35c4b89. That is the 37 commits of 2026-12-11 and 12-12, ending at
+  740398c:
+  - the sprint;
+  - D09's paper stage, promotion and mirror switch;
+  - the reel check;
+  - the catalogs;
+  - rules v2 and its three noise tests;
+  - H042's card, build, tests, review and rejection;
+  - and this record.
+- **Checked first** (origin is github.com/ivannadil/coinflip-lab):
+  - every commit's author and committer is the repo identity, and no message credits Claude or names a co-author;
+  - nothing under `var/`, `data/cache`, `.env`, no database file and no hook or workflow;
+  - no key, token, webhook or email address in any added line;
+  - the home-folder paths in five added lines are of the kind GitHub already holds in 37 files;
+  - no link or tracking code from the video he shared;
+  - about 4.2 MB of changed files in all.

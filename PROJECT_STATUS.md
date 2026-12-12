@@ -4,7 +4,7 @@ Last updated: 2026-12-12, about 14:00 Pacific, by the parent session. **Gates v2
 plus three noise tests at 1.5%, 3.0% and 1.0% against a 5% limit. Stack 1 (H042) was built, tested blind, reviewed
 and run once: REJECTED.** It made +4.70% a year over cash, but no more than the same holdings shifted in time (twins
 p 0.416), and it lagged a plain SPY and IEF mix (alpha -1.6% a year). Stack 1 stops; there is no stack bot. The
-running bots are unchanged and nothing was pushed. See "2026-12-12 (afternoon)" below.
+running bots are unchanged. Pushed to GitHub on his "Yes, push" (about 13:55 Pacific; `research/drafts/stack-1/APPROVED.md`). See "2026-12-12 (afternoon)" below.
 
 Before that: 2026-12-11, about 23:55 Pacific, by the parent session, after the owner's "right now" (about 16:35) to
 when D09's paper stage should be built. **D09's paper stage is built, tested blind, reviewed independently and merged
