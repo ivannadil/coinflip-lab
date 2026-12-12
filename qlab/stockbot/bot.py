@@ -1,10 +1,17 @@
-"""The stock bot's day: OPEN_BOOK, DECIDE, CLOSE_BOOK, REFRESH (docs/STOCK-BOT.md). PAPER ONLY, stage shadow.
+"""The stock bot's day: OPEN_BOOK, DECIDE, CLOSE_BOOK, REFRESH, CHECK (docs/STOCK-BOT.md). PAPER ONLY.
 
 Every decision is the research rule's own: the rule classes of qlab/stocks/rules.py run on the panel of
 qlab/stocks/panel.py, built as it stands at 15:47 (build_stock_panel(..., decision_day=today)). The bot then books
 would-be fills at the official open and close, and works out each day's return with the research engine itself
 (qlab.stocks.engine.run on the last sessions, with the weights the bot recorded), so the shadow P&L is the backtest's
-arithmetic: conventions 1.4 costs, dividends through the total-return nights. Nothing here can place an order.
+arithmetic: conventions 1.4 costs, dividends through the total-return nights.
+
+The stage, shadow or paper, is recorded in the ledger (qlab.stockbot.stage), never set in config/stockbot.yaml. In
+stage paper each closing trade of a rule's own book also becomes a closing-auction order in the lab's own simulator,
+var/stockbot/paper.db (qlab.stockbot.paper), written right after the decision commits and filled at the official
+close with the shadow book's arithmetic, and the nightly check proves the two books equal to the cent. The optional
+Alpaca paper mirror (qlab.stockbot.mirror, off by default) is the only path to an order outside the lab, and only to
+Alpaca's paper host. The decision itself is the same in both stages (research/drafts/d09-paper/SPEC.md).
 
 Fail closed: missing or stale data means no new entries that session (exits are still recorded), one alert, and the
 reason in the ledger. A missed DECIDE is skipped, never chased; the bookkeeping phases catch up.
@@ -12,6 +19,7 @@ reason in the ledger. A missed DECIDE is skipped, never chased; the bookkeeping 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import logging
 import traceback
@@ -27,7 +35,11 @@ from ..stocks import engine
 from ..stocks import panel as panel_mod
 from ..stocks import rules as rule_classes
 from ..stocks.costs import StockCostModel
+from ..execution.broker import OrderState
 from . import clock, control, feed, messages, universe
+from . import mirror as mirror_mod
+from . import paper as paper_mod
+from . import stage as stage_mod
 from .config import BotConfig
 from .ledger import Ledger
 
@@ -61,10 +73,16 @@ log = logging.getLogger("qlab.stockbot")
 class BotPaths:
     root: Path
     fund_reports: Path | None = None    # the fund side's daily reports, read for the portfolio message (live only)
+    kill_file: Path | None = None       # the lab's kill switch, var/KILL (live only): it ends a paper stage
 
     @property
     def state_db(self) -> Path:
         return self.root / "state.db"
+
+    @property
+    def paper_db(self) -> Path:
+        """The paper book (qlab.stockbot.paper): var/stockbot/paper.db live, never the fund bots' var/paper.db."""
+        return self.root / "paper.db"
 
     @property
     def cache(self) -> Path:
@@ -80,7 +98,37 @@ class BotPaths:
 
     @classmethod
     def live(cls) -> "BotPaths":
-        return cls(lab_config.VAR / "stockbot", lab_config.REPORTS / "daily")
+        return cls(lab_config.VAR / "stockbot", lab_config.REPORTS / "daily", lab_config.VAR / "KILL")
+
+
+class PromotionRefused(RuntimeError):
+    """promote_to_paper refused: the text says why (promotion_check's first failed check)."""
+
+
+def _same_path(a, b) -> bool:
+    try:
+        return Path(a).resolve() == Path(b).resolve()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _paper_line(text: str, *args) -> None:
+    """One line per paper step in the stock bot's log: a run's output goes to var/logs/stockbot.log (no key ever
+    appears in one)."""
+    line = text % args if args else text
+    log.info(line)
+    print(f"{pd.Timestamp.now(tz=clock.NY):%Y-%m-%d %H:%M:%S} {line}", flush=True)
+
+
+def _ref_price(panel, d: int, j) -> float:
+    """The decision panel's last finite bar close of key column j on day d, over the bars that end by 15:30 (12:30):
+    an order's reference price. NaN when there is none."""
+    if j is None:
+        return float("nan")
+    nb = int(panel_mod.decision_bars(panel.n_bars[d:d + 1], panel.bar_minutes)[0])
+    closes = np.asarray(panel.c[d, :nb, j], dtype=float)
+    ok = np.flatnonzero(np.isfinite(closes))
+    return float(closes[ok[-1]]) if len(ok) else float("nan")
 
 
 def _day(session) -> str:
@@ -445,10 +493,51 @@ class AlpacaProvider:
         return out
 
 
+class StoredProvider(AlpacaProvider):
+    """A past session replayed from stored data only (`replay --ledger`, SPEC 7.5): the bars, opens and declared
+    corporate actions its decision kept, and the bot's cache for the close. It never downloads."""
+    replay = True
+
+    def __init__(self):
+        super().__init__(get=self._never)
+
+    @staticmethod
+    def _never(*args, **kwargs):
+        raise feed.FeedError("the stored replay never downloads")
+
+    def decision_panel(self, bot, session, now) -> tuple[panel_mod.StockPanel, dict]:
+        p, rep = self.check_panel(bot, session, exact=True)
+        inputs = rep.get("inputs") or {}
+        return p, {"errors": [], "key_errors": 0, "fund_errors": 0, "action_errors": 0,
+                   "keys_asked": len(inputs.get("keys") or []), "unknown_actions": len(inputs.get("unknown") or []),
+                   "open_from_first_bar": list(inputs.get("open_from_first_bar") or [])}
+
+    def opens(self, bot, session, keys, funds, now) -> tuple[dict, dict]:
+        stored = bot.cache.opens(session)
+        return {k: stored[k] for k in keys if k in stored}, {f: stored[f] for f in funds if f in stored}
+
+    def close_panel(self, bot, session, keys, now=None) -> panel_mod.StockPanel:
+        T = pd.Timestamp(session).normalize()
+        start = _window_start(T)
+        return panel_mod.build_stock_panel(start, T, keys=sorted(keys), history_from=start, source=self._source(bot))
+
+    def refresh(self, bot, session, now) -> dict:
+        return {"stored": 0, "source": "stored replay: nothing to download"}
+
+    def half_spreads(self, bot, session, keys) -> dict:
+        return {}
+
+    def problems(self, bot, session) -> list[str]:
+        return [] if cal.is_session(pd.Timestamp(session)) else ["the exchange calendar has no session today"]
+
+
 # ====================================================================================================== the bot
 class StockBot:
     def __init__(self, cfg: BotConfig, paths: BotPaths, notifier, provider=None, costs: StockCostModel | None = None,
-                 readonly: bool = False):
+                 readonly: bool = False, *, mirror_adapter_factory=None, dry_run: bool = False):
+        """mirror_adapter_factory: a function with no arguments that returns the Alpaca paper adapter (or None when no
+        keys are stored); by default only the live bot has one. dry_run: a dry run or a replay, whose mirror records
+        what it would send and never sends anything."""
         self.cfg = cfg
         self.paths = paths
         self.notifier = notifier
@@ -461,6 +550,9 @@ class StockBot:
         self.live_clock = None          # a callable on a live run: the time is read again before each step
         self.digest = None              # a list while run_due collects an earlier session's messages
         self.catching_up = False
+        self.dry_run = bool(dry_run)
+        self.mirror_adapter_factory = mirror_adapter_factory
+        self._mirror = None
 
     def time_now(self, fallback) -> pd.Timestamp:
         """The real time on a live run; `fallback` (the phase's moment) on a replay or in a test."""
@@ -533,7 +625,7 @@ class StockBot:
             self.notifier.send(sev, title, text)
 
     def alert(self, session, cause: str, severity: str, what: str, body: str) -> None:
-        sev, title, text = messages.alert(severity, what, body, self.cfg.rules)
+        sev, title, text = messages.alert(severity, what, body, self.cfg.rules, prefix=self._prefix(session))
         if self.ledger.alert_once(session, cause, sev, title, text):
             log.warning("%s %s | %s", sev, title, body)
             self._deliver(session, sev, title, text)
@@ -544,6 +636,221 @@ class StockBot:
         sev, title, text = message
         if self.ledger.message_once(session, phase, slot, title, text):
             self._deliver(session, sev, title, text)
+
+    # ---------------------------------------------------------------- the stage (research/drafts/d09-paper/SPEC.md)
+    def stage_view(self, session=None) -> stage_mod.StageView:
+        """The stage of `session` (today by default) as qlab.stockbot.stage records it, with one more problem: a paper
+        stage whose paper book has no record of it."""
+        day = _day(session) if session is not None else _day(clock.as_ny(None).tz_localize(None).normalize())
+        view = stage_mod.stage_at(self.ledger, self.cfg, day)
+        if view.stage == "paper" and view.epoch is not None and not self._epoch_recorded(view.epoch):
+            problems = view.problems + (f"the paper book var/stockbot/paper.db has no paper stage {view.epoch}",)
+            view = dataclasses.replace(view, acting="shadow", problems=problems)
+        return view
+
+    def _epoch_recorded(self, epoch) -> bool:
+        if not self.paths.paper_db.exists():
+            return False
+        try:
+            with contextlib.closing(paper_mod.PaperBook(self.paths.paper_db, readonly=True)) as book:
+                return book.epoch(epoch) is not None
+        except Exception:  # noqa: BLE001 - an unreadable paper book has no record of anything
+            return False
+
+    def _acted(self, session) -> tuple[str, int | None]:
+        """The stage a session acted in: its DECIDE record's `stage` (shadow when absent), and the paper stage."""
+        p = self.ledger.phase(session, "DECIDE")
+        if p is None or p["status"] not in ("DONE", "SKIPPED"):
+            return "shadow", None
+        det = json.loads(p["detail"] or "{}")
+        return str(det.get("stage", "shadow")), det.get("epoch")
+
+    def _prefix(self, session) -> str:
+        """The message prefix of a session: PAPER when it acted in stage paper, or before its decision when the stage
+        at it is paper; SHADOW otherwise (and whenever the stage cannot be read)."""
+        try:
+            p = self.ledger.phase(session, "DECIDE")
+            if p is not None and p["status"] in ("DONE", "SKIPPED"):
+                acting = self._acted(session)[0]
+            else:
+                acting = self.stage_view(session).acting
+        except Exception:  # noqa: BLE001 - a message must go out whatever the stage record says
+            acting = "shadow"
+        return messages.PREFIX_PAPER if acting == "paper" else messages.PREFIX
+
+    @property
+    def mirror(self):
+        """The Alpaca paper mirror: the recording one in a dry run or a replay (it never sends), the live one
+        otherwise."""
+        if self._mirror is None:
+            if self.dry_run:
+                self._mirror = mirror_mod.RecordingMirror(self.paths.paper_db, self.cfg, kill_file=self.paths.kill_file,
+                                                          alert=self.alert)
+            else:
+                self._mirror = mirror_mod.Mirror(self.paths.paper_db, self.cfg, self._adapter_factory(),
+                                                 kill_file=self.paths.kill_file, alert=self.alert)
+        return self._mirror
+
+    def _adapter_factory(self):
+        """The mirror's adapter factory: the one given, else (on the live bot only) the paper keys through
+        AlpacaPaper's guards, else none. Never in a dry run."""
+        if self.dry_run:
+            return None
+        if self.mirror_adapter_factory is not None:
+            return self.mirror_adapter_factory
+        if _same_path(self.paths.root, BotPaths.live().root):
+            return lambda: mirror_mod.adapter_from_env(env_file=lab_config.ROOT / ".env")
+        return None
+
+    def _kill_on(self) -> bool:
+        return self.paths.kill_file is not None and Path(self.paths.kill_file).exists()
+
+    @staticmethod
+    def _stage_record(view) -> dict:
+        """What a DECIDE record gains: the paper stage it acted in, or the stage problems it acted in shadow for."""
+        if view.problems:
+            return {"stage": "shadow", "stage_problems": list(view.problems)}
+        if view.acting == "paper":
+            return {"stage": "paper", "epoch": view.epoch}
+        return {}
+
+    @staticmethod
+    def _stage_why(view) -> list[str]:
+        return ["stage record problem: " + "; ".join(view.problems)] if view.problems else []
+
+    def _decide_stage(self, T) -> stage_mod.StageView:
+        """The stage a DECIDE of T acts in. A kill switch at the start of a paper decision ends the paper stage from
+        T (3.6): T then acts in shadow."""
+        view = self.stage_view(T)
+        if view.stage == "paper" and self._kill_on():
+            self._auto_return("kill_switch", T, T)
+            view = self.stage_view(T)
+        return view
+
+    def _stage_problem(self, T, view) -> None:
+        """A stage record with a hand edit: one alert and one incident for the session (it acted in shadow)."""
+        if not view.problems:
+            return
+        problems = "; ".join(view.problems)
+        self.alert(T, "stage:problem", "ERROR", f"the stage record has a problem on {_day(T)}",
+                   f"{problems}. The bot acts in shadow (no orders) until this is fixed, and {_day(T)} does not count "
+                   "as clean. The stage is set only by qlab stockbot promote-to-paper --owner-yes and back-to-shadow "
+                   "--owner-yes; config/stockbot.yaml must say stage: shadow.")
+        self.ledger.incident(T, "stage:problem", "the stage record has a problem", {"problems": list(view.problems)})
+
+    def _first_undecided(self, T) -> pd.Timestamp:
+        """The first session after T with no DECIDE record: where an automatic return to shadow takes effect."""
+        s = pd.Timestamp(cal.next_session(pd.Timestamp(T))).normalize()
+        while self.ledger.phase(s, "DECIDE") is not None:
+            s = pd.Timestamp(cal.next_session(s)).normalize()
+        return s
+
+    def _last_booked(self) -> str | None:
+        """The last session with all five phases final (DONE or SKIPPED)."""
+        done = [s for s, ph in self.ledger.final_phases().items() if set(clock.PHASES) <= ph]
+        return max(done) if done else None
+
+    def _opening_book(self, L) -> dict:
+        """rule id -> {"equity", "positions", "tickers"}: the shadow rule book as it stands, at the mark of session L
+        (capital x capital_fraction with no mark yet)."""
+        out = {}
+        for r in self.cfg.rules:
+            m = self.ledger.mark(L, r.id, "rule") if L else None
+            pos = {k: {"weight": float(v["weight"]), "shares": float(v["shares"]), "entry_session": v["entry_session"],
+                       "entry_price": v["entry_price"]} for k, v in self.ledger.positions(r.id, "rule").items()}
+            out[r.id] = {"equity": float(m["equity"]) if m else self.start_equity(r), "positions": pos,
+                         "tickers": {k: self.ticker(k) for k in pos}}
+        return out
+
+    def _take_over(self, epoch: int, E, L, cause: str, books: dict) -> None:
+        """Open paper stage `epoch` in var/stockbot/paper.db from the shadow book (SPEC 3.4)."""
+        mark_session = L if L else _day(cal.previous_session(pd.Timestamp(E)))
+        with contextlib.closing(paper_mod.PaperBook(self.paths.paper_db)) as book:
+            book.open_epoch(epoch, first_session=_day(E), opened_from=L, cause=cause, mark_session=mark_session,
+                            books=books)
+
+    def _end_epoch(self, epoch, E, cause: str) -> None:
+        if epoch is None or not self.paths.paper_db.exists():
+            return
+        with contextlib.closing(paper_mod.PaperBook(self.paths.paper_db)) as book:
+            book.end_epoch(epoch, ended_from=_day(E), cause=cause)
+
+    def _mirror_holdings(self, epoch) -> dict:
+        try:
+            return self.mirror.holdings(epoch)
+        except Exception:  # noqa: BLE001 - a message about the stage must go out whatever the mirror's file says
+            return {}
+
+    def _record_stage(self, *, to_stage, E, cause, owner_yes=0, owner_words="", detail=None) -> dict:
+        return stage_mod.record(self.ledger, to_stage=to_stage, effective_session=E, cause=cause, owner_yes=owner_yes,
+                                owner_words=owner_words, last_booked_session=self._last_booked(), detail=detail)
+
+    def promote_to_paper(self, owner_words: str, now=None) -> dict:
+        """Move to stage paper on the owner's yes (SPEC 3.4): every check of promotion_check, then one stage event
+        that takes effect at the next decision, and the paper book opened from the shadow book as it stands."""
+        ok, text = promotion_check(self, True, now)
+        if not ok:
+            raise PromotionRefused(text)
+        if not str(owner_words or "").strip():
+            raise PromotionRefused("refused: quote the owner's words with --owner-words")
+        now = clock.as_ny(now)
+        E = stage_mod.effective_session(self.ledger, now, before_runup=True)
+        L = self._last_booked()
+        books = self._opening_book(L)
+        opening = {rid: b["equity"] for rid, b in books.items()}
+        positions = {rid: len(b["positions"]) for rid, b in books.items()}
+        ev = self._record_stage(to_stage="paper", E=E, cause="owner", owner_yes=1, owner_words=owner_words,
+                                detail={"opening_equity": opening, "positions": positions, "now": now.isoformat()})
+        try:
+            self._take_over(ev["id"], E, L, "owner", books)
+        except BaseException:
+            self._record_stage(to_stage="shadow", E=E, cause="promotion_incomplete",
+                               detail={"promotion": ev["id"], "now": now.isoformat()})
+            raise
+        _paper_line("paper: promoted on the owner's yes, stage event %s, effective %s", ev["id"], _day(E))
+        self.post(E, "STAGE", f"event:{ev['id']}", messages.stage_change(
+            "promoted", rule_ids=[r.id for r in self.cfg.rules], effective=_day(E), words=owner_words,
+            counts={k: ev[k] for k in ("clean_in_a_row", "clean", "sessions")},
+            opening={"positions": positions, "equity": opening, "session": L}, rules=self.cfg.rules))
+        return {"event": ev["id"], "epoch": ev["id"], "effective_session": _day(E), "last_booked_session": L,
+                "opening_equity": opening, "positions": positions}
+
+    def back_to_shadow(self, owner_words: str | None = None, now=None) -> dict:
+        """Back to shadow on the owner's word (SPEC 3.5), from the next decision that has not run. No other check:
+        stopping must be easy. The mirror sells nothing on its own."""
+        now = clock.as_ny(now)
+        E = stage_mod.effective_session(self.ledger, now, before_runup=False)
+        view = stage_mod.stage_at(self.ledger, self.cfg, E)
+        if view.stage != "paper":
+            return {"already": "shadow"}
+        ev = self._record_stage(to_stage="shadow", E=E, cause="owner", owner_yes=1, owner_words=owner_words or "",
+                                detail={"ended_epoch": view.epoch, "now": now.isoformat()})
+        self._end_epoch(view.epoch, E, "owner")
+        _paper_line("paper: back to shadow on the owner's word, stage event %s, effective %s", ev["id"], _day(E))
+        self.post(E, "STAGE", f"event:{ev['id']}", messages.stage_change(
+            "owner", rule_ids=[r.id for r in self.cfg.rules], effective=_day(E), words=owner_words,
+            mirror_holdings=self._mirror_holdings(view.epoch), rules=self.cfg.rules))
+        return {"event": ev["id"], "effective_session": _day(E), "ended_epoch": view.epoch}
+
+    def _auto_return(self, cause: str, E, T, *, reason: str | None = None, differences=None) -> dict | None:
+        """An automatic return to shadow (SPEC 3.6: the kill switch, a parity error, paper orders that could not be
+        recorded), from session E. Only when the stage at E is still paper; never the other way."""
+        view = stage_mod.stage_at(self.ledger, self.cfg, E)
+        if view.stage != "paper":
+            return None
+        detail = {"session": _day(T), "ended_epoch": view.epoch}
+        if reason:
+            detail["reason"] = reason
+        if differences:
+            detail["differences"] = list(differences)[:20]
+        ev = self._record_stage(to_stage="shadow", E=E, cause=cause, detail=detail)
+        self._end_epoch(view.epoch, E, cause)
+        _paper_line("paper: back to shadow from %s (%s), stage event %s", _day(E), cause, ev["id"])
+        self.post(E, "STAGE", f"event:{ev['id']}", messages.stage_change(
+            cause, rule_ids=[r.id for r in self.cfg.rules], effective=_day(E), differences=differences,
+            mirror_holdings=self._mirror_holdings(view.epoch), rules=self.cfg.rules, session=_day(T), reason=reason,
+            path=str(self.paths.kill_file) if self.paths.kill_file is not None else None))
+        return ev
 
     # ---------------------------------------------------------------- the day
     def _first_session(self, now) -> pd.Timestamp:
@@ -663,7 +970,8 @@ class StockBot:
         body = [f"The bot caught up {len(sessions)} earlier session(s) ({sessions[0]} to {sessions[-1]}) that ran "
                 "while the Mac was asleep or the bot could not run. In brief:"]
         for day, severity, title, _text in lines[:30]:
-            body.append(f"- {day}: {title.replace(messages.PREFIX + ': ', '')}" + (f" [{severity}]" if severity != "INFO" else ""))
+            short = title.replace(messages.PREFIX_PAPER + ": ", "").replace(messages.PREFIX + ": ", "")
+            body.append(f"- {day}: {short}" + (f" [{severity}]" if severity != "INFO" else ""))
         if len(lines) > 30:
             body.append(f"- and {len(lines) - 30} more; `qlab stockbot status` lists them")
         sev = "WARNING" if any(ln[1] != "INFO" for ln in lines) else "INFO"
@@ -736,7 +1044,15 @@ class StockBot:
         self.post(T, "OPEN_BOOK", "sales", messages.open_book(_day(T), {rid: {"rule": v.get("rule", []),
                                                                                "control": v.get("control", [])}
                                                                          for rid, v in report.items()},
-                                                               self.cfg.rules))
+                                                               self.cfg.rules, prefix=self._prefix(T)))
+        sold = [t for v in report.values() for t, _ in v.get("rule", [])]
+        if sold and self._acted(prev)[0] == "paper":
+            # SPEC 4.5: this build places closing-auction orders only; the paper book books nothing for it, and the
+            # self-check of a paper session finds the shadow fill without a paper order
+            self.alert(T, "paper:open_sale", "ERROR", f"an opening sale in stage paper on {_day(T)}",
+                       f"{', '.join(sold)}. D09 never sells at the open and this build places closing-auction orders "
+                       "only; the paper book did not book it and the self-check will report it.")
+            self.ledger.incident(T, "paper:open_sale", "an opening sale in stage paper", {"tickers": sold})
         return {"status": "DONE", "sales": sum(len(v) for v in sells.values())}
 
     def _rate(self, key: str, T, price: float) -> float:
@@ -753,10 +1069,17 @@ class StockBot:
         return c.multiplier * (max(c.floor_bps / 1e4, half) + c.extra_bps / 1e4)
 
     # ---------------------------------------------------------------- DECIDE
-    def _carry(self, T, phase: str, status: str, detail: dict, session_why: list[str] | None = None) -> None:
+    def _carry(self, T, phase: str, status: str, detail: dict, session_why: list[str] | None = None,
+               view=None) -> None:
         """No trades at this close: every book keeps what it holds through today's bars. With `session_why`, the
-        session is recorded as not clean in the same transaction."""
+        session is recorded as not clean in the same transaction. A DECIDE record notes the stage it acted in (a
+        paper stage carries its holdings too: no orders)."""
         prev = cal.previous_session(T)
+        if phase == "DECIDE":
+            view = view if view is not None else self._decide_stage(T)
+            detail = {**detail, **self._stage_record(view)}
+            if view.problems:
+                session_why = list(session_why or []) + self._stage_why(view)
         with self.ledger.tx() as con:
             for r, book in self.books():
                 entries = self.ledger.entries(self._carry_source(T), r.id, book)
@@ -766,6 +1089,8 @@ class StockBot:
             self.ledger.set_phase(T, phase, status, detail, con=con)
             if session_why is not None:
                 self.ledger.set_session(T, False, session_why, con=con)
+        if view is not None:
+            self._stage_problem(T, view)
 
     def _carry_source(self, T):
         """The session whose targets go into T (the previous one, or the last decided one across a hole)."""
@@ -821,6 +1146,7 @@ class StockBot:
             return {"status": "DONE"}
         if self.live_clock is not None and self._too_late(T, now, "when the decision was about to start"):
             return {"status": "DONE", "skipped": "too late to start"}
+        view = self._decide_stage(T)                    # the stage it acts in (SPEC 3.3); the decision is the same
         reasons = list(self.provider.problems(self, T))
         for r in self.cfg.rules:
             if self.fingerprint_state(r) == "CHANGED":
@@ -830,7 +1156,7 @@ class StockBot:
             panel, report = self.provider.decision_panel(self, T, now)
         except Exception as exc:  # noqa: BLE001 - Alpaca errors after its retries: fail closed for the session
             why = f"today's panel could not be built ({type(exc).__name__}: {str(exc)[:200]})"
-            self._carry(T, "DECIDE", "DONE", {"fail_closed": why}, session_why=["failed closed: " + why])
+            self._carry(T, "DECIDE", "DONE", {"fail_closed": why}, session_why=["failed closed: " + why], view=view)
             self.alert(T, "fail_closed:data", "WARNING", f"no new entries on {_day(T)}",
                        why + "; nothing was decided for this close and holdings were carried.")
             return {"status": "DONE", "fail_closed": why}
@@ -850,6 +1176,7 @@ class StockBot:
         ex = panel.known.get("exdate")
         quint = None
         out, pending, chased = {}, [], []
+        paper_inputs = {}                                 # what a paper stage's orders are made of (read only)
         fallback = set(report.get("open_from_first_bar") or [])
         decided = {}
         for r in self.cfg.rules:                                  # the rules run before anything is booked
@@ -927,6 +1254,7 @@ class StockBot:
                         chased.append(f"{r.id} {k}")
                 self.ledger.put_targets(con, T, r.id, "rule", targets)
                 self.ledger.put_decisions(con, T, "DECIDE", r.id, "rule", decisions)
+                paper_inputs[r.id] = (list(decisions), dict(prevt), dict(targets))
                 # the coin-flip control twin follows the bot's own trades
                 ctl_prev = {k: v for k, v in self.previous_targets(T, r.id, "control").items() if v[1] > 0}
                 ctl_entries = self.ledger.entries(self._carry_source(T), r.id, "control")
@@ -968,17 +1296,119 @@ class StockBot:
                            f"{clock.times(T)['close'] - pd.Timedelta(minutes=10):%H:%M}")
             if chased:
                 why.append("bought a stock the rule held before today: " + ", ".join(chased))
+            why += self._stage_why(view)
             self.ledger.set_phase(T, "DECIDE", "DONE", {"fail_closed": fail_closed, "suspended": bool(suspended),
                                                          "open_from_first_bar": sorted(fallback),
                                                          "finished": str(finished),
-                                                         **{k: v for k, v in out.items()}}, con=con)
+                                                         **{k: v for k, v in out.items()},
+                                                         **self._stage_record(view)}, con=con)
             self.ledger.set_session(T, not why, why, con=con)
+        self._stage_problem(T, view)
+        mirror_lines = {}
+        if view.acting == "paper":                        # after the commit: the decision never waits on the paper book
+            mirror_lines = self._paper_decide(T, now, view, panel, d, paper_inputs, fail_closed, bool(suspended),
+                                              finished)
         for r, buys, sells, held_after in pending:
-            self.post(T, "DECIDE", r.id, messages.decide(_day(T), r, sorted(buys), sorted(sells), held_after,
-                                                         no_entries, self.cfg.rules))
+            if view.acting == "paper":
+                message = messages.decide_paper(_day(T), r, sorted(buys), sorted(sells), held_after, no_entries,
+                                                self.cfg.rules, mirror_lines.get(r.id))
+            else:
+                message = messages.decide(_day(T), r, sorted(buys), sorted(sells), held_after, no_entries,
+                                          self.cfg.rules)
+            self.post(T, "DECIDE", r.id, message)
         if fail_closed:
             self.alert(T, "fail_closed:data", "WARNING", f"no new entries on {_day(T)}", fail_closed + ".")
         return {"status": "DONE", "fail_closed": fail_closed, **out}
+
+    def _paper_decide(self, T, now, view, panel, d: int, inputs: dict, fail_closed, suspended: bool,
+                      finished) -> dict:
+        """SPEC 4.3: the decision just committed becomes paper orders, in a paper.db transaction of its own (the
+        decision is never rolled back for the paper book's sake), after the pre-order checks; then the Alpaca paper
+        mirror. Orders that could not all be recorded end the paper stage from the next session (paper_failure) and
+        send nothing anywhere. Returns rule id -> the mirror's lines for the decision's message."""
+        day = _day(T)
+        epoch = view.epoch
+        col = {k: j for j, k in enumerate(panel.keys)}
+        recorded, failed, equity_prev = None, None, {}
+        book = None
+        try:
+            book = paper_mod.PaperBook(self.paths.paper_db)
+            orders, checks = [], {}
+            for r in self.cfg.rules:
+                decisions, prevt, targets = inputs[r.id]
+                trades = []
+                for k, action, w, reason in decisions:
+                    if action not in ("buy", "sell"):
+                        continue
+                    traded = float(w) if action == "buy" else float(prevt[k][0])
+                    trades.append({"key": k, "ticker": self.ticker(k), "side": action, "traded_weight": traded,
+                                   "ref_price": _ref_price(panel, d, col.get(k)), "reason": reason})
+                m = book.last_mark(epoch, r.id, before=day)
+                equity_prev[r.id] = float(m["equity"]) if m else self.equity_before(r, "rule", T)
+                mine = paper_mod.trade_orders(r.id, day, trades, equity_prev[r.id])
+                tradable = {}
+                for o in mine:
+                    if o.side.value == "buy":
+                        j = col.get(o.symbol)
+                        ref = float(o.ref_price)
+                        tradable[o.symbol] = bool(j is not None and panel.U[d, j] == 1 and panel.O[d, j] > 0
+                                                  and np.isfinite(ref) and ref > 0)
+                checks.update(paper_mod.pre_order_checks(
+                    mine, is_session=cal.is_session(T), paper_mode=lab_config.EXECUTION_MODE == "paper",
+                    acting_paper=view.acting == "paper", epoch_open=book.epoch_open(epoch, day),
+                    fail_closed=fail_closed, suspended=suspended, kill_switch=self._kill_on(),
+                    finished_in_window=pd.Timestamp(finished) <= clock.times(T)["DECIDE_LAST"],
+                    targets_sum=sum(float(v[0]) for v in targets.values()), tradable=tradable))
+                orders += mine
+            recorded = book.record_orders(epoch, day, orders, checks)
+            rejected = [o for o in recorded if o.state == OrderState.REJECTED]
+            if rejected:
+                failed = "; ".join(f"{getattr(o, 'ticker', o.symbol)} ({o.side.value}) {o.reason}" for o in rejected)
+        except Exception as exc:  # noqa: BLE001 - the decision stands; the paper stage ends instead
+            log.exception("paper: recording the orders of %s failed", day)
+            failed = f"recording them raised {type(exc).__name__}: {str(exc)[:200]}"
+            recorded = None
+        if failed:
+            if book is not None:
+                with contextlib.suppress(Exception):
+                    book.event("ORDERS_FAILED", epoch=epoch, session=day, detail={"reason": failed})
+            E = self._first_undecided(T)
+            self.alert(T, "paper:orders", "ERROR", f"paper orders not placed on {day}",
+                       f"{failed}. Nothing was sent to Alpaca. The decision itself stands in the shadow book; the paper "
+                       f"stage ends from {_day(E)}.")
+            self.ledger.incident(T, "paper:orders", "the paper orders could not all be recorded", {"reason": failed})
+            self._auto_return("paper_failure", E, T, reason=failed)
+        else:
+            _paper_line("paper: %d orders recorded for %s (paper stage %s)", len(recorded), day, epoch)
+        if book is not None:
+            with contextlib.suppress(Exception):
+                book.close()
+        lines = {}
+        for r in self.cfg.rules:
+            mine = None if failed else [o for o in recorded if o.bot_id == r.id]
+            try:
+                split = self._mirror_splits(panel, d, col, epoch, r.id, mine)
+                report = self.mirror.send_for_decision(day, epoch, mine, equity_prev=equity_prev.get(
+                    r.id, self.equity_before(r, "rule", T)), split_factor=split, now_fn=lambda: self.time_now(now),
+                    catching_up=self.catching_up)
+            except Exception as exc:  # noqa: BLE001 - a mirror problem is a warning, never the book's
+                log.exception("mirror: the send step of %s failed", day)
+                why = f"the mirror raised {type(exc).__name__}: {str(exc)[:160]}"
+                self.alert(T, "mirror:send", "WARNING", f"Alpaca paper mirror: send on {day}",
+                           f"{why}. The lab's own paper book is not affected; the session still counts as clean if "
+                           "nothing else went wrong.")
+                report = {"status": "stopped", "why": why}
+            lines[r.id] = messages.mirror_decide_lines(report)
+        return lines
+
+    def _mirror_splits(self, panel, d: int, col: dict, epoch, rule_id: str, orders) -> dict:
+        """key -> the split factor since the mirror's first buy of it (only for its sales, and only when it holds
+        anything)."""
+        if not orders or not any(o.side.value == "sell" for o in orders):
+            return {}
+        first = self.mirror.first_buys(epoch, rule_id)
+        return {o.symbol: _split_since(panel, d, col[o.symbol], first[o.symbol]) for o in orders
+                if o.side.value == "sell" and o.symbol in first and o.symbol in col}
 
     def _missed_since(self, entry, T) -> bool:
         """Whether a decision after the entry session and before T was skipped (no run inside its window)."""
@@ -1060,6 +1490,7 @@ class StockBot:
                 keys |= set(self.ledger.targets(day, r.id, book))
             keys |= set(self.previous_targets(_window_start(T), r.id, book))
         cash = self.cash_night(T)
+        paper_in = {}                                   # what the paper book is booked with (SPEC 4.6), per rule
         if not keys:
             summary = {}
             with self.ledger.tx() as con:
@@ -1071,10 +1502,12 @@ class StockBot:
                     x = summary.setdefault(r.id, {"bought": [], "sold": [], "held": []})
                     if book == "rule":
                         x.update({"pnl": eq0 * c, "ret": c, "equity": eq})
+                        paper_in[r.id] = {"closes": {}, "on_panel": [], "equity": eq, "ret": 0.0, "cash_accrual": c,
+                                          "cost_frac": 0.0}
                     else:
                         x.update({"control_pnl": eq0 * c, "control_ret": c, "control_equity": eq})
                 self.ledger.set_phase(T, "CLOSE_BOOK", "DONE", {"held": 0, "cash": cash}, con=con)
-            self.post(T, "CLOSE_BOOK", "close", messages.close_book(_day(T), summary, self.cfg.rules))
+            self._post_close(T, summary, paper_in)
             self._post_portfolio(T)
             for r in self.cfg.rules:
                 self.apply_stop_rules(r, T)
@@ -1084,6 +1517,7 @@ class StockBot:
             return {"status": "RETRY", "why": "today is not on the close panel"}
         d = int(panel.days.get_loc(pd.Timestamp(T)))
         col = {k: j for j, k in enumerate(panel.keys)}
+        closes = {k: (float(panel.C[d, j]) if panel.C[d, j] > 0 else float("nan")) for k, j in col.items()}
         summary = {}
         closed = {}                                     # (rule, book) -> what was sold today, for the portfolio message
         with self.ledger.tx() as con:
@@ -1141,14 +1575,72 @@ class StockBot:
                 if book == "rule":
                     x.update({"bought": sorted(bought), "sold": sorted(sold), "pnl": pnl, "ret": ret + c,
                               "equity": eq, "held": sorted(self.ticker(k) for k in pos)})
+                    paper_in[r.id] = {"closes": closes, "on_panel": list(panel.keys), "equity": eq, "ret": ret,
+                                      "cash_accrual": c, "cost_frac": cost}
                 else:
                     x.update({"control_pnl": pnl, "control_ret": ret + c, "control_equity": eq})
             self.ledger.set_phase(T, "CLOSE_BOOK", "DONE", {"rules": len(self.cfg.rules), "cash": cash}, con=con)
-        self.post(T, "CLOSE_BOOK", "close", messages.close_book(_day(T), summary, self.cfg.rules))
+        self._post_close(T, summary, paper_in)
         self._post_portfolio(T, panel, d, col, closed)
         for r in self.cfg.rules:
             self.apply_stop_rules(r, T)
         return {"status": "DONE", **{k: {"ret": v["ret"]} for k, v in summary.items()}}
+
+    def _post_close(self, T, summary: dict, paper_in: dict) -> None:
+        """The close message, after the shadow book committed. In stage paper the paper book fills first (SPEC 4.6),
+        then the mirror reads its fills, then the paper close message goes out."""
+        acted, epoch = self._acted(T)
+        if acted != "paper":
+            self.post(T, "CLOSE_BOOK", "close", messages.close_book(_day(T), summary, self.cfg.rules))
+            return
+        day = _day(T)
+        results, errors = {}, {}
+        for r in self.cfg.rules:
+            try:
+                results[r.id] = self._book_paper_close(T, epoch, r, paper_in[r.id])
+            except Exception as exc:  # noqa: BLE001 - the shadow book is booked; the self-check tries again
+                errors[r.id] = f"{type(exc).__name__}: {str(exc)[:200]}"
+                log.warning("paper: the paper book of %s could not be updated: %s", day, errors[r.id])
+                self.alert(T, "paper:close_book", "WARNING", f"the paper book of {day} could not be updated",
+                           f"{errors[r.id]}. The shadow book is booked as usual; the paper book is tried again at the "
+                           "self-check.")
+        for rid, res in results.items():
+            _paper_line("paper: %s booked at the close of %s: %d filled, %d not filled, equity %.2f", rid, day,
+                        len(res["filled"]), len(res["expired"]), res["equity"] or 0.0)
+        rows = self._mirror_sync(T, epoch, at_check=False)
+        per_rule = {rid: {**x, "expired": (results.get(rid) or {}).get("expired", []), "paper_error": errors.get(rid)}
+                    for rid, x in summary.items()}
+        self.post(T, "CLOSE_BOOK", "close", messages.close_book_paper(day, per_rule, self.cfg.rules,
+                                                                      messages.mirror_close_lines(rows)))
+
+    def _book_paper_close(self, T, epoch, r, inputs: dict) -> dict:
+        """PaperBook.book_close for one rule, with the shadow computation's values and each order's cost rate."""
+        with contextlib.closing(paper_mod.PaperBook(self.paths.paper_db)) as book:
+            keys = [o["symbol"] for o in book.orders(epoch=epoch, session=T, bot_id=r.id)
+                    if o["state"] == OrderState.ACCEPTED.value]
+            rates = {k: self._rate(k, T, inputs["closes"].get(k, float("nan"))) for k in keys}
+            return book.book_close(epoch, T, bot_id=r.id, closes=inputs["closes"], on_panel=inputs["on_panel"],
+                                   equity=inputs["equity"], ret=inputs["ret"], cash_accrual=inputs["cash_accrual"],
+                                   cost_frac=inputs["cost_frac"], rates=rates)
+
+    def _mirror_sync(self, T, epoch, at_check: bool) -> list[dict]:
+        """The mirror's read of its fills (SPEC 5.6): the session's mirror rows afterwards."""
+        try:
+            official, model = {}, {}
+            if self.paths.paper_db.exists():
+                with contextlib.closing(paper_mod.PaperBook(self.paths.paper_db, readonly=True)) as book:
+                    for o in book.orders(epoch=epoch, session=T):
+                        if o["state"] == OrderState.FILLED.value:
+                            official[o["client_order_id"]] = o["raw_price"]
+                            model[o["client_order_id"]] = float(o["cost_rate"]) * 1e4
+            return self.mirror.sync(_day(T), epoch, official=official, model_bps=model, at_check=at_check).get("rows") \
+                or []
+        except Exception as exc:  # noqa: BLE001 - a mirror problem is a warning, never the book's
+            log.exception("mirror: reading the fills of %s failed", _day(T))
+            self.alert(T, "mirror:fills", "WARNING", f"Alpaca paper mirror: fills on {_day(T)}",
+                       f"reading them raised {type(exc).__name__}: {str(exc)[:160]}. The lab's own paper book is not "
+                       "affected; the session still counts as clean if nothing else went wrong.")
+            return []
 
     # ---------------------------------------------------------------- the portfolio message
     def _post_portfolio(self, T, panel=None, d: int | None = None, col: dict | None = None,
@@ -1160,7 +1652,7 @@ class StockBot:
             return
         try:
             message = messages.portfolio(_day(T), self._portfolio_books(T, panel, d, col, closed or {}),
-                                         self._fund_account(T), self.cfg.rules)
+                                         self._fund_account(T), self.cfg.rules, prefix=self._prefix(T))
         except Exception as exc:                              # noqa: BLE001 - a message must never stop the book
             log.warning("the portfolio message for %s failed: %r", _day(T), exc)
             self.alert(T, "portfolio_message", "WARNING", f"no portfolio message on {_day(T)}",
@@ -1392,6 +1884,11 @@ class StockBot:
                 extra[f"{r.id}:costs"] = self._cost_check(r, T)
             except Exception as exc:  # noqa: BLE001
                 extra[f"{r.id}:costs"] = {"error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+        acted, epoch = self._acted(T)
+        paper_detail = mirror_detail = None
+        if acted == "paper":                            # SPEC 4.7: the paper booking, parity, then the mirror
+            paper_detail = self._paper_check(T, epoch, now)
+            mirror_detail = self._mirror_check(T, epoch)
         weekly = None
         if self._week_ends(T):
             weekly = {}
@@ -1401,10 +1898,158 @@ class StockBot:
                 except Exception as exc:  # noqa: BLE001
                     weekly[r.id] = {"error": f"{type(exc).__name__}: {str(exc)[:160]}"}
                     log.exception("live twins of %s failed", r.id)
+            paper_week = self._paper_week(T, epoch, paper_detail) if acted == "paper" else None
             self.post(T, "CHECK", "week", messages.weekly(_day(T), self._week_summary(T, weekly, not result["differences"]),
-                                                          self.cfg.rules))
-        self.ledger.set_phase(T, "CHECK", "DONE", {**result, **extra, "weekly": weekly})
+                                                          self.cfg.rules, prefix=self._prefix(T), paper=paper_week))
+        detail = {**result, **extra, "weekly": weekly}
+        if acted == "paper":
+            detail.update({"paper": paper_detail, "mirror": mirror_detail})
+        self.ledger.set_phase(T, "CHECK", "DONE", detail)
         return {"status": "DONE", "match": not result["differences"], "compared": result["compared"]}
+
+    def _close_keys(self, T) -> set:
+        """The keys CLOSE_BOOK builds its close panel for (every book's targets over the engine's window)."""
+        keys = set()
+        for r, book in self.books():
+            for day in cal.sessions(_window_start(T), T):
+                keys |= set(self.ledger.targets(day, r.id, book))
+            keys |= set(self.previous_targets(_window_start(T), r.id, book))
+        return keys
+
+    def _paper_retry(self, T, epoch, r, now) -> None:
+        """The paper booking of T, tried once more at CHECK (SPEC 4.7 step 1): a fresh close panel and the stored
+        shadow mark's values."""
+        m = self.ledger.mark(T, r.id, "rule")
+        if m is None:
+            raise ValueError(f"the shadow book has no mark for {_day(T)}")
+        keys = self._close_keys(T)
+        closes, on_panel = {}, []
+        if keys:
+            panel = self.provider.close_panel(self, T, keys, now)
+            d = int(panel.days.get_loc(pd.Timestamp(T)))
+            closes = {k: (float(panel.C[d, j]) if panel.C[d, j] > 0 else float("nan")) for j, k in enumerate(panel.keys)}
+            on_panel = list(panel.keys)
+        self._book_paper_close(T, epoch, r, {"closes": closes, "on_panel": on_panel, "equity": float(m["equity"]),
+                                             "ret": float(m["ret"]), "cash_accrual": float(m.get("cash") or 0.0),
+                                             "cost_frac": float(m["cost"])})
+
+    def _paper_check(self, T, epoch, now) -> dict:
+        """SPEC 4.7: the paper booking's retry, then the parity of the paper book with the shadow book, to the cent.
+        A difference makes the session not clean and ends the paper stage."""
+        day = _day(T)
+        differences = []
+        for r in self.cfg.rules:
+            try:
+                with contextlib.closing(paper_mod.PaperBook(self.paths.paper_db, readonly=True)) as ro:
+                    marked = ro.mark(epoch, T, r.id, opening=0) is not None
+                if not marked:
+                    try:
+                        self._paper_retry(T, epoch, r, now)
+                        _paper_line("paper: the paper book of %s was booked at the self-check", day)
+                    except Exception as exc:  # noqa: BLE001 - a second failure is a parity error
+                        why = f"the paper book of {day} could not be written: {type(exc).__name__}: {str(exc)[:200]}"
+                        with contextlib.closing(paper_mod.PaperBook(self.paths.paper_db)) as book:
+                            differences += paper_mod.parity_failed(book, bot_id=r.id, epoch=epoch, session=T,
+                                                                   why=why)["differences"]
+                        continue
+                with contextlib.closing(paper_mod.PaperBook(self.paths.paper_db)) as book:
+                    res = paper_mod.parity(book, self.ledger, bot_id=r.id, epoch=epoch, session=T, ticker=self.ticker)
+                differences += res["differences"]
+            except Exception as exc:  # noqa: BLE001 - a check that cannot run is itself a difference
+                differences.append(f"the parity check of {day} could not run: {type(exc).__name__}: {str(exc)[:200]}")
+        ok = not differences
+        _paper_line("paper: parity of %s: %s", day, "matched" if ok else f"{len(differences)} difference(s)")
+        if not ok:
+            self._not_clean(T, "the paper book differed from the shadow book: " + "; ".join(differences[:3]))
+            E = self._first_undecided(T)
+            self.alert(T, "paper:parity", "ERROR", f"the paper book differed from the shadow book on {day}",
+                       "; ".join(differences[:5]) + f". {day} does not count as clean; the paper stage ends from "
+                       f"{_day(E)}.")
+            self.ledger.incident(T, "paper:parity", "the paper book differed from the shadow book",
+                                 {"differences": differences})
+            self._auto_return("parity_error", E, T, differences=differences)
+        return {"epoch": epoch, "parity_ok": ok, "differences": differences[:20]}
+
+    def _mirror_check(self, T, epoch) -> dict:
+        """SPEC 5.6 to 5.8 at CHECK: the mirror's second read of its fills, the reconciliation, and its health."""
+        day = _day(T)
+        rows = self._mirror_sync(T, epoch, at_check=True)
+        try:
+            shares, tickers, sold_on = {}, {}, {}
+            with contextlib.closing(paper_mod.PaperBook(self.paths.paper_db, readonly=True)) as book:
+                for r in self.cfg.rules:
+                    for k, p in book.positions_eod(epoch, T, r.id).items():
+                        shares[k] = shares.get(k, 0.0) + float(p["shares"])
+                for o in book.orders(epoch=epoch):
+                    tickers[o["symbol"]] = o["ticker"]
+                for f in book.fills(epoch=epoch):
+                    if f["side"] == "sell":
+                        sold_on[f["symbol"]] = max(sold_on.get(f["symbol"], ""), f["session"])
+            self.mirror.reconcile(day, epoch, book_shares=shares, tickers=tickers, sold_on=sold_on)
+        except Exception as exc:  # noqa: BLE001 - a mirror problem is a warning, never the book's
+            log.exception("mirror: the reconciliation of %s failed", day)
+            self.alert(T, "mirror:recon", "WARNING", f"Alpaca paper mirror: recon on {day}",
+                       f"it raised {type(exc).__name__}: {str(exc)[:160]}. The lab's own paper book is not affected; "
+                       "the session still counts as clean if nothing else went wrong.")
+        health = {}
+        with contextlib.suppress(Exception):
+            with contextlib.closing(paper_mod.PaperBook(self.paths.paper_db, readonly=True)) as book:
+                health = {h["check_name"]: bool(h["ok"]) for h in
+                          book._rows("SELECT * FROM mirror_health WHERE session=?", (day,))}
+                rows = [dict(x) for x in book._rows("SELECT * FROM mirror_orders WHERE session=? AND epoch=?",
+                                                    (day, int(epoch)))]
+        sent = [x for x in rows if x["status"] != "not_sent"]
+        filled = lambda x: float(x["filled_qty"] or 0.0)  # noqa: E731
+        return {"health": health, "sent": len(sent),
+                "filled_full": sum(1 for x in sent if x["qty"] and filled(x) >= float(x["qty"])),
+                "partial": sum(1 for x in sent if 0 < filled(x) < float(x["qty"] or 0)),
+                "unfilled": sum(1 for x in sent if filled(x) <= 0),
+                "not_sent": sum(1 for x in rows if x["status"] == "not_sent")}
+
+    def _paper_week(self, T, epoch, today: dict | None) -> dict:
+        """The week in stage paper, for the weekly summary: its orders and parity checks, and the mirror's week."""
+        week = [s for s in cal.sessions(pd.Timestamp(T) - pd.Timedelta(days=7), pd.Timestamp(T))
+                if s.isocalendar()[:2] == pd.Timestamp(T).isocalendar()[:2]]
+        days = [_day(s) for s in week]
+        out = {"since": None, "placed": 0, "filled": 0, "not_filled": 0, "sessions": 0, "matched": 0, "mirror": None}
+        with contextlib.closing(paper_mod.PaperBook(self.paths.paper_db, readonly=True)) as book:
+            e = book.epoch(epoch)
+            out["since"] = e["first_session"] if e else None
+            orders = [o for o in book.orders(epoch=epoch) if o["session"] in days]
+            out["placed"] = len(orders)
+            out["filled"] = sum(1 for o in orders if o["state"] == OrderState.FILLED.value)
+            out["not_filled"] = out["placed"] - out["filled"]
+            for day in days:
+                if day == _day(T):
+                    ok = (today or {}).get("parity_ok")
+                else:
+                    if self._acted(day)[0] != "paper":
+                        continue
+                    ph = self.ledger.phase(day, "CHECK")
+                    ok = (json.loads(ph["detail"] or "{}").get("paper") or {}).get("parity_ok") if ph else None
+                if ok is None:
+                    continue
+                out["sessions"] += 1
+                out["matched"] += int(bool(ok))
+            if self.cfg.mirror_enabled:
+                rows = [r for r in book._rows("SELECT * FROM mirror_orders WHERE epoch=?", (int(epoch),))
+                        if r["session"] in days]
+                sent = [r for r in rows if r["status"] != "not_sent"]
+                got = lambda r: float(r["filled_qty"] or 0.0)  # noqa: E731
+                slips = [float(r["slippage_bps"]) for r in sent if got(r) > 0 and r["slippage_bps"] is not None]
+                models = [float(r["model_bps"]) for r in sent if got(r) > 0 and r["model_bps"] is not None]
+                health = book._rows("SELECT * FROM mirror_health WHERE session IN (%s)" % ",".join("?" * len(days)),
+                                    days) if days else []
+                warned = {h["session"] for h in health if not h["ok"]}
+                out["mirror"] = {"sent": len(sent),
+                                 "filled_full": sum(1 for r in sent if r["qty"] and got(r) >= float(r["qty"])),
+                                 "partial": sum(1 for r in sent if 0 < got(r) < float(r["qty"] or 0)),
+                                 "unfilled": sum(1 for r in sent if got(r) <= 0),
+                                 "not_sent": sum(1 for r in rows if r["status"] == "not_sent"),
+                                 "median_bps": float(np.median(slips)) if slips else None,
+                                 "model_bps": float(np.median(models)) if models else 0.0,
+                                 "warned": len(warned), "sessions": len({h["session"] for h in health})}
+        return out
 
     def _not_clean(self, T, why: str) -> None:
         rec = self.ledger.session_record(T) or {"why": []}
@@ -1719,7 +2364,8 @@ class StockBot:
             if last[r.id]:
                 st = self.stop_state(r, last[r.id]["session"])
                 stops[r.id] = sorted(list(st["flags"].values()) + list(st["review"].values()))
-        return {"stage": self.cfg.stage, "capital": self.cfg.capital,
+        view = self.stage_view()
+        return {"stage": view.acting, "capital": self.cfg.capital,
                 "rules": [{"id": r.id, "title": r.title, "strategy": r.strategy, "capital_fraction": r.capital_fraction,
                            "proven": r.proven, "failed_conditions": list(r.failed_conditions),
                            "fingerprint": fingerprints[r.id]} for r in self.cfg.rules],
@@ -1727,11 +2373,114 @@ class StockBot:
                 "clean": self.ledger.clean_counts(), "suspended": self.ledger.get_flag("suspended"),
                 "checks": checks[:5], "stops": stops,
                 "live_twins": {r.id: self.ledger.get_flag(f"live_twins:{r.id}") for r in self.cfg.rules},
-                "incidents": len(self.ledger.incidents())}
+                "incidents": len(self.ledger.incidents()),
+                "stage_view": {"stage": view.stage, "acting": view.acting, "epoch": view.epoch, "event": view.event,
+                               "problems": list(view.problems), "events": stage_mod.events(self.ledger)},
+                "paper": self._paper_status(view), "mirror": self._mirror_status(view)}
+
+    def _paper_status(self, view) -> dict:
+        """The paper book for `status`: each paper stage's sessions, orders and parity checks, and the current one's
+        equity and holdings."""
+        out = {"epochs": [], "current": None}
+        if not self.paths.paper_db.exists():
+            return out
+        with contextlib.closing(paper_mod.PaperBook(self.paths.paper_db, readonly=True)) as book:
+            for e in book.epochs():
+                n = e["epoch"]
+                checks = {}
+                for ev in book.events(epoch=n, kind="PARITY"):
+                    checks[(ev["session"], ev["bot_id"])] = ev["detail"]
+                per_session = {}
+                for (session, _bot), det in sorted(checks.items()):
+                    per_session.setdefault(session, []).append(det)
+                differed = [(s, d["differences"][0] if d.get("differences") else "")
+                            for s, dets in sorted(per_session.items()) for d in dets if not d.get("ok")]
+                sessions = sorted({m["session"] for r in self.cfg.rules for m in book.marks(n, r.id) if not m["opening"]})
+                orders = book.orders(epoch=n)
+                info = {**e, "orders": len(orders), "sessions": sessions, "checked": len(per_session),
+                        "matched": sum(1 for dets in per_session.values() if all(d.get("ok") for d in dets)),
+                        "differed": differed[0] if differed else None, "mirror_holds": self._mirror_holdings(n)}
+                out["epochs"].append(info)
+                if view.acting == "paper" and view.epoch == n:
+                    books = []
+                    for r in self.cfg.rules:
+                        m = book.last_mark(n, r.id)
+                        latest = max([o["session"] for o in orders if o["bot_id"] == r.id] + ([m["session"]] if m else []),
+                                     default=None)
+                        mine = [o for o in orders if o["bot_id"] == r.id and o["session"] == latest]
+                        books.append({"rule": r.id, "equity": m["equity"] if m else None,
+                                      "after": m["session"] if m else None, "held": m["held"] if m else 0,
+                                      "orders_on": latest, "orders": len(mine),
+                                      "filled": sum(1 for o in mine if o["state"] == OrderState.FILLED.value)})
+                    out["current"] = {**info, "books": books}
+        return out
+
+    def _mirror_status(self, view) -> dict:
+        out = {"enabled": bool(self.cfg.mirror_enabled), "acting": view.acting, "holds": {}, "sessions": 0,
+               "clean_sessions": 0}
+        if view.acting == "paper" and view.epoch is not None:
+            out["holds"] = self._mirror_holdings(view.epoch)
+        if self.paths.paper_db.exists():
+            with contextlib.suppress(Exception):
+                with contextlib.closing(paper_mod.PaperBook(self.paths.paper_db, readonly=True)) as book:
+                    rows = book._rows("SELECT session, ok FROM mirror_health ORDER BY session")
+                    by: dict = {}
+                    for h in rows:
+                        by[h["session"]] = by.get(h["session"], True) and bool(h["ok"])
+                    last = sorted(by)[-10:]
+                    out["sessions"], out["clean_sessions"] = len(last), sum(1 for s in last if by[s])
+        return out
+
+
+CAUSE_WORDS = {"owner": "the owner's word", "kill_switch": "the kill switch",
+               "parity_error": "the paper book differed from the shadow book",
+               "paper_failure": "its paper orders could not be placed",
+               "promotion_incomplete": "the promotion could not be completed"}
+
+
+def _ny_minute(at) -> str:
+    try:
+        return f"{pd.Timestamp(at).tz_convert(clock.NY):%Y-%m-%d %H:%M}"
+    except Exception:  # noqa: BLE001
+        return str(at)
+
+
+def _holdings_text(holds: dict) -> str:
+    return ", ".join(f"{t} {q:g}" for t, q in holds.items()) if holds else "nothing"
 
 
 def format_status(st: dict) -> str:
-    lines = [f"Stock bot: stage {st['stage'].upper()} (PAPER: no orders), capital ${st['capital']:,.2f}"]
+    sv = st.get("stage_view") or {}
+    ev = sv.get("event") or {}
+    paper = st.get("paper") or {}
+    cur = paper.get("current")
+    in_paper = st.get("stage") == "paper"
+    if in_paper:
+        lines = [f"Stock bot: stage PAPER since {ev.get('effective_session')} (paper stage {sv.get('epoch')}: orders go "
+                 f"to the lab's own simulator, var/stockbot/paper.db), capital ${st['capital']:,.2f}"]
+    else:
+        lines = [f"Stock bot: stage {st['stage'].upper()} (PAPER: no orders), capital ${st['capital']:,.2f}"]
+    if sv.get("problems"):
+        lines.append(f"STAGE RECORD PROBLEM: {'; '.join(sv['problems'])}. The bot acts in shadow (no orders) and these "
+                     "sessions do not count as clean.")
+    elif sv:
+        if in_paper and ev.get("cause") == "owner":
+            lines.append(f"Stage record: verified; promoted on the owner's yes (\"{ev.get('owner_words')}\"), recorded "
+                         f"{_ny_minute(ev.get('at'))} New York")
+        elif in_paper:
+            lines.append(f"Stage record: verified; paper stage seeded for a {ev.get('cause')} (a copy, never the live "
+                         f"ledger), recorded {_ny_minute(ev.get('at'))} New York")
+        elif ev:
+            cause = ev.get("cause")
+            lines.append(f"Stage record: verified; shadow since {ev.get('effective_session')} "
+                         f"({CAUSE_WORDS.get(cause, cause)})")
+        else:
+            lines.append("Stage record: verified; shadow since the start (no promotion yet)")
+        pending = [e for e in sv.get("events") or [] if e["id"] > (ev.get("id") or 0)]
+        if pending:
+            nxt = pending[-1]
+            lines.append(f"Stage change recorded: {nxt['to_stage']} from the decision of {nxt['effective_session']} "
+                         f"(stage event {nxt['id']}, {CAUSE_WORDS.get(nxt['cause'], nxt['cause'])})")
     if not st["rules"]:
         lines.append("No rules configured: the bot is idle.")
     for r in st["rules"]:
@@ -1740,10 +2489,51 @@ def format_status(st: dict) -> str:
     c = st.get("clean") or {}
     if st["rules"]:
         lines.append(f"Clean sessions: {c.get('clean', 0)} of {c.get('sessions', 0)}, {c.get('clean_in_a_row', 0)} in a row "
-                     "(ten in a row are needed before paper)")
+                     + (f"(paper stage since {ev.get('effective_session')})" if in_paper else
+                        "(ten in a row are needed before paper)"))
     if st.get("suspended"):
         s = st["suspended"]
         lines.append(f"SUSPENDED since {s['session']} ({s['rule']}): {s['why']}. Exits only until the owner restarts it.")
+    if in_paper and cur:
+        for b in cur.get("books") or []:
+            name = "Paper book" if len(cur["books"]) == 1 else f"Paper book of {b['rule']}"
+            equity = f"${b['equity']:,.2f}" if b["equity"] is not None else "unknown"
+            lines.append(f"{name}: equity {equity} after {b['after']}; {b['held']} position(s); orders on "
+                         f"{b['orders_on']}: {b['orders']}, {b['filled']} filled")
+        if cur.get("differed"):
+            when, what = cur["differed"]
+            lines.append(f"Paper book against the shadow book: DIFFERED on {when}: {what}")
+        else:
+            lines.append(f"Paper book against the shadow book: matched on {cur.get('matched', 0)} of "
+                         f"{cur.get('checked', 0)} session(s) checked")
+    m = st.get("mirror")
+    if m is not None and st["rules"]:
+        if not m.get("enabled"):
+            lines.append("Alpaca paper mirror: off")
+        elif in_paper:
+            lines.append(f"Alpaca paper mirror: on, {mirror_mod.SCALE} times the book in whole shares; it holds what it "
+                         f"bought: {_holdings_text(m.get('holds') or {})}; sessions without a mirror warning: "
+                         f"{m.get('clean_sessions', 0)} of the last {m.get('sessions', 0)}")
+        else:
+            lines.append("Alpaca paper mirror: on in config/stockbot.yaml, but the stage is shadow: it sends nothing")
+    for e in paper.get("epochs") or []:
+        if e.get("ended_from") is None:
+            continue
+        sessions = e.get("sessions") or []
+        first, last = (sessions[0], sessions[-1]) if sessions else (e["first_session"], e["first_session"])
+        lines.append(f"Paper stage {e['epoch']}: {first} to {last}, {e['orders']} order(s), the paper book matched the "
+                     f"shadow book on {e.get('matched', 0)} of {e.get('checked', 0)} session(s)")
+        if e.get("mirror_holds"):
+            lines.append(f"The Alpaca paper account still holds what the mirror bought in paper stage {e['epoch']}: "
+                         f"{_holdings_text(e['mirror_holds'])}. The bot sends nothing more; the owner can close them in "
+                         "Alpaca's dashboard.")
+    events = sv.get("events") or []
+    if events:
+        lines.append("Last stage events:")
+        for e in events[-3:]:
+            words = f', "{e["owner_words"]}"' if e.get("owner_words") else ""
+            lines.append(f"  event {e['id']}: {e['to_stage']} from {e['effective_session']} ({e['cause']}{words}), "
+                         f"recorded {_ny_minute(e['at'])} New York")
     for b in st["books"]:
         lines.append(f"  {b['rule']} [{b['book']}]: {b['positions']} positions, equity ${b['equity']:,.2f} "
                      f"(last mark {b['last_mark']})")
@@ -1785,19 +2575,27 @@ def tick_hook(now, notifier, live_clock=None, deadline: float | None = None, roo
     cfg = load()
     if not cfg.rules:
         return {"idle": True}
-    bot = StockBot(cfg, BotPaths(Path(root)) if root is not None else BotPaths.live(), notifier, AlpacaProvider())
+    paths = BotPaths(Path(root)) if root is not None else BotPaths.live()
+    if root is not None and _same_path(root, BotPaths.live().root):
+        # the live run watches the lab's kill switch, which ends a paper stage (SPEC 3.6); nothing else changes
+        paths = dataclasses.replace(paths, kill_file=BotPaths.live().kill_file)
+    bot = StockBot(cfg, paths, notifier, AlpacaProvider())
     try:
         return bot.run_due(now, live_clock=live_clock, deadline=deadline)
     finally:
         bot.close()
 
 
-def replay(session, cfg: BotConfig, root: Path, notifier, provider: ReplayProvider | None = None) -> dict:
-    """All four phases of a past session from cached data, in a sandbox ledger; sends nothing (notifier is the
-    caller's: a printing or recording one)."""
-    bot = StockBot(cfg, BotPaths(Path(root)), notifier, provider or ReplayProvider())
+def replay(session, cfg: BotConfig, root: Path, notifier, provider: ReplayProvider | None = None,
+           stage: str = "shadow") -> dict:
+    """Every phase of a past session from cached data, in a sandbox ledger; sends nothing (notifier is the caller's: a
+    printing or recording one, and the bot is a dry run, so its mirror only records). With stage="paper" the sandbox
+    is seeded into stage paper at the session first (seed_paper_stage, cause replay)."""
+    bot = StockBot(cfg, BotPaths(Path(root)), notifier, provider or ReplayProvider(), dry_run=True)
     try:
         T = pd.Timestamp(session).normalize()
+        if stage == "paper" and bot.stage_view(T).stage != "paper":
+            seed_paper_stage(bot, T, "replay")
         out = {}
         for phase in clock.PHASES:
             out[phase] = bot.run_phase(T, phase, clock.times(T)[phase] + pd.Timedelta(minutes=1))
@@ -1806,14 +2604,94 @@ def replay(session, cfg: BotConfig, root: Path, notifier, provider: ReplayProvid
         bot.close()
 
 
-def promotion_check(bot: StockBot, owner_yes: bool) -> tuple[bool, str]:
+def _sells_at_open(r) -> bool:
+    """Whether a rule ever changes its book at the open: (W, N) on the fixed made-up history fail W[d+1, 0] = N[d]."""
+    from .fingerprint import fingerprint_panel
+    W, N = rule_classes.make(r.strategy, r.params).weights(fingerprint_panel().for_rules())
+    return not np.allclose(W[1:, 0, :], N[:-1, :], atol=1e-12, rtol=0)
+
+
+def _first_unbooked(bot: StockBot, now) -> tuple[str, str] | None:
+    """(session, phase): the first phase not yet DONE or SKIPPED, from the bot's first session (the flag
+    first_session, or its first recorded session) to the last session before today, and today when today's DECIDE
+    has a record."""
+    today = clock.as_ny(now).tz_localize(None).normalize()
+    first = bot.ledger.get_flag("first_session")
+    if first is None:
+        row = bot.ledger.con.execute("SELECT MIN(session) AS s FROM phases").fetchone()
+        first = row["s"] if row else None
+    if first is None:
+        return None
+    final = bot.ledger.final_phases()
+    for s in cal.sessions(pd.Timestamp(first), today):
+        if s > today or (s == today and bot.ledger.phase(today, "DECIDE") is None):
+            continue
+        done = final.get(_day(s), set())
+        for phase in clock.PHASES:
+            if phase not in done:
+                return _day(s), phase
+    return None
+
+
+def promotion_check(bot: StockBot, owner_yes: bool, now=None) -> tuple[bool, str]:
+    """Whether the bot may move to stage paper now (SPEC 3.4): the first failed check as (False, text), or (True,
+    "ready: ...")."""
+    now = clock.as_ny(now)
     c = bot.ledger.clean_counts()
-    if c["clean_in_a_row"] < 10:
+    if c["clean_in_a_row"] < stage_mod.MIN_CLEAN:
         return False, (f"refused: {c['clean_in_a_row']} clean session(s) in a row ({c['clean']} of {c['sessions']} "
                        "in all); ten in a row are needed, and the count restarts after any session that is not clean")
     if bot.ledger.get_flag("suspended"):
         return False, "refused: the bot is suspended by its stop rules"
+    E = stage_mod.effective_session(bot.ledger, now, before_runup=True)
+    view = bot.stage_view(E)
+    if view.problems:
+        return False, f"refused: the stage record has a problem: {'; '.join(view.problems)}"
+    if view.stage == "paper":
+        return False, f"refused: the bot is already in the paper stage (since {(view.event or {}).get('effective_session')})"
+    if not bot.cfg.rules:
+        return False, "refused: no rules are configured"
+    for r in bot.cfg.rules:
+        state = bot.fingerprint_state(r)
+        if state != "unchanged":
+            return False, f"refused: {r.id}'s rule code is {state}; only a sealed, unchanged rule can go to paper"
+        if _sells_at_open(r):
+            return False, f"refused: {r.id} sells at the open ({r.strategy}); this build places closing-auction orders only"
+    if bot.cfg.mirror_enabled:
+        return False, ("refused: the Alpaca paper mirror is switched on in config/stockbot.yaml; switch it off for the "
+                       "promotion and turn it on later with its own yes")
+    if bot._kill_on():
+        return False, f"refused: the kill switch is on ({bot.paths.kill_file})"
+    waiting = _first_unbooked(bot, now)
+    if waiting is not None:
+        return False, (f"refused: {waiting[0]} {waiting[1]} is not done yet; promote between sessions (after the day's "
+                       "CHECK, about 16:50 New York time)")
+    today = now.tz_localize(None).normalize()
+    if cal.is_session(today) and bot.ledger.phase(today, "DECIDE") is None and now >= stage_mod.runup_start(today):
+        return False, (f"refused: the decision's run-up has started ({stage_mod.runup_start(today):%H:%M} New York); "
+                       "promote after today's CHECK (about 16:50 New York time)")
     if not owner_yes:
         return False, "refused: the owner's yes is needed (pass --owner-yes only when the owner has said so)"
-    return False, ("refused for now: this build has no order code at all, so there is nothing to promote to; the "
-                   "paper stage needs its own build and the owner's yes")
+    return True, (f"ready: {c['clean_in_a_row']} clean sessions in a row ({c['clean']} of {c['sessions']} in all), not "
+                  f"suspended, nothing waiting to be booked; the paper stage would start with the decision of {_day(E)}")
+
+
+def seed_paper_stage(bot: StockBot, session, cause: str) -> dict:
+    """Put a replay's or a dry run's copy of the ledger into stage paper from `session` (SPEC 7.4): one stage event
+    (cause replay or dry_run, no owner's yes) and the paper book opened from the copy's book as it stands (with no
+    mark yet: capital x capital_fraction and no positions). Never on the live ledger."""
+    if _same_path(bot.paths.root, BotPaths.live().root):
+        raise RuntimeError("never on the live ledger")
+    if cause not in stage_mod.SEEDED:
+        raise ValueError(f"a seeded paper stage comes from a replay or a dry run, not {cause!r}")
+    E = pd.Timestamp(session).normalize()
+    L = bot._last_booked()
+    books = bot._opening_book(L)
+    opening = {rid: b["equity"] for rid, b in books.items()}
+    positions = {rid: len(b["positions"]) for rid, b in books.items()}
+    ev = bot._record_stage(to_stage="paper", E=E, cause=cause,
+                           detail={"opening_equity": opening, "positions": positions,
+                                   "now": str(clock.as_ny(None).isoformat())})
+    bot._take_over(ev["id"], E, L, cause, books)
+    return {"event": ev["id"], "epoch": ev["id"], "effective_session": _day(E), "last_booked_session": L,
+            "opening_equity": opening, "positions": positions}

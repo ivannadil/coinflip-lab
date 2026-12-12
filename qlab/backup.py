@@ -8,6 +8,8 @@ together, and they cannot be rebuilt:
     var/stockbot/state.db   the stock bot's book, its decisions and its self-checks
     var/optionsbot/state.db the options bot's books, decisions and checks (optional: added 2026-12-05; it exists from
                             the bot's first run, and until then its absence is no failure)
+    var/stockbot/paper.db   the stock bot's paper book, copied as stockbot-paper.db (optional: it exists from the
+                            stock bot's first promotion to stage paper)
 
 Each ledger is copied with SQLite's online backup, which is consistent even while the tick writes, and then checked
 with PRAGMA integrity_check. A separate archive, extras.tar.gz, holds the small running output that git does not keep:
@@ -48,7 +50,7 @@ from . import config
 
 LEDGERS = {"lab.db": "var/lab.db", "paper.db": "var/paper.db", "stockbot-state.db": "var/stockbot/state.db"}
 # copied and checked whenever they exist; a missing one is recorded as "missing" and does not make the copy fail
-OPTIONAL_LEDGERS = {"optionsbot-state.db": "var/optionsbot/state.db"}
+OPTIONAL_LEDGERS = {"optionsbot-state.db": "var/optionsbot/state.db", "stockbot-paper.db": "var/stockbot/paper.db"}
 EXTRAS = ("reports/daily", "reports/ops", "var/logs/notifications.jsonl", "var/stockbot/top200_live.csv",
           "var/stockbot/cache/today")
 NEVER = {".env"}

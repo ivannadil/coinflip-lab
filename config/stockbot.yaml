@@ -2,6 +2,9 @@
 # Discord, no orders anywhere. No rule passed the held-back final (research/reports/league-4/final.md), so by the
 # owner's pre-registered fallback (research/drafts/league-4/APPROVED.md, last section) the bot runs the closest
 # rule, D09, marked UNPROVEN with the final's conditions it failed. Its params must equal its card's (checked).
+# The stage (shadow or paper) is recorded in var/stockbot/state.db (table stage_events), set only by
+# `qlab stockbot promote-to-paper --owner-yes` and `back-to-shadow --owner-yes`. `stage` here stays shadow for good:
+# any other value is a hand edit, and the bot then acts in shadow, alerts, and the session is not clean.
 stage: shadow
 capital: 10000.0
 rules:
@@ -27,3 +30,9 @@ rules:
     # trading_hours_residual_reversal changes, this no longer matches: the bot makes no new entries and says so
     fingerprint: 60019a4486f13fcd
 control: {seed: 11}
+# D09's own Alpaca paper mirror (qlab/stockbot/mirror.py; research/drafts/d09-paper/SPEC.md section 5). It acts only
+# in stage paper, at 5 times the book in whole shares, through Alpaca's paper host only. Turning it on needs the
+# owner's own yes, quoted with its date in owner_words, after `qlab stockbot mirror-check`.
+alpaca_paper_mirror:
+  enabled: false        # D09's own switch; the fund side's execution.alpaca_paper is never read for this
+  owner_words: null     # when enabled is true: the owner's yes, quoted, with its date

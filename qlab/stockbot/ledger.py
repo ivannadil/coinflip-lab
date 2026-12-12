@@ -18,6 +18,9 @@ Tables
   costs      session, rule, book, key, side, measured_half_bps, model_half_bps: the quoted half-spread at 15:30 of
              each stock traded that session (stop rule F's cost check), against the cost model's
   incidents  session, cause, what, detail, at: things that went wrong, for the improvement bank (research/bank)
+  stage_events  id, at, to_stage, effective_session, cause, owner_yes, owner_words, clean_in_a_row, clean, sessions,
+             last_booked_session, detail, prev_sha, sha: the stage, shadow or paper (qlab.stockbot.stage), append-only
+             and chained by hashes; the flag stage_head holds the last row's id and sha
 """
 from __future__ import annotations
 
@@ -50,6 +53,21 @@ CREATE TABLE IF NOT EXISTS costs (session TEXT, rule TEXT, book TEXT, key TEXT, 
     model_half_bps REAL, PRIMARY KEY (session, rule, book, key, side));
 CREATE TABLE IF NOT EXISTS incidents (session TEXT, cause TEXT, what TEXT, detail TEXT, at TEXT,
     PRIMARY KEY (session, cause));
+CREATE TABLE IF NOT EXISTS stage_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    to_stage TEXT NOT NULL,
+    effective_session TEXT NOT NULL,
+    cause TEXT NOT NULL,
+    owner_yes INTEGER NOT NULL,
+    owner_words TEXT NOT NULL,
+    clean_in_a_row INTEGER NOT NULL,
+    clean INTEGER NOT NULL,
+    sessions INTEGER NOT NULL,
+    last_booked_session TEXT,
+    detail TEXT NOT NULL,
+    prev_sha TEXT NOT NULL,
+    sha TEXT NOT NULL);
 """
 FINAL = ("DONE", "SKIPPED")
 
@@ -310,8 +328,13 @@ class Ledger:
         """Every table's rows except times (for idempotency tests)."""
         out = {}
         for table in ("phases", "targets", "decisions", "fills", "positions", "marks", "alerts", "messages", "sessions",
-                      "flags", "costs", "incidents"):
-            rows = [dict(r) for r in self.con.execute(f"SELECT * FROM {table}").fetchall()]
+                      "flags", "costs", "incidents", "stage_events"):
+            try:
+                rows = [dict(r) for r in self.con.execute(f"SELECT * FROM {table}").fetchall()]
+            except sqlite3.OperationalError:
+                if table != "stage_events":       # an older ledger opened read-only has no stage record yet
+                    raise
+                rows = []
             for r in rows:
                 r.pop("at", None)
                 if table == "phases":

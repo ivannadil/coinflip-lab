@@ -213,6 +213,17 @@ def _spawn():
         out.close()
 
 
+def _stage_prefix(led, day) -> str:
+    """The message prefix of the stage at `day`, read best-effort: PAPER in stage paper, SHADOW otherwise."""
+    from . import messages
+    try:
+        from .config import load
+        from .stage import stage_at
+        return messages.PREFIX_PAPER if stage_at(led, load(), day).acting == "paper" else messages.PREFIX
+    except Exception:  # noqa: BLE001 - the alert goes out whatever the stage record says
+        return messages.PREFIX
+
+
 def _alert_killed(root: Path, notifier, pid: int, age: float) -> None:
     from .ledger import Ledger
     from . import messages
@@ -224,7 +235,8 @@ def _alert_killed(root: Path, notifier, pid: int, age: float) -> None:
             sev, title, text = messages.alert("ERROR", "a stuck run was stopped",
                                               f"A stock-bot run (process {pid}) had held its lock for {age / 60:.0f} "
                                               "minutes and was stopped. The phase it was in is tried again by the next "
-                                              "run; the fund bots were not affected.", load().rules)
+                                              "run; the fund bots were not affected.", load().rules,
+                                              prefix=_stage_prefix(led, day))
             if led.alert_once(day, "runner:killed", sev, title, text) and notifier is not None:
                 notifier.send(sev, title, text)
             led.incident(day, "runner:killed", "a stock-bot run hung and was killed", {"pid": pid, "minutes": age / 60})
@@ -305,7 +317,7 @@ def _report(root: Path, notifier, cause: str, what: str, body: str) -> None:
     with contextlib.suppress(Exception):
         led = Ledger(Path(root) / "state.db")
         try:
-            sev, title, text = messages.alert("ERROR", what, body, load().rules)
+            sev, title, text = messages.alert("ERROR", what, body, load().rules, prefix=_stage_prefix(led, day))
             if led.alert_once(day, cause, sev, title, text):
                 (notifier or live_notifier()).send(sev, title, text)
             led.incident(day, cause, what, {"body": body})

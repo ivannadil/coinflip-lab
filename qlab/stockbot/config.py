@@ -1,6 +1,7 @@
 """The stock bot's configuration, config/stockbot.yaml (docs/STOCK-BOT.md section 1). Paper only.
 
-    stage: shadow            # decisions and would-be fills, no orders
+    stage: shadow            # always shadow: the stage itself is recorded in var/stockbot/state.db (qlab.stockbot.stage);
+                             # any other value here is a hand edit, and the bot then acts in shadow
     capital: 10000.0         # pretend dollars
     rules:
       - id: D08
@@ -12,6 +13,9 @@
         failed_conditions: ["t of at least 2"]  # shown with every message of an unproven rule
         fingerprint: 60019a4486f13fcd         # the rule's behaviour (qlab.stockbot.fingerprint): a change is refused
     control: {seed: 11}
+    alpaca_paper_mirror:     # D09's own switch for the Alpaca paper mirror (qlab.stockbot.mirror); off by default
+      enabled: false
+      owner_words: null      # when enabled is true: the owner's yes, quoted, with its date
 """
 from __future__ import annotations
 
@@ -25,7 +29,7 @@ from .. import config as lab_config
 def config_file() -> Path:
     """config/stockbot.yaml under the project home as it is now (tests point the home elsewhere)."""
     return lab_config.ROOT / "config" / "stockbot.yaml"
-STAGES = ("shadow", "paper")        # paper only after promote-to-paper; this build sends no orders in either
+STAGES = ("shadow", "paper")        # still accepted, so a hand edit loads and is then caught (qlab.stockbot.stage)
 
 
 class StockBotConfigError(ValueError):
@@ -65,6 +69,8 @@ class BotConfig:
     control_seed: int = 11
     path: Path | None = None
     raw: dict = field(default_factory=dict)
+    mirror_enabled: bool = False                 # alpaca_paper_mirror.enabled
+    mirror_owner_words: str | None = None        # alpaca_paper_mirror.owner_words
 
     def rule(self, rule_id: str) -> RuleSpec:
         for r in self.rules:
@@ -90,7 +96,7 @@ def parse(raw: dict, path: Path | None = None, check_cards: bool = True) -> BotC
     worse than no bot."""
     from ..stocks import rules as rule_classes
     raw = dict(raw or {})
-    unknown = set(raw) - {"stage", "capital", "rules", "control"}
+    unknown = set(raw) - {"stage", "capital", "rules", "control", "alpaca_paper_mirror"}
     if unknown:
         raise StockBotConfigError(f"unknown keys in the stock bot's configuration: {sorted(unknown)}")
     stage = str(raw.get("stage", "shadow"))
@@ -137,7 +143,24 @@ def parse(raw: dict, path: Path | None = None, check_cards: bool = True) -> BotC
     control = dict(raw.get("control") or {})
     if set(control) - {"seed"}:
         raise StockBotConfigError(f"unknown keys in control: {sorted(set(control) - {'seed'})}")
-    return BotConfig(stage, capital, tuple(specs), int(control.get("seed", 11)), path, raw)
+    mirror = raw.get("alpaca_paper_mirror")
+    if mirror is None:
+        mirror = {}
+    if not isinstance(mirror, dict):
+        raise StockBotConfigError("alpaca_paper_mirror must be a mapping with enabled and owner_words")
+    if set(mirror) - {"enabled", "owner_words"}:
+        raise StockBotConfigError(f"unknown keys in alpaca_paper_mirror: {sorted(set(mirror) - {'enabled', 'owner_words'})}")
+    enabled = mirror.get("enabled", False)
+    if not isinstance(enabled, bool):
+        raise StockBotConfigError("alpaca_paper_mirror.enabled must be true or false")
+    words = mirror.get("owner_words")
+    if words is not None and not isinstance(words, str):
+        raise StockBotConfigError("alpaca_paper_mirror.owner_words must be the owner's words, quoted")
+    if enabled and not (words or "").strip():
+        raise StockBotConfigError("alpaca_paper_mirror is enabled without the owner's words: quote his yes, with its "
+                                  "date, in owner_words")
+    return BotConfig(stage, capital, tuple(specs), int(control.get("seed", 11)), path, raw, mirror_enabled=enabled,
+                     mirror_owner_words=words)
 
 
 def load(path: Path | str | None = None, check_cards: bool = True) -> BotConfig:
