@@ -114,14 +114,22 @@ def cmd_research(args) -> int:
 
 
 def cmd_noise(args) -> int:
+    """The noise test. --gates v2 (gates v2, 2026-12-12) judges the no-edge strategies by the v2 set and writes only
+    v2 files (research/reports/noise_test_v2.*, noise_test_stocks_v2.*); without it, exactly the v1 test."""
     if getattr(args, "stocks", False):
         return cmd_noise_stocks(args)
     if getattr(args, "twins", None) is not None:
         print("  --twins is for --stocks only (the fund noise test uses its own time-shift twins)")
         return 2
     from .research import runner
-    out = runner.noise_test(args.n)
-    print(json.dumps(out, indent=1))
+    version = getattr(args, "gates", "v1")
+    out = runner.noise_test(args.n, **runner.gates_kwargs(version))
+    if version == "v1":
+        print(json.dumps(out, indent=1))
+    else:
+        print(json.dumps({k: v for k, v in out.items() if k != "rows"}, indent=1, default=str))
+        print(f"  report: research/reports/{out['name']}.md"
+              + ("" if out["official"] else " (a trial setting: not the calibration)"))
     return 0 if out["ok"] else 1
 
 
@@ -129,9 +137,10 @@ def cmd_noise_stocks(args) -> int:
     """The stock noise test (research/drafts/stock-gates/SPEC.md section 5): no-edge stock rules through the stock
     gates, one progress line a rule; a stopped run continues where it stopped."""
     from .research import stock_noise
-    from .research.runner import PipelineError
+    from .research.runner import PipelineError, gates_kwargs
     try:
-        out = stock_noise.run(n=args.n, n_twins=args.twins if args.twins is not None else stock_noise.N_TWINS)
+        out = stock_noise.run(n=args.n, n_twins=args.twins if args.twins is not None else stock_noise.N_TWINS,
+                              **gates_kwargs(getattr(args, "gates", "v1")))
     except PipelineError as exc:
         print(f"  refused: {exc}")
         return 1
@@ -382,6 +391,9 @@ def main(argv: list[str] | None = None) -> int:
     n.add_argument("--stocks", action="store_true",
                    help="the stock gates instead: no-edge top-200 stock rules (research/drafts/stock-gates/SPEC.md)")
     n.add_argument("--twins", type=int, default=None, help="stock-swap twins a rule, with --stocks (default 100)")
+    n.add_argument("--gates", choices=["v1", "v2"], default="v1",
+                   help="the gate set to calibrate (default v1); v2 writes noise_test_v2 or noise_test_stocks_v2 and "
+                        "never a v1 report (qlab/research/gates.py, gates v2)")
     n.set_defaults(fn=cmd_noise)
 
     pr = sub.add_parser("promote", help="add a hypothesis that passed lockbox, audit and red team to the bot list (shadow)")

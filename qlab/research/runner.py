@@ -132,6 +132,29 @@ def _refuse_stock_twin_on_a_fund_card(card: cards.Card) -> None:
                             f"is {card.meta.get('engine')!r}")
 
 
+# ------------------------------------------------------------------ gates v2 (2026-12-12; qlab/research/gates.py)
+def card_gates_version(card: cards.Card) -> str:
+    """The gate set the card is judged by ("v1" or "v2", from its `gates` field); PipelineError for any other value,
+    raised before anything is recorded."""
+    try:
+        return cards.gates_version(card.meta)
+    except ValueError as exc:
+        raise PipelineError(f"{card.id}: {exc}") from exc
+
+
+def gates_kwargs(gates_version: str) -> dict:
+    """The keyword arguments that pass a gate set to a gate function: none for v1, so that a v1 card's call takes
+    each function's default (v1) with the arguments it always had (gates.pre_lockbox_stocks(ev, t_hurdle) exactly)."""
+    return {} if gates_version == "v1" else {"gates_version": gates_version}
+
+
+def ledger_gates(gate_list: list[dict], gates_version: str) -> list[dict]:
+    """A gate list as a ledger verdict row keeps it (its gates column, the row's one JSON field; no schema change).
+    v1: the list exactly as judged, as every row before gates v2 (a row without the mark is v1). v2: each gate also
+    carries "gates_version": "v2"."""
+    return gate_list if gates_version == "v1" else [{**g, "gates_version": gates_version} for g in gate_list]
+
+
 # ------------------------------------------------------------------ stage 1: pre-lockbox
 def run_prelock(hyp_id: str, rerun: bool = False) -> dict:
     card = cards.find(hyp_id)
@@ -143,6 +166,7 @@ def run_prelock(hyp_id: str, rerun: bool = False) -> dict:
         raise PipelineError(f"{hyp_id} is {card.meta['status']}: not runnable")
     if not cards.is_committed(card.path):
         raise PipelineError(f"{hyp_id}: commit the card before testing it (the commit proves the rules came first)")
+    version = card_gates_version(card)
     con = ledger.connect()
     meta = card.meta
     ledger.upsert_hypothesis(con, hyp_id, meta["title"], meta["family"], str(card.path.relative_to(config.ROOT)))
@@ -197,15 +221,15 @@ def run_prelock(hyp_id: str, rerun: bool = False) -> dict:
     ev["dsr"] = {"family": stats.dsr(x, n_family, fam), "n_family": n_family,
                  "lab": stats.dsr(x, n_lab, None), "n_lab": n_lab}
 
-    g = gates.pre_lockbox(ev, float(meta["t_hurdle"]))
+    g = gates.pre_lockbox_funds(ev, float(meta["t_hurdle"]), **gates_kwargs(version))     # v1: pre_lockbox's list
     verdict, failed = gates.verdict_pre_lockbox(g)
-    ledger.record_verdict(con, hyp_id, "pre_lockbox", verdict, g)
+    ledger.record_verdict(con, hyp_id, "pre_lockbox", verdict, ledger_gates(g, version))
     ledger.set_status(con, hyp_id, verdict, "failed " + ", ".join(failed) if failed else "all pre-lockbox gates passed; batch false-discovery check pending")
     report = {"id": hyp_id, "title": meta["title"], "stage": "pre_lockbox", "tier": "T2/T3 backtest, pre-lockbox data only",
               "run_at": ledger.now(), "strategy": strategy.describe(), "data": {"first": str(panel.sessions[0].date()),
               "last": str(panel.sessions[-1].date()), "fingerprint": common["data_fingerprint"]},
               "code_sha": common["code_sha"], "card_sha": common["card_sha"], "costs_bps_per_side": costs.side_cost(strategy.symbols[0]) * 1e4,
-              "verdict": verdict, "failed_gates": failed, "gates": g, "evidence": ev}
+              "verdict": verdict, "failed_gates": failed, "gates": g, "evidence": ev, "gates_version": version}
     _write_report(hyp_id, "prelock", report)
     con.close()
     return report
@@ -213,7 +237,9 @@ def run_prelock(hyp_id: str, rerun: bool = False) -> dict:
 
 # ------------------------------------------------------------------ stage 2: batch false-discovery control
 def run_fdr(hyp_ids: list[str]) -> dict:
-    """Benjamini-Hochberg across the primary coin-flip-twin p-values of a batch."""
+    """Benjamini-Hochberg across the primary coin-flip-twin p-values of a batch. G10 is the same under both gate
+    sets; each report keeps the gates_version its pre-lockbox run recorded (none, in a report written before gates
+    v2: v1), and a v2 report's ledger row is marked as its pre-lockbox row is (ledger_gates)."""
     con = ledger.connect()
     reps = {h: _read_report(h, "prelock") for h in hyp_ids}
     reps = {h: r for h, r in reps.items() if r}
@@ -230,7 +256,7 @@ def run_fdr(hyp_ids: list[str]) -> dict:
                 "value": f"q = {qv:.3f} (Holm p = {hv:.3f}) across {len(ids)} hypotheses", "need": f"q <= {gates.FDR_Q}", "note": ""}
         if status == "PASSED_GATES_PENDING_FDR":
             new = "PASSED_PRE_LOCKBOX" if passed else "REJECTED"
-            ledger.record_verdict(con, h, "fdr", new, [gate])
+            ledger.record_verdict(con, h, "fdr", new, ledger_gates([gate], reps[h].get("gates_version", "v1")))
             ledger.set_status(con, h, new, f"G10 {'passed' if passed else 'failed'}: BH q = {qv:.3f} in a batch of {len(ids)}")
         rep = reps[h]
         rep["fdr"] = out[h]
@@ -338,14 +364,47 @@ def rerender(hyp_id: str) -> None:
 
 
 # ------------------------------------------------------------------ calibration: the noise test
-def noise_test(n: int = 200, seed: int = 0) -> dict:
+NOISE_GATES = ("G1", "G2", "G3", "G4", "G5", "G8")      # the gates that do not need a card
+NOISE_SETTING = (200, 0)                                # (n, seed): the calibration; for the v2 file names only
+NOISE_SYMBOLS = ["SPY", "QQQ", "IWM", "TLT"]
+
+
+def noise_gates(m: dict, tw: dict, stress, a: dict, dev, val, gates_version: str = "v1") -> dict:
+    """One no-edge strategy's gates that do not need a card, code -> passed. v1: as the noise test has always judged
+    them. v2 (gates v2, 2026-12-12): G2 is positive after costs, with no t-hurdle; G8 is judged as in v1, to be shown,
+    and gates.deciding leaves it out of the count. `stress`, `dev` and `val` are daily means (doubled costs, the
+    development and the validation periods)."""
+    version = gates.check_gates_version(gates_version)
+    top = m["top_year_share_of_pnl"]
+    g = {
+        "G1": m["trades"] >= gates.MIN_TRADES and m["years"] >= gates.MIN_YEARS,
+        "G2": m["mean_excess_annual"] > 0 and m["t_hac"] >= gates.T_REPLICATION,
+        "G3": tw.get("p_value", 1.0) <= gates.TWIN_P,
+        "G4": stress > 0,
+        "G5": dev > 0 and val > 0 and m["share_positive_years"] >= gates.MIN_POSITIVE_YEARS
+              and np.isfinite(top) and top <= gates.MAX_TOP_YEAR_SHARE,
+        "G8": a["alpha_annual"] > 0 and a["alpha_t"] >= gates.ALPHA_T,
+    }
+    if version == "v2":
+        g["G2"] = m["mean_excess_annual"] > 0          # positive after costs; the t is not a hurdle in v2
+    return g
+
+
+def noise_test(n: int = 200, seed: int = 0, gates_version: str = "v1") -> dict:
     """Push n no-edge strategies through the gates that do not need a card
     (G1-G5 and G8). The share that passes all of them is the pipeline's
-    false-positive rate before neighbours, deflation, FDR and the lockbox."""
+    false-positive rate before neighbours, deflation, FDR and the lockbox.
+
+    gates_version "v2" (gates v2, 2026-12-12) judges the same strategies by the v2 set: G1, G2 (positive after costs,
+    no t-hurdle), G3, G4 and G5 are counted; G8 is shown, not counted; the limit is the same 5%. Its result, with one
+    row a strategy, goes to research/reports/noise_test_v2.json and .md (a setting other than 200 strategies from
+    seed 0 writes under its own name), never to noise_test.json; nothing goes to the ledger, as for v1."""
+    version = gates.check_gates_version(gates_version)
     rng = np.random.default_rng(seed)
     costs = CostModel()
     passed_all, per_gate = 0, {f"G{i}": 0 for i in (1, 2, 3, 4, 5, 8)}
-    symbols = ["SPY", "QQQ", "IWM", "TLT"]
+    symbols = NOISE_SYMBOLS
+    rows = []
     for i in range(n):
         st = incubator.make("random_windows", {"symbol": symbols[i % len(symbols)], "k": int(rng.integers(1, 11)),
                                                "seed": int(rng.integers(1, 10**9))})
@@ -358,25 +417,76 @@ def noise_test(n: int = 200, seed: int = 0) -> dict:
         a = stats.alpha_regression(res.daily_excess.to_numpy(), benchmark_excess(panel, st.symbols))
         dev = res.slice(None, config.DISCOVERY_END).daily_excess.mean()
         val = res.slice(pd.Timestamp(config.DISCOVERY_END) + pd.Timedelta(days=1), None).daily_excess.mean()
-        top = m["top_year_share_of_pnl"]
-        g = {
-            "G1": m["trades"] >= gates.MIN_TRADES and m["years"] >= gates.MIN_YEARS,
-            "G2": m["mean_excess_annual"] > 0 and m["t_hac"] >= gates.T_REPLICATION,
-            "G3": tw.get("p_value", 1.0) <= gates.TWIN_P,
-            "G4": stress > 0,
-            "G5": dev > 0 and val > 0 and m["share_positive_years"] >= gates.MIN_POSITIVE_YEARS
-                  and np.isfinite(top) and top <= gates.MAX_TOP_YEAR_SHARE,
-            "G8": a["alpha_annual"] > 0 and a["alpha_t"] >= gates.ALPHA_T,
-        }
+        g = noise_gates(m, tw, stress, a, dev, val, version)
         for k, v in g.items():
             per_gate[k] += int(bool(v))
-        passed_all += int(all(g.values()))
+        passes = all(bool(g[k]) for k in gates.deciding(g, version))       # v1: all six
+        passed_all += int(passes)
+        if version != "v1":
+            rows.append(_clean({
+                "i": i, "symbol": st.params["symbol"], "k": st.params["k"], "seed": st.params["seed"],
+                "trades": m["trades"], "years": m["years"], "mean_excess_annual": m["mean_excess_annual"],
+                "t_hac": m["t_hac"], "twin_p": tw.get("p_value"),
+                "mean_at_double_cost": float(stress) * config.TRADING_DAYS, "alpha_annual": a["alpha_annual"],
+                "alpha_t": a["alpha_t"], "development": float(dev) * config.TRADING_DAYS,
+                "validation": float(val) * config.TRADING_DAYS, "share_positive_years": m["share_positive_years"],
+                "top_year_share_of_pnl": m["top_year_share_of_pnl"], "gates": {k: bool(v) for k, v in g.items()},
+                "passed_all": passes}))
     out = {"n": n, "passed_all": passed_all, "false_pass_rate": passed_all / n,
            "pass_rate_by_gate": {k: v / n for k, v in per_gate.items()}, "limit": 0.05,
            "ok": passed_all / n <= 0.05, "run_at": ledger.now()}
     (config.RESEARCH / "reports").mkdir(parents=True, exist_ok=True)
-    (config.RESEARCH / "reports" / "noise_test.json").write_text(json.dumps(out, indent=1))
+    if version == "v1":
+        (config.RESEARCH / "reports" / "noise_test.json").write_text(json.dumps(out, indent=1))
+        return out
+    name = f"noise_test_{version}"
+    official = (int(n), int(seed)) == NOISE_SETTING
+    if not official:
+        name += f"_n{int(n)}_seed{int(seed)}"
+    out.update({"test": f"fund noise test under gates {version} (research/drafts/stack-1/RULES-V2.md)",
+                "paper_trading": True, "name": name, "official": official, "gates_version": version, "seed": seed,
+                "gates_read": list(NOISE_GATES), "gates_counted": gates.deciding(NOISE_GATES, version),
+                "gates_shown_not_counted": [c for c in NOISE_GATES if c in gates.GATES_REPORT_ONLY[version]],
+                "twins": 400, "data_until": config.VALIDATION_END, "code_sha": cards.code_sha(), "rows": rows})
+    (config.RESEARCH / "reports" / f"{name}.json").write_text(json.dumps(_clean(out), indent=1))
+    (config.RESEARCH / "reports" / f"{name}.md").write_text(noise_markdown(_clean(out)))
     return out
+
+
+def noise_markdown(r: dict) -> str:
+    """The plain-words page of a fund noise test under gates v2 (noise_test with gates_version="v2")."""
+    counted, shown = r["gates_counted"], r["gates_shown_not_counted"]
+    names = {"G1": "Enough history", "G2": "Positive after costs (v2: no t-hurdle)", "G3": "Beats its coin-flip twins",
+             "G4": "Survives doubled costs", "G5": "Stable through time", "G8": "More than a stake in the market"}
+    trial = ([] if r["official"] else
+             [f"**Not the calibration:** a trial setting ({r['n']} strategies from seed {r['seed']}; the calibration "
+              f"is {NOISE_SETTING[0]} strategies from seed {NOISE_SETTING[1]}).", ""])
+    L = [f"# The fund noise test, gates {r['gates_version']}", "", *trial,
+         "PAPER research: made-up strategies with no edge, scored on past prices. They calibrate the fund gates under "
+         "gates v2 (research/drafts/stack-1/RULES-V2.md); they are not hypotheses and are not counted as trials.", "",
+         f"{r['n']} strategies that each hold one fund ({', '.join(NOISE_SYMBOLS)} in turn) for k sessions in a row a "
+         f"month, placed at random (k from 1 to 10), up to {r['data_until']}; each beside {r['twins']} time-shift "
+         f"twins, costs as the lab charges them, and doubled for G4. Settings from numpy.random.default_rng("
+         f"{r['seed']}). Code {r['code_sha']}.", "",
+         "## Result", "",
+         f"**{r['passed_all']} of {r['n']} strategies passed all {len(counted)} gates counted ({', '.join(counted)}) "
+         f"({r['false_pass_rate']:.1%}); the limit is {r['limit']:.0%}: "
+         f"{'ok' if r['ok'] else 'NOT ok: gates v2 is not used until the owner decides again'}.**", "",
+         "| Gate | Share of strategies that passed it |", "|---|---|"]
+    for code in r["gates_read"]:
+        tag = " (shown, not counted)" if code in shown else ""
+        L.append(f"| {code} {names.get(code, '')}{tag} | {r['pass_rate_by_gate'][code]:.1%} |")
+    L += ["", "## The strategies", "",
+          "| Strategy | Fund | k | Trades | After costs | t | Double cost | Twin p | Alpha t | Development, validation "
+          "| Years up | Top year | Gates passed |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for row in r["rows"]:
+        passed = [code + (" (shown)" if code in shown else "") for code in r["gates_read"] if row["gates"].get(code)]
+        L.append(f"| {row['i']} | {row['symbol']} | {row['k']} | {row['trades']} | {_pct(row['mean_excess_annual'])} | "
+                 f"{_f(row['t_hac'])} | {_pct(row['mean_at_double_cost'])} | {_f(row['twin_p'], 3)} | "
+                 f"{_f(row['alpha_t'])} | {_pct(row['development'])}, {_pct(row['validation'])} | "
+                 f"{_pct(row['share_positive_years'], 0)} | {_pct(row['top_year_share_of_pnl'], 0)} | "
+                 f"{', '.join(passed) or 'none'}{' (all counted)' if row['passed_all'] else ''} |")
+    return "\n".join(L) + "\n"
 
 
 # ------------------------------------------------------------------ reports
@@ -422,6 +532,15 @@ def _f(v, digits=2) -> str:
     return "n/a" if v is None else f"{v:.{digits}f}"
 
 
+def gates_lines(r: dict) -> list[str]:
+    """The report page's line naming the gate set that judged it, for a report that records one (every report written
+    since gates v2, 2026-12-12); none for an older report, whose page stays exactly as it was."""
+    if "gates_version" not in r:
+        return []
+    v = r["gates_version"]
+    return [f"**Gates:** {gates.GATES_VERSION_NOTES.get(v, str(v))}."]
+
+
 def render_markdown(r: dict) -> str:
     if r.get("engine") == "stocks":              # a stock card's report: its own plain-words page (stock_runner.py)
         from .stock_runner import render_markdown as stock_markdown
@@ -432,7 +551,8 @@ def render_markdown(r: dict) -> str:
          + (f" (failed {', '.join(r['failed_gates'])})" if r["failed_gates"] else ""),
          f"**Evidence tier:** {r['tier']}. Backtest only: not paper or live results.",
          f"**Data:** {r['data']['first']} to {r['data']['last']}. **Rules:** `{r['strategy']['name']}` {json.dumps(r['strategy']['params'])}"
-         f" (card {r['card_sha']}, code {r['code_sha']}).", ""]
+         f" (card {r['card_sha']}, code {r['code_sha']})."]
+    L += gates_lines(r) + [""]
     L += ["## Gates", "", "| Gate | Question | Result | Needed | Pass |", "|---|---|---|---|---|"]
     for g in r["gates"]:
         mark = "n/a" if g["passed"] is None else ("yes" if g["passed"] else "**NO**")

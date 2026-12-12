@@ -14,6 +14,10 @@ never come here. The order is enforced in code, as in the fund runner:
     gates.verdict_pre_lockbox, unchanged;
   - the report keeps the fund report's top-level keys, so runner.run_fdr (G10) works on it unchanged.
 There is no stock lockbox path yet: runner.run_lockbox refuses a stock card.
+
+Gates v2 (2026-12-12; qlab/research/gates.py): a card with `gates: v2` is judged by gates.pre_lockbox_stocks with
+gates_version="v2"; a card without the field by v1, through exactly the call made before v2. The report records the
+gate set (gates_version, and a line on its page); a v2 verdict row in the ledger marks each gate (runner.ledger_gates).
 """
 from __future__ import annotations
 
@@ -36,7 +40,8 @@ from ..stocks.costs import StockCostModel
 from ..stocks.earnings_rules import PredictedEarningsWindow
 from . import cards, gates, league4, ledger
 from .league import LeagueError, _sr_daily
-from .runner import PipelineError, _f, _pct, _report_dir, _write_report
+from .runner import (PipelineError, _f, _pct, _report_dir, _write_report, card_gates_version, gates_kwargs, gates_lines,
+                     ledger_gates)
 
 HISTORY_FROM = league4.HISTORY_FROM             # "2016-01-04": the first session of the stock data
 END = gates.STOCK_LAST_PRE_LOCKBOX              # the last session a pre-lockbox stock panel holds
@@ -347,6 +352,7 @@ def run_prelock(hyp_id: str, rerun: bool = False, n_twins: int = N_TWINS) -> dic
     and writes research/reports/<id>/prelock.json, prelock.md and prelock_daily.csv."""
     card = cards.find(hyp_id)
     first, hurdle = check_card(card)
+    version = card_gates_version(card)           # gates v2: the card's gate set, or PipelineError
     strategy, neighbours = card_rules(card)
     code_sha = check_repository()
     check_data_committed()
@@ -413,10 +419,10 @@ def run_prelock(hyp_id: str, rerun: bool = False, n_twins: int = N_TWINS) -> dic
         ev["drawdown_1y"] = stats.bootstrap_max_drawdown(x, horizon=config.TRADING_DAYS)
         ev["psr"] = stats.psr(x)
 
-        # 6. the gates and the verdict
-        g = gates.pre_lockbox_stocks(ev, hurdle)
+        # 6. the gates (under the card's gate set) and the verdict
+        g = gates.pre_lockbox_stocks(ev, hurdle, **gates_kwargs(version))
         verdict, failed = gates.verdict_pre_lockbox(g)
-        ledger.record_verdict(con, hyp_id, "pre_lockbox", verdict, g)
+        ledger.record_verdict(con, hyp_id, "pre_lockbox", verdict, ledger_gates(g, version))
         ledger.set_status(con, hyp_id, verdict, "failed " + ", ".join(failed) if failed else
                           "all pre-lockbox gates passed; batch false-discovery check pending")
 
@@ -431,7 +437,7 @@ def run_prelock(hyp_id: str, rerun: bool = False, n_twins: int = N_TWINS) -> dic
                            "sec_flags": True},
                   "code_sha": code_sha, "card_sha": card.sha(),
                   "costs_bps_per_side": float(res.daily_cost.sum() / turnover * 1e4) if turnover > 0 else None,
-                  "verdict": verdict, "failed_gates": failed, "gates": g, "evidence": ev,
+                  "verdict": verdict, "failed_gates": failed, "gates": g, "evidence": ev, "gates_version": version,
                   "engine": "stocks", "paper_trading": True, "n_twins": int(n_twins), "twin_seed": TWIN_SEED,
                   "costs": f"StockCostModel.measured({SPREADS_SNAPSHOT}, open_rule={OPEN_RULE!r}) (conventions 1.4; "
                            f"spreads measured up to {SPREADS_LAST_YEAR} only), and the same doubled",
@@ -484,7 +490,8 @@ def render_markdown(r: dict) -> str:
          f"{SPREADS_LAST_YEAR} (none measured later is used), plus 0.35 bp a side (conventions 1.4); "
          f"{_num(r.get('costs_bps_per_side'), '.2f')} bp a side on average over this run's trades. "
          f"**Twins:** {r.get('n_twins', 'n/a')} stock-swap twins matched on volatility measured with history "
-         f"(conventions 1.7).", ""]
+         f"(conventions 1.7)."]
+    L += gates_lines(r) + [""]
     L += ["## Gates", "", "| Gate | Question | Result | Needed | Pass |", "|---|---|---|---|---|"]
     for g in r.get("gates") or []:
         mark = "n/a" if g.get("passed") is None else ("yes" if g["passed"] else "**NO**")

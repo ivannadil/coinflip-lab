@@ -25,6 +25,12 @@ Only the approved setting (200 rules, 100 twins) is the calibration. Any other n
 instance, writes its result and saved rules under another name (noise_test_stocks_n<n>_twins<t>) and never writes to
 the ledger. A run that will write its verdict refuses, before any work, a ledger that is new or holds no earlier trial
 (stock_runner.check_ledger: run it from the lab's own folder).
+
+Gates v2 (2026-12-12; qlab/research/gates.py; `qlab noise-test --stocks --gates v2`): the same rules, judged by the
+v2 set. G1, G2 (positive after costs, no t-hurdle), G3, G4 and G5 are counted; G8 is shown (as the v1 gate judges
+it) and not counted; the limit is the same 5%. Everything goes under other names, so nothing of v1 is touched: the
+result to research/reports/noise_test_stocks_v2.json and .md, the saved rules to noise_test_stocks_v2_runs/ (saved
+rules of another gate set are refused), the ledger row to hyp_id NOISE-STOCKS-V2 (never a trial).
 """
 from __future__ import annotations
 
@@ -38,9 +44,10 @@ from .. import config
 from ..stocks.noise_rules import RandomStockWindows
 from . import cards, gates, league4, ledger, stock_runner
 from .league import _clean
-from .runner import PipelineError
+from .runner import PipelineError, gates_kwargs
 
 HYP_ID = "NOISE-STOCKS"
+HYP_ID_V2 = "NOISE-STOCKS-V2"                    # the ledger row of the noise test under gates v2
 STAGE = "noise_test"
 NAME = "noise_test_stocks"
 N_RULES = 200
@@ -53,11 +60,13 @@ LIMIT = 0.05
 PLACES = (10, 20, 40)
 
 
-def report_name(n: int, n_twins: int) -> str:
-    """The name of a run's result files and saved rules: NAME for the approved setting, another name for any other."""
+def report_name(n: int, n_twins: int, gates_version: str = "v1") -> str:
+    """The name of a run's result files and saved rules: NAME for the approved setting, another name for any other.
+    Under gates v2 the name carries "_v2" (noise_test_stocks_v2), so a v2 run never writes over a v1 file."""
+    base = NAME if gates.check_gates_version(gates_version) == "v1" else f"{NAME}_{gates_version}"
     if (int(n), int(n_twins)) == (N_RULES, N_TWINS):
-        return NAME
-    return f"{NAME}_n{int(n)}_twins{int(n_twins)}"
+        return base
+    return f"{base}_n{int(n)}_twins{int(n_twins)}"
 
 
 def settings(n: int = N_RULES, seed: int = SETTINGS_SEED) -> list[dict]:
@@ -87,7 +96,23 @@ def noise_evidence(e: dict, scored_from: str) -> dict:
     return ev
 
 
-def score_rule(setting: dict, panel, costs, n_twins: int = N_TWINS) -> dict:
+def judge(ev: dict, gates_version: str = "v1") -> tuple[dict, dict, bool]:
+    """A no-edge rule's evidence through gates.pre_lockbox_stocks with t_hurdle T_REPLICATION: (the gate dicts by code;
+    for each of the six gates read, whether it passed; whether the rule passed every gate that counts). v1: the six
+    count, exactly as this test has always judged them. v2 (gates v2): G2 is v2's; G8, which v2 only reports, is shown
+    as the v1 gate judges it, and not counted (gates.deciding)."""
+    version = gates.check_gates_version(gates_version)
+    g = {x["gate"]: x for x in gates.pre_lockbox_stocks(ev, gates.T_REPLICATION, **gates_kwargs(version))}
+    passed = {code: g[code]["passed"] is True for code in READ}
+    counted = gates.deciding(READ, version)
+    shown = [code for code in READ if code not in counted]
+    if shown:
+        as_gates = {x["gate"]: x for x in gates.pre_lockbox_stocks(ev, gates.T_REPLICATION)}
+        passed.update({code: as_gates[code]["passed"] is True for code in shown})
+    return g, passed, all(passed[code] for code in counted)
+
+
+def score_rule(setting: dict, panel, costs, n_twins: int = N_TWINS, gates_version: str = "v1") -> dict:
     """One no-edge rule through the stock gates: its row (the six gates read, and the numbers behind them)."""
     i, scored_from = int(setting["i"]), setting["scored_from"]
     rule = RandomStockWindows(**setting["params"])
@@ -95,10 +120,9 @@ def score_rule(setting: dict, panel, costs, n_twins: int = N_TWINS) -> dict:
     e = league4.run_scored(rule, "stock_swap", panel, scored_from, costs, n_twins=n_twins, seed=i, check_leak=False,
                            twin_vol_history=True)
     ev = noise_evidence(e, scored_from)
-    g = {x["gate"]: x for x in gates.pre_lockbox_stocks(ev, gates.T_REPLICATION)}
-    passed = {code: g[code]["passed"] is True for code in READ}
+    g, passed, passed_all = judge(ev, gates_version)
     m, tw, halves = ev["metrics"], ev["twins"], ev["slices"]
-    return _clean({
+    row = {
         "i": i, "params": dict(setting["params"]), "scored_from": scored_from,
         "first": m.get("first"), "last": m.get("last"), "trades": m.get("trades"),
         "mean_excess_annual": m.get("mean_excess_annual"), "t_hac": m.get("t_hac"), "sharpe": m.get("sharpe"),
@@ -110,12 +134,17 @@ def score_rule(setting: dict, panel, costs, n_twins: int = N_TWINS) -> dict:
         "second_half": halves["second_half"].get("mean_excess_annual"),
         "share_positive_years": m.get("share_positive_years"), "top_year_share_of_pnl": m.get("top_year_share_of_pnl"),
         "gates": passed, "gate_values": {code: g[code]["value"] for code in READ},
-        "passed_all": all(passed.values()), "seconds": round(time.time() - t0, 1)})
+        "passed_all": passed_all, "seconds": round(time.time() - t0, 1)}
+    if gates_version != "v1":
+        row["gates_version"] = gates_version
+    return _clean(row)
 
 
 def _progress(row: dict, n: int, saved: bool = False) -> str:
     p = row["params"]
-    passed = [code for code in READ if row["gates"].get(code)]
+    version = row.get("gates_version", "v1")
+    shown = [code for code in READ if code not in gates.deciding(READ, version)]       # v1: none
+    passed = [code + (" (shown)" if code in shown else "") for code in READ if row["gates"].get(code)]
     t = row.get("t_hac")
     twin_p = row.get("twin_p")
     mean = row.get("mean_excess_annual")
@@ -123,8 +152,8 @@ def _progress(row: dict, n: int, saved: bool = False) -> str:
             f"{p['hold_max']} sessions, {p['places']} places, seed {p['seed']}, from {row['scored_from']}: mean "
             f"{'n/a' if mean is None else format(mean, '+.2%')} a year, t {'n/a' if t is None else format(t, '.2f')}, "
             f"twin p {'n/a' if twin_p is None else format(twin_p, '.3f')}; passed {', '.join(passed) or 'none'}"
-            f"{' (ALL SIX)' if row.get('passed_all') else ''} ({row.get('seconds', 0):.0f} s"
-            f"{', saved earlier' if saved else ''})")
+            f"{(' (ALL COUNTED)' if shown else ' (ALL SIX)') if row.get('passed_all') else ''} "
+            f"({row.get('seconds', 0):.0f} s{', saved earlier' if saved else ''})")
 
 
 def _write(path: Path, text: str) -> None:
@@ -134,19 +163,21 @@ def _write(path: Path, text: str) -> None:
 
 
 def run(n: int = N_RULES, n_twins: int = N_TWINS, out_dir: Path | str | None = None, record: bool = True,
-        verbose: bool = True) -> dict:
+        verbose: bool = True, gates_version: str = "v1") -> dict:
     """The stock noise test (module docstring). out_dir (default research/reports) holds the result and the saved
     rules. Only the approved setting (N_RULES rules, N_TWINS twins) writes the official result and, unless
     record=False, the ledger's verdict row; any other setting writes under report_name(n, n_twins) and never to the
-    ledger."""
+    ledger. gates_version="v2" judges the rules by gates v2 and writes only under v2 names (module docstring)."""
     if int(n) < 1 or int(n_twins) < 1:
         raise PipelineError("the noise test needs at least one rule and one twin")
+    version = gates.check_gates_version(gates_version)
     code_sha = cards.code_sha()
     if code_sha.endswith("-dirty") or code_sha.startswith("nogit"):
         raise PipelineError(f"research code has uncommitted changes (or no git): commit it before the noise test "
                             f"({code_sha})")
-    name = report_name(n, n_twins)
-    official = name == NAME
+    name = report_name(n, n_twins, version)
+    official = name == report_name(N_RULES, N_TWINS, version)
+    hyp_id = HYP_ID if version == "v1" else HYP_ID_V2
     record = bool(record) and official
     if record:
         stock_runner.check_ledger()              # hours of work must not end in a verdict written to a new ledger
@@ -167,6 +198,9 @@ def run(n: int = N_RULES, n_twins: int = N_TWINS, out_dir: Path | str | None = N
             if mine != (code_sha, int(n_twins), s["params"], s["scored_from"]):
                 raise PipelineError(f"{part} was saved under another code commit, twin count or setting "
                                     f"({mine[0]}, {mine[1]} twins): move {parts} away to start again")
+            if row.get("gates_version", "v1") != version:
+                raise PipelineError(f"{part} was judged by gates {row.get('gates_version', 'v1')}, not {version}: "
+                                    f"move {parts} away to start again")
             saved = True
         else:
             if panel is None:
@@ -182,7 +216,7 @@ def run(n: int = N_RULES, n_twins: int = N_TWINS, out_dir: Path | str | None = N
                 if rows and rows[0].get("data_fingerprint") != fingerprint:
                     raise PipelineError(f"the data changed since the saved rules were run ({fingerprint} against "
                                         f"{rows[0].get('data_fingerprint')}): move {parts} away to start again")
-            row = {**score_rule(s, panel, costs, n_twins), "code_sha": code_sha, "n_twins": int(n_twins),
+            row = {**score_rule(s, panel, costs, n_twins, version), "code_sha": code_sha, "n_twins": int(n_twins),
                    "data_fingerprint": fingerprint}
             _write(part, json.dumps(row))
             saved = False
@@ -206,6 +240,12 @@ def run(n: int = N_RULES, n_twins: int = N_TWINS, out_dir: Path | str | None = N
                     "hold_max integers(1, 21), places choice((10, 20, 40)), seed integers(0, 10**9)",
         "costs": f"measured spreads up to {stock_runner.SPREADS_LAST_YEAR} only ({stock_runner.SPREADS_SNAPSHOT})",
         "panel_seconds": panel_seconds, "seconds": round(time.time() - started, 1)}
+    if version != "v1":
+        counted = gates.deciding(READ, version)
+        summary.update({"test": f"stock noise test under gates {version} (research/drafts/stack-1/RULES-V2.md; "
+                                "research/drafts/stock-gates/SPEC.md section 5)",
+                        "gates_version": version, "gates_counted": counted,
+                        "gates_shown_not_counted": [code for code in READ if code not in counted]})
     report = {**summary, "rows": rows}
     out_dir.mkdir(parents=True, exist_ok=True)
     _write(out_dir / f"{name}.json", json.dumps(_clean(report), indent=1))
@@ -214,14 +254,14 @@ def run(n: int = N_RULES, n_twins: int = N_TWINS, out_dir: Path | str | None = N
         verdict = "PASS" if summary["ok"] else "FAIL"
         con = ledger.connect()
         try:
-            last = ledger.latest_verdict(con, HYP_ID, STAGE)
+            last = ledger.latest_verdict(con, hyp_id, STAGE)
             before = (last or {}).get("gates")
             before = before[0] if isinstance(before, list) and before and isinstance(before[0], dict) else {}
             same = ("code_sha", "n", "n_twins", "data_fingerprint", "passed_all")
             done = last is not None and last["verdict"] == verdict and all(before.get(k) == summary[k] for k in same)
             if not done:                         # running a finished test again records nothing new
                 # the gates column holds a list of dicts everywhere else; here it holds the summary
-                ledger.record_verdict(con, HYP_ID, STAGE, verdict, [_clean(summary)])
+                ledger.record_verdict(con, hyp_id, STAGE, verdict, [_clean(summary)])
         finally:
             con.close()
     return report
@@ -237,37 +277,52 @@ def _n(v, how: str) -> str:
 
 def markdown(r: dict) -> str:
     rate = r["false_pass_rate"]
+    version = r.get("gates_version", "v1")
+    v1 = version == "v1"
+    counted = r.get("gates_counted", list(r["gates_read"]))
+    shown = [code for code in r["gates_read"] if code not in counted]          # v1: none
     trial = ([] if r.get("official", True) else
              [f"**Not the calibration:** a trial setting ({r['n']} rules, {r['n_twins']} twins; the calibration is "
               f"{N_RULES} rules with {N_TWINS} twins). Nothing from it is written to the ledger.", ""])
-    L = ["# The stock noise test", "", *trial,
-         "PAPER research: made-up rules with no edge, scored on past prices. They calibrate the stock gates "
-         "(research/drafts/stock-gates/APPROVED.md); they are not hypotheses and are not counted as trials.", "",
+    calibrates = ("They calibrate the stock gates (research/drafts/stock-gates/APPROVED.md)" if v1 else
+                  f"They calibrate the stock gates under gates {version} (research/drafts/stack-1/RULES-V2.md: G2 "
+                  "with no t-hurdle, G8 shown and not counted)")
+    hurdle = f"t hurdle {r['t_hurdle']:g}" if v1 else "G2 with no t-hurdle"
+    result = (f"passed all six gates read ({rate:.1%})" if v1 else
+              f"passed all {len(counted)} gates counted, {', '.join(counted)} ({rate:.1%})")
+    not_ok = "nothing runs until this is fixed" if v1 else f"gates {version} is not used until the owner decides again"
+    L = ["# The stock noise test" + ("" if v1 else f", gates {version}"), "", *trial,
+         f"PAPER research: made-up rules with no edge, scored on past prices. {calibrates}; they are not hypotheses "
+         "and are not counted as trials.", "",
          f"{r['n']} rules that hold random top-200 stocks over random windows, scored from "
          f"{r['scored_from']['even rules']} (even rules) or {r['scored_from']['odd rules']} (odd rules) to {r['end']}, "
          f"with history from {r['history_from']}. Each beside {r['n_twins']} stock-swap twins matched on volatility; "
-         f"costs from the {r.get('costs', 'measured spreads')}, and doubled for G4; t hurdle {r['t_hurdle']:g}. "
+         f"costs from the {r.get('costs', 'measured spreads')}, and doubled for G4; {hurdle}. "
          f"Settings: {r['settings']}. Code {r['code_sha']}, data {r['data_fingerprint']}.", "",
          "## Result", "",
-         f"**{r['passed_all']} of {r['n']} rules passed all six gates read ({rate:.1%}); the limit is "
-         f"{r['limit']:.0%}: {'ok' if r['ok'] else 'NOT ok: nothing runs until this is fixed'}.**", "",
+         f"**{r['passed_all']} of {r['n']} rules {result}; the limit is "
+         f"{r['limit']:.0%}: {'ok' if r['ok'] else 'NOT ok: ' + not_ok}.**", "",
          "| Gate | Share of rules that passed it |", "|---|---|"]
     names = {"G1": "Enough history (stocks)", "G2": "Positive after costs, beyond chance (t >= 2)",
              "G3": "Beats its coin-flip twins", "G4": "Survives doubled costs", "G5": "Stable through time (stocks)",
              "G8": "More than a stake in the market"}
+    if not v1:
+        names["G2"] = "Positive after costs (v2: no t-hurdle)"
     for code in r["gates_read"]:
-        L.append(f"| {code} {names.get(code, '')} | {r['pass_rate_by_gate'][code]:.1%} |")
+        tag = " (shown, not counted)" if code in shown else ""
+        L.append(f"| {code} {names.get(code, '')}{tag} | {r['pass_rate_by_gate'][code]:.1%} |")
     L += ["", "## The rules", "",
           "| Rule | Windows a year | Held up to | Places | From | Trades | After costs | t | Double cost | Twin p | "
           "Alpha t | Halves | Years up | Top year | Gates passed |",
           "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for row in r["rows"]:
         p = row["params"]
-        passed = [code for code in r["gates_read"] if row["gates"].get(code)]
+        passed = [code + (" (shown)" if code in shown else "") for code in r["gates_read"] if row["gates"].get(code)]
         L.append(f"| {row['i']} | {p['windows_per_year']} | {p['hold_max']} | {p['places']} | {row['scored_from']} | "
                  f"{row.get('trades')} | {_pct(row.get('mean_excess_annual'))} | {_n(row.get('t_hac'), '.2f')} | "
                  f"{_pct(row.get('mean_at_double_cost'))} | {_n(row.get('twin_p'), '.3f')} | "
                  f"{_n(row.get('alpha_t'), '.2f')} | {_pct(row.get('first_half'))}, {_pct(row.get('second_half'))} | "
                  f"{_n(row.get('share_positive_years'), '.0%')} | {_n(row.get('top_year_share_of_pnl'), '.0%')} | "
-                 f"{', '.join(passed) or 'none'}{' (all six)' if row.get('passed_all') else ''} |")
+                 f"{', '.join(passed) or 'none'}"
+                 f"{(' (all six)' if v1 else ' (all counted)') if row.get('passed_all') else ''} |")
     return "\n".join(L) + "\n"

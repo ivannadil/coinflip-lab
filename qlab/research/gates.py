@@ -3,6 +3,17 @@
 Changing a threshold changes the meaning of every past verdict. Do not edit one to
 let a strategy through; a change needs the owner's say-so, a note in
 RESEARCH_LOG.md, and a re-run of the noise test (qlab noise-test).
+
+Gates v2 (2026-12-12). The owner approved a second gate set (research/drafts/stack-1/RULES-V2.md;
+his words in APPROVED.md beside it). A card opts in with `gates: v2` in its header; a card without
+the field is judged by v1, as every card and verdict before it was. v2 changes two gates and
+nothing else: G2 passes on a positive mean after costs, with no t-hurdle (the t is still shown),
+and G8 is computed and shown but is not a gate (passed None, so it never decides a verdict). Every
+other gate, G10, the lockbox (L1-L3), the stock replication look (R1-R3) and every threshold are
+the same in both sets. pre_lockbox_funds and pre_lockbox_stocks take gates_version ("v1" by
+default); pre_lockbox itself stays v1's fund gates, untouched. v2 is in force only after fresh v2
+noise tests pass at 5% or less: funds and stocks (qlab noise-test --gates v2, with and without
+--stocks) and stacks.
 """
 from __future__ import annotations
 
@@ -103,6 +114,59 @@ def lockbox(ev: dict, pre_max_dd: float) -> list[dict]:
         _g("L3", "Drawdown in line with history", m["max_drawdown"] <= LOCKBOX_DD_MULT * pre_max_dd,
            f"{m['max_drawdown']:.1%} vs {pre_max_dd:.1%} before", f"<= {LOCKBOX_DD_MULT}x pre-lockbox worst"),
     ]
+
+
+# ------------------------------------------------------------------ gates v2 (2026-12-12; the module docstring)
+# v2 is applied to what the v1 functions return, never inside them: the text of pre_lockbox, verdict_pre_lockbox,
+# lockbox, _g, _num and the constants above is pinned by tests (test_stock_gates_spec.py, test_stock_gates_build.py),
+# so a v1 gate is always the v1 code's own.
+GATES_VERSIONS = ("v1", "v2")                   # the gate sets; a card writes `gates: v2` or nothing (cards.py)
+GATES_REPORT_ONLY = {"v1": (), "v2": ("G8",)}   # computed and shown, never deciding (passed None)
+V2_G2_NAME = "Positive after costs"
+V2_G2_NEED = "mean > 0 (v2: no t-hurdle)"
+V2_REPORT_ONLY_NOTE = "v2: reported, not a gate"
+GATES_VERSION_NOTES = {
+    "v1": "v1, the gates as first written (G2 needs t at or above the card's hurdle; G8 is a gate)",
+    "v2": ("v2, approved by the owner on 2026-12-12 (research/drafts/stack-1/RULES-V2.md): G2 needs only a positive "
+           "mean after costs, with no t-hurdle; G8 is reported, not a gate (n/a in the table); every other gate and "
+           "every threshold is v1's"),
+}
+
+
+def check_gates_version(gates_version) -> str:
+    """gates_version itself when it names a gate set ("v1" or "v2"); ValueError for anything else."""
+    if isinstance(gates_version, str) and gates_version in GATES_VERSIONS:
+        return gates_version
+    raise ValueError(f"unknown gate set {gates_version!r}; known: {list(GATES_VERSIONS)}")
+
+
+def deciding(codes, gates_version: str = "v1") -> list[str]:
+    """The gates among `codes` that decide a verdict under the gate set: all of them except its report-only ones."""
+    report_only = GATES_REPORT_ONLY[check_gates_version(gates_version)]
+    return [code for code in codes if code not in report_only]
+
+
+def _as_v2(gate_list: list[dict], mean_excess_annual) -> list[dict]:
+    """A v1 gate list as gates v2 judges it. G2 passes when mean_excess_annual > 0, with no t-hurdle (its value, which
+    shows the t, is v1's). A report-only gate (G8) keeps its value and need, with passed None and the note
+    V2_REPORT_ONLY_NOTE. Every other gate is v1's own dict, unchanged."""
+    out = []
+    for g in gate_list:
+        if g["gate"] == "G2":
+            g = {**g, "name": V2_G2_NAME, "passed": bool(mean_excess_annual > 0), "need": V2_G2_NEED}
+        elif g["gate"] in GATES_REPORT_ONLY["v2"]:
+            g = {**g, "passed": None, "note": V2_REPORT_ONLY_NOTE + (f"; {g['note']}" if g["note"] else "")}
+        out.append(g)
+    return out
+
+
+def pre_lockbox_funds(ev: dict, t_hurdle: float, gates_version: str = "v1") -> list[dict]:
+    """The pre-lockbox gates G0 to G9 of a fund card under its gate set. "v1" (the default): exactly the list
+    pre_lockbox returns. "v2": that list with G2 and G8 as gates v2 judges them (_as_v2); every other gate unchanged.
+    ValueError for a gates_version that names no gate set."""
+    version = check_gates_version(gates_version)
+    out = pre_lockbox(ev, t_hurdle)
+    return out if version == "v1" else _as_v2(out, ev["metrics"]["mean_excess_annual"])
 
 
 # ------------------------------------------------------------------ stock cards (research/drafts/stock-gates/)
@@ -275,16 +339,21 @@ def _stock_g5(ev) -> dict:
     return _g("G5", name, passed, value, need, note)
 
 
-def pre_lockbox_stocks(ev: dict, t_hurdle: float) -> list[dict]:
+def pre_lockbox_stocks(ev: dict, t_hurdle: float, gates_version: str = "v1") -> list[dict]:
     """The pre-lockbox gates of a stock card (research/drafts/stock-gates/SPEC.md section 1): G0 to G9 in order. G1
     and G5 are the stock versions; each of the other eight is the dict pre_lockbox returns for a fund-shaped ev holding
     the same inputs (computed by pre_lockbox itself, one gate at a time). A missing or unreadable input fails its
-    gate; this function never raises."""
+    gate; this function never raises (a gates_version that names no gate set is refused with ValueError).
+
+    gates_version (gates v2, 2026-12-12): the eight come from pre_lockbox_funds under the same gate set, so under
+    "v2" G2 and G8 are v2's; a report-only gate (G8) whose input is missing or unreadable is shown so, with passed
+    None: it never fails a verdict. Under "v1" (the default) every gate is exactly what it was before v2."""
+    version = check_gates_version(gates_version)
     try:
         t_ref = float(t_hurdle)
     except (TypeError, ValueError):
         t_ref = float("nan")
-    ref = {g["gate"]: g for g in pre_lockbox(_placeholder_ev(), t_ref)}       # the fund gates' names and needs
+    ref = {g["gate"]: g for g in pre_lockbox_funds(_placeholder_ev(), t_ref, version)}    # names, needs, notes
     out = []
     for code in STOCK_GATES:
         if code == "G1":
@@ -293,11 +362,16 @@ def pre_lockbox_stocks(ev: dict, t_hurdle: float) -> list[dict]:
             out.append(_stock_g5(ev))
         else:
             try:
-                fund = pre_lockbox(_placeholder_ev(**_fund_inputs(code, ev)), t_hurdle)
+                fund = pre_lockbox_funds(_placeholder_ev(**_fund_inputs(code, ev)), t_hurdle, version)
                 out.append(next(g for g in fund if g["gate"] == code))
             except Exception as exc:  # noqa: BLE001 - where the fund gate would raise, the stock gate fails
-                out.append(_g(code, ref[code]["name"], False, "input missing or unreadable", ref[code]["need"],
-                              f"{type(exc).__name__}: {exc}"[:200]))
+                why = f"{type(exc).__name__}: {exc}"[:200]
+                if code in GATES_REPORT_ONLY[version]:          # shown as missing, never failed
+                    out.append(_g(code, ref[code]["name"], None, "input missing or unreadable", ref[code]["need"],
+                                  f"{ref[code]['note']}; {why}"))
+                else:
+                    out.append(_g(code, ref[code]["name"], False, "input missing or unreadable", ref[code]["need"],
+                                  why))
     return out
 
 
