@@ -1,6 +1,14 @@
 # Project status
 
-Last updated: 2026-12-11, about 16:30 Pacific, by the weekly research sprint (run Friday after the close as the sprint
+Last updated: 2026-12-11, about 23:55 Pacific, by the parent session, after the owner's "right now" (about 16:35) to
+when D09's paper stage should be built. **D09's paper stage is built, tested blind, reviewed independently and merged
+into this folder (fast-forward to a1e6d51 at 22:33:28, no run in progress). On the owner's two yeses (about 23:15): D09
+is promoted to the paper stage from the decision of Monday 2026-12-14 (stage event 1), and its Alpaca paper mirror is
+switched on (8fd343e, after `qlab stockbot mirror-check` passed).** Its picks do not change; it stays UNPROVEN. One
+older flaw found on the way is in the bank as B035 (open). Nothing pushed. See "2026-12-11 (night): D09's paper stage"
+below.
+
+Before that: 2026-12-11, about 16:30 Pacific, by the weekly research sprint (run Friday after the close as the sprint
 of Saturday 12-12; write-up `reports/weekly/2026-12-11.md`). **The live week was clean on all three sides; D09 reached
 ten clean sessions; four new cards (H038 exits, H039 carry, H040 trend-guarded modelled put-writing, H041 the owner's
 stack) were run in one batch and all were rejected; O03, a weekly put spread for the options bot, is registered
@@ -430,6 +438,51 @@ On the parent session's brief and the owner's words in the sprint's chat (APPROV
   and H041 NaN; data fixed, decisions identical, both rerun as counted trials. Ledger 236 counted trials, 8 looks.
 - **No card:** forced flows (data or rescues), stand-alone trend (H022's family), a sixth idea (none strong enough).
 
+## 2026-12-11 (night): D09's paper stage built; D09 promoted from 12-14; its Alpaca paper mirror on
+
+On the owner's "right now" (about 16:35 Pacific), the answer to when D09's paper stage should be built.
+- **How it was built.** The interface first: `research/drafts/d09-paper/SPEC.md` (648ca9e, before any code). A builder
+  in its own worktree (483f94b code, 36f38fb docs, 7c43ee5). A blind tester who saw only the SPEC: 241 tests and 60
+  planted wrong implementations in `research/drafts/d09-paper/MUTANTS.md` (a68a573, cherry-picked as e3e5a2a); 238 of
+  241 passed on the build. The three: a missing `preconditions` health row (fixed), a test's guess at a dict's type
+  (test fixed), and T22, which met an older flaw (below). Then an independent reviewer: the old and new code run side by
+  side on copies of a ledger made by the old code, 2026-11-19 to 12-03 (11 sales, 12 buys, the 11-27 early close, the
+  11-26 holiday, four fail-closed sessions, a KILL file): every table, all 28 messages and every phase result
+  identical; 74 of 79 mutant variants killed. Its findings F3 (a failed look-up left no health record), F5 (the time
+  read before a slow write, not right before the POST) and F6 (`status` could fail on a corrupt paper.db) were fixed,
+  and the five surviving mutants got tests (a1e6d51, `tests/test_d09_paper_review.py`).
+- **What it adds.** `qlab/stockbot/stage.py`: the stage lives in `var/stockbot/state.db` (table `stage_events`,
+  append-only, hash-chained); `config/stockbot.yaml` keeps `stage: shadow` for good, and any other value or a broken
+  chain makes the bot act in shadow with an ERROR. `qlab/stockbot/paper.py`: in stage paper D09's closing trades become
+  orders in the lab's own book `var/stockbot/paper.db`, filled at the official close with the shadow arithmetic; the
+  nightly CHECK proves the paper book equal to the shadow book to $0.005, and any difference ends the paper stage by
+  itself (never the other way). `qlab/stockbot/mirror.py`: D09's own Alpaca paper mirror at 5 times the book in whole
+  shares (`cls` orders, last send 15:49:30 New York; none on early-close days or catch-up runs; sells only what it
+  bought in this paper stage; never shorts, never borrows, never cancels or closes anything; each order id sent at most
+  once; a problem there is a WARNING and never the clean count). Commands `promote-to-paper`, `back-to-shadow`,
+  `mirror-check`, and `--stage paper` for replays and dry runs. Docs: `docs/STOCK-BOT.md` section 10, `OPERATIONS.md`
+  ("The stock bot's paper stage"), `docs/BACKUPS.md` (paper.db joins the nightly backup).
+- **Checks before the merge.** Full suite at a1e6d51: 3,445 passed, 4 skipped, 4 xfailed (B033, B034, B035, T22 b).
+  The three checks against main 9b93c30 (T50, R2/R3, the execution layer's bytes) pass and now run only with
+  `QLAB_D09_PAPER_ACCEPTANCE=1`, because after the merge they would fail every later change to those files (14a10aa).
+  `replay 2026-11-20 --compare` and a replay of 2026-12-11 from the 12-10 backup: decisions identical, paper equals
+  shadow. Live `state.db` sha256 unchanged through every dry run (292c4898...).
+- **Merged** fast-forward at 22:33:28 Pacific, no run in progress. The first tick after it created the empty
+  `stage_events` table; every other table equals the 21:30 backup row for row. Both launchd jobs exit 0.
+- **Promoted** at 23:17 Pacific on the owner's yes, quoted in the ledger: "Yes, promote it (Recommended)", his answer
+  in the parent session's chat. Stage event 1, effective at the decision of 2026-12-14; the book carries over (19
+  positions, $9,620.38). The Discord note was delivered.
+- **The mirror** on his second yes ("Yes, check then turn on (Recommended)"): `mirror-check` at 23:19 Pacific passed
+  (keys found, paper host only, clock 0.0 s off, account ACTIVE, equity and cash $100,000.00, fit OK, no positions).
+  Before switching it on, flipping the switch in the build copy showed that the tests read the real file's switch (72
+  failures, 88 errors); fixed in ca029fd so each test sets it. Then 8fd343e: `alpaca_paper_mirror: {enabled: true,
+  owner_words: ...}`; merged fast-forward at about 23:43. It sends nothing before Monday's decision. Full suite on
+  8fd343e (the live commit): 3,445 passed, 4 skipped, 4 xfailed, 0 failed; both launchd jobs exit 0 after it.
+- **Found on the way: B035** (open, fix lane): a stock bought at the close with no official close is stored with a NULL
+  entry price, and the next OPEN_BOOK fails on every run (`Ledger.set_positions`). It predates this build (reproduced
+  on 648ca9e) and has never happened live; regression test `tests/test_bank_b035_missing_close.py` (xfail strict).
+  For a session the owner watches.
+
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
@@ -440,8 +493,11 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
     needs your yes and a fresh noise test. Nothing waits on it today.
 00b. ~~Ledger backups~~ Done on your yes (2026-12-04, fc2b27d): daily at 21:30, 14 days kept (`docs/BACKUPS.md`).
 00f. **From the sprint of 2026-12-11** (details in `reports/weekly/2026-12-11.md`, Needs you):
-    - **D09 and the paper stage:** it meets the ten-clean-sessions condition (every replay matched), but `qlab stockbot
-      promote-to-paper` always refuses in this build ("this build has no order code at all, so there is nothing to
+    - ~~**D09 and the paper stage**~~ Done the same night (see "2026-12-11 (night)"): built, reviewed and merged;
+      promoted on his yes from 2026-12-14; its Alpaca paper mirror on, on his second yes. Still open from it: **B035**
+      (a missing official close freezes the next morning; older than the build, never seen live), for a session he
+      watches. The original entry follows. **D09 and the paper stage:** it meets the ten-clean-sessions condition (every
+      replay matched), but `qlab stockbot promote-to-paper` always refuses in this build ("this build has no order code at all, so there is nothing to
       promote to"; `promotion_check` in `qlab/stockbot/bot.py`). The paper stage first needs a build session the owner
       watches that adds the paper order path (and, if he wants, wires the Alpaca paper mirror,
       `qlab/execution/alpaca_paper.py`, with paper keys he stores himself), then his yes. It would stay UNPROVEN pretend
@@ -521,6 +577,13 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
     `qlab noise-test`.
 
 ## Next (for the next working session)
+
+0c. **D09's first paper week (from Monday 2026-12-14, its first selling day).** After the day's CHECK (about 13:50
+    Pacific) read `qlab stockbot status`: `stage PAPER since 2026-12-14`, the line "Paper book against the shadow book:
+    matched on N of N", the mirror's line, and the day's messages and alerts. A parity error is an ERROR, ends the paper
+    stage by itself, and is a bug to fix in a reviewed change, never a reason to touch the rule. Mirror problems are
+    WARNINGs ("Alpaca paper mirror: ... on DATE"); Monday it can only buy that day's new entries (it holds nothing yet,
+    so it sells nothing). Never change anything because of a few days of paper results.
 
 0a. ~~For the sprint of 2026-12-12: test take-profit and cut-loss exit rules on fund data~~ Done 2026-12-11 as H038:
     REJECTED (twins p 0.450, alpha t 1.35). Next sprint: the forward tests (O01, O02), B033/B034 if the owner says

@@ -946,3 +946,15 @@ session "options-bot". Write-up: `reports/options/2026-12-06.md`.
   data the lab lacks; month-end is H004/H007), stand-alone trend (a rescue of H022), a sixth idea (none strong enough).
 - **Lessons recorded** (research/memory/lessons.yaml): H041 (a premia stack's steadiness was diversification, not
   timing); H040 (count a regime rule's runs against G1 before carding it).
+
+## 2026-12-11 (night): D09's paper stage built, reviewed and merged; D09 promoted from 2026-12-14; its Alpaca paper mirror on
+
+Engineering, not research: no card, no trial, no lockbox look (the ledger stays at 236 counted trials, 8 looks). On the
+owner's "right now" to when the paper stage should be built (about 16:35 Pacific). SPEC first (648ca9e), then a
+builder, a blind tester (241 tests, 60 planted mutants) and an independent review (old and new code identical in shadow
+over 2026-11-19 to 12-03 on copies; 74 of 79 mutant variants killed; three faults fixed and the survivors tested).
+Merged fast-forward at 22:33:28 (a1e6d51). On his yes at about 23:15: promoted (stage event 1, effective at the
+decision of 2026-12-14) and, after `mirror-check` passed, the Alpaca paper mirror switched on (8fd343e). D09's rule,
+params and fingerprint (60019a4486f13fcd) are unchanged; it stays UNPROVEN, and the paper stage tests the order path,
+not the edge. Bank: B035 opened (an older shadow-book flaw found by the blind tests). Details in PROJECT_STATUS
+"2026-12-11 (night)".
