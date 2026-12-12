@@ -440,9 +440,13 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
     needs your yes and a fresh noise test. Nothing waits on it today.
 00b. ~~Ledger backups~~ Done on your yes (2026-12-04, fc2b27d): daily at 21:30, 14 days kept (`docs/BACKUPS.md`).
 00f. **From the sprint of 2026-12-11** (details in `reports/weekly/2026-12-11.md`, Needs you):
-    - **D09 to the paper stage:** eligible today (10 clean shadow sessions, every replay matched); `qlab stockbot
-      promote-to-paper` only on your word, in a session you watch; it stays UNPROVEN pretend money. The Alpaca paper
-      mirror (`qlab/execution/alpaca_paper.py`) needs paper keys you store yourself and a config change.
+    - **D09 and the paper stage:** it meets the ten-clean-sessions condition (every replay matched), but `qlab stockbot
+      promote-to-paper` always refuses in this build ("this build has no order code at all, so there is nothing to
+      promote to"; `promotion_check` in `qlab/stockbot/bot.py`). The paper stage first needs a build session the owner
+      watches that adds the paper order path (and, if he wants, wires the Alpaca paper mirror,
+      `qlab/execution/alpaca_paper.py`, with paper keys he stores himself), then his yes. It would stay UNPROVEN pretend
+      money. The parent session is taking the decision up with him. (Corrected 2026-12-11 evening; the first version
+      said the command needed only his word.)
     - **B033** (options summary: the neighbours' fill checks) and **B034** (evening review calls the fund bots "stock
       bots"; a `prompts/` change, your yes): fixes for a session you watch; regression tests already in the suite.
     - **O03** (weekly put spread): a watched session to build a bought leg into the options bot, then your yes.
