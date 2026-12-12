@@ -33,3 +33,20 @@ likely and raises the bar for all of them. With wider research, should I keep 6 
 - Does not cover: any change to what the live tick downloads, any trading endpoint, any paid data, any account, a
   push, a lockbox look, a promotion, or a change to a gate, cost, slice or risk limit.
 - The cap stays at six new hypothesis cards this week.
+
+## 3. The same yes, relayed by the parent session (received about 16:45 Pacific)
+
+The parent session ("Trading bot system with research agents") relayed the owner's answer to its own question
+"Allow small free public data downloads for these tests (under 200 MB total, each listed)?":
+
+> "Yes, allow them" (2026-12-11, 14:48 Pacific)
+
+Its scope as relayed: small free public downloads for this sprint's cards (for example FRED Treasury yields, the Cboe
+PUT and BXM index histories, Alpaca daily bars for a few more ETFs through the existing fence), under 200 MB in all;
+each download's source and size stated before use, each in its own new folder, read as untrusted data. Not covered:
+anything paid, account creation, opening the fence to new endpoints, trading endpoints, or going past 200 MB.
+
+What was used under the two yeses: one file, FRED T10Y3M, 186,905 bytes (DATA.md), downloaded into its own new
+folder, then parsed with an isolated interpreter. The Cboe index histories were not downloaded: no free public file
+was found (Cboe sells them through DataShop, which this yes does not cover), and Cboe's documents bar their use as
+input to AI models without written consent. No Alpaca bars were downloaded.
