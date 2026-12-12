@@ -17,3 +17,20 @@ Not downloaded, and why:
 - **Daily bars for more ETFs (countries, commodities).** Not needed by any card written this week. Country funds
   traded far wider than the lab's 1.5 bp cost in 1996-2005, which the cost convention does not cover (a decision for
   the owner before any country card).
+
+## Correction, 2026-12-11 about 16:05 Pacific: how T10Y3M is stored (a bug found in the first run, fixed, rerun)
+
+The first batch run (15:59) gave H039 and H041 a mean of "nan": FRED has no value on 38 sessions since 2002 when the
+bond market was closed and the stock market open (Columbus Day, Veterans Day), and the spread was exactly 0.00 on 7.
+The engine computes a return for every column in the panel, the data-only spread column included; its weight is
+always 0, but 0 x NaN and 0 x infinity are NaN, which made those days, and so the whole mean, NaN. Those two runs
+(H039: 4 trials, H041: 2) stay in the ledger as counted trials, with their NaN numbers, and their REJECTED verdicts
+were artifacts of the bug, not results.
+
+The fix is to the stored data only (no code, rule or card change): the series is forward-filled onto every NYSE
+session (the card's own rule: "Missing values are filled forward from the last published value"), and an exact
+0.00 is stored as -0.000001 (the cache keeps six decimals, so -1e-9 was rounded back to 0). Both give the same
+decision at every threshold the card declares (0, 0.5, 1.0): checked by recomputing H039's decisions at all three
+thresholds with the first storage and the corrected one (identical on every session to 2021-12-31). The corrected
+cache series: 9,305 rows, 1990-01-02 to 2026-12-11, sha256 e6a4ff3a.... H039 and H041 were then rerun with
+`--rerun` (counted as new trials), and the batch's false-discovery check recomputed across all four cards.
