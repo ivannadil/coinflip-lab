@@ -792,8 +792,8 @@ class _NoClose(sb.ReplayProvider):
         return p
 
 
-def test_T22_a_missing_official_close_expires_the_order_and_is_a_parity_error(B, research):
-    """T22 (SPEC 4.6 step 2, 4.7, C19): close_panel of 2026-11-20 has NaN in C for a key bought that day."""
+def _t22_missing_close(B, research) -> dict:
+    """T22's setup: 11-19 in full, then 11-20 with no official close for the first key bought that day."""
     _run_days(B.bot, [T19])
     for phase in ("OPEN_BOOK", "DECIDE"):
         run_phase(B.bot, T20, phase)
@@ -801,6 +801,14 @@ def test_T22_a_missing_official_close_expires_the_order_and_is_a_parity_error(B,
     B.bot.provider = _NoClose(research, T20, buy["symbol"])
     for phase in ("CLOSE_BOOK", "REFRESH", "CHECK"):
         run_phase(B.bot, T20, phase)
+    return buy
+
+
+def test_T22_a_missing_official_close_expires_the_order_and_is_a_parity_error(B, research):
+    """T22 (SPEC 4.6 step 2, 4.7, C19): close_panel of 2026-11-20 has NaN in C for a key bought that day. The SPEC's
+    last step (2026-11-23 runs with no paper order) is test_T22_b below: it meets a shadow-book flaw that predates the
+    paper build, bank B035."""
+    buy = _t22_missing_close(B, research)
     o = {x["client_order_id"]: x for x in B.orders(T20)}[buy["client_order_id"]]
     assert o["state"] == "EXPIRED" and o["reason"] == "no official close today"
     assert _events(B, order_id=buy["client_order_id"], kind="EXPIRED")
@@ -811,6 +819,16 @@ def test_T22_a_missing_official_close_expires_the_order_and_is_a_parity_error(B,
     assert B.bot.ledger.session_record(T20)["clean"] is False
     r = B.events()[-1]
     assert (r["cause"], r["effective_session"], r["to_stage"]) == ("parity_error", "2026-11-23", "shadow")
+
+
+@pytest.mark.xfail(strict=True, raises=TypeError,
+                   reason="bank B035 (open): a stock bought at the close with no official close is booked with no "
+                          "entry price, and the next session's OPEN_BOOK fails in Ledger.set_positions; the shadow "
+                          "code before the paper build (648ca9e) fails the same way")
+def test_T22_b_the_session_after_a_missing_close_runs_in_shadow_with_no_order(B, research):
+    """T22's last step (SPEC 4.7, 3.6): after the parity error, 2026-11-23 runs in shadow and places no paper order."""
+    _t22_missing_close(B, research)
+    B.bot.provider = sb.ReplayProvider(research)
     _run_days(B.bot, ["2026-11-23"])
     assert B.orders("2026-11-23") == []
 

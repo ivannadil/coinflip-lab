@@ -477,6 +477,7 @@ class Mirror:
                              cause="mirror:guard" if guard else None)
                 _line("mirror: sent 0, not sent %d (%s)", len(unsent), why)
                 return self._report("stopped", why=why, not_sent=unsent)
+            self._health(book, day, "preconditions", True, "met")    # SPEC 5.8: every check has its row
             return self._send(book, day, epoch, orders, adapter, equity_prev=equity_prev,
                               split_factor=split_factor or {}, now_fn=now_fn)
 

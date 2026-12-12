@@ -406,6 +406,28 @@ entries:
       by a fresh agent is the real check. Separately, and optional: the evening review could read `qlab stockbot
       status` (a new allowed command in the scheduled task''s own prompt), which is a second change, not part of this
       one.'
+  - id: B035
+    lane: fix
+    opened: '2026-12-11'
+    source: the blind tests of D09's paper stage (T22 in research/drafts/d09-paper/SPEC.md), 2026-12-11, then
+      reproduced by the parent session on the shadow code before the paper build (648ca9e)
+    what_went_wrong: 'When a stock the rule buys at the close has no official close that day, the shadow book books the
+      buy with no price and stores the position with no entry price (NULL). That evening''s self-check still passes,
+      but the next session''s OPEN_BOOK fails in Ledger.set_positions (float of None) on every run, so D09 would be
+      stuck until someone repairs the ledger. The portfolio message of the day fails the same way (caught, a warning),
+      and a later sale of that stock would fail where the closed-trade line reads the entry price. It has never
+      happened in D09''s live sessions; in stage paper the same day is already a parity error that ends the paper
+      stage (SPEC C19), and the next morning then fails in the shadow book.'
+    one_change: Every reader and writer of a position's entry price (Ledger.set_positions, the portfolio message, the
+      closed-trade line at a sale) accepts a missing price and says "no official close" instead of failing, so the
+      next session opens and the held weight is carried as the engine already carries it. What the rule buys and
+      sells does not change.
+    touches: [code:qlab/stockbot/ledger.py, code:qlab/stockbot/bot.py, code:qlab/stockbot/messages.py]
+    test: tests/test_bank_open_fixes.py::test_the_session_after_a_missing_official_close_opens
+    status: open
+    note: 'For a session the owner watches, after his finals: it touches the shadow book''s code. The regression test is
+      in the suite now, marked xfail(strict=True); the paper stage''s blind test T22 has its last step split out the
+      same way (tests/test_d09_paper_spec_book.py::test_T22_b_...).'
   # ------------------------------------------------------------------------------------------------ watch
   - id: W001
     lane: watch

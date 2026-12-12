@@ -300,7 +300,8 @@ def test_T45_status_in_shadow(A):
     assert any(x.startswith("Clean sessions: 10 of 10, 10 in a row") and
                x.endswith("(ten in a row are needed before paper)") for x in lines)
     assert "Alpaca paper mirror: off" in lines
-    assert A.bot.status()["stage_view"].stage == "shadow"
+    sv = A.bot.status()["stage_view"]          # SPEC 3.7 names the key, not its type: the build gives a dict
+    assert (sv["stage"] if isinstance(sv, dict) else sv.stage) == "shadow"
 
 
 def test_T45_status_in_paper(B):
