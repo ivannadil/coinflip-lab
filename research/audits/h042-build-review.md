@@ -324,3 +324,33 @@ and float tolerance and cannot matter on these data.
   scale, but this was not checked.
 - **The calendar itself.** Whether `exchange_calendars`' XNYS is right beyond its agreement with every stored row.
 - **The whole test suite.** It was stopped at 8% (see "What was run").
+
+## Resolution (the lead, 2026-12-12, before the stack noise test and the counted run)
+
+Fixed in 2f3c886 on this branch. The review's own strict-xfail tests now pass, with their marks removed.
+- **SHOULD FIX 1: option (a).** `stack1.shift_decisions`. Each monthly sleeve of a chance stack holds the card's own
+  decisions at the month-ends from P0 on, rolled in time by k month-ends. k is drawn once per sleeve from
+  `default_rng([seed, position]).integers(24, n - 24 + 1)`, where n is 171 on the stored data. The calendar sleeves keep
+  their 1 to 252 session shift: the review found it a smaller effect, in the direction of more false passes.
+  `_decide` no longer takes chance draws. The generator reads the card's positions only, never a return.
+  - Tests: `test_chance_stacks_keep_the_card_stacks_exposure_and_turnover` (the review's) now passes. Two new build
+    tests pin the exact roll and the bounds of k.
+  - Disclosure: before this review, one 2-stack timing trial ran on the old generator in a scratch copy, outside the
+    ledger and the lab's reports (`noise-test --stacks --n 2`, 1.5 s). Stack 0 passed all five gates (twins p 0.028);
+    stack 1 did not (p 0.723). It was only a timing check and is not the calibration. The change makes the test harder
+    to pass, not easier.
+- **SHOULD FIX 2.** `runner.check_v2_in_force()`. Both runners call it for a `gates: v2` card before anything is
+  recorded. It refuses unless the three official v2 noise reports (`noise_test_v2`, `noise_test_stocks_v2`,
+  `noise_test_stacks_v2` in research/reports) exist and say ok. Tests: the review's fund-runner test, plus a
+  stock-runner test and a test of the check itself in `tests/test_gates_v2.py`.
+- **NOTE 1.** XA09's scale check was run once, as the card asks, on the stored files at 2026-12-12 ~14:05 Pacific
+  (data fingerprint 8e1dda4fb79a). Result: **ok**, the same three splits and figures as above. It is recorded in
+  `research/drafts/stack-1/PRE-RUN.md`.
+- **NOTE 2.** The lockbox is now one continuous run from S*, sliced at the lockbox, as for every v1 card. The first
+  lockbox night counts, only the change in weight pays, and `full_history` covers S* on.
+- **NOTE 4.** XA09 fails closed (ValueError) on a panel with no `dividend` field.
+- **NOTE 3, NOTE 6, NOTE 7.** No change. G0's blind spot is covered by the blind test. The leak test's draws differ
+  draw for draw, and no verdict changes. The report's single cost figure is SPY's; the write-up states the six funds'
+  10 bp.
+- **NOTE 5** (monitor, promotion fingerprint, `data refresh` for the six funds and T10Y3M) waits for a pass: it is
+  needed before shadow, not before the run.
