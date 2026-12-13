@@ -190,6 +190,16 @@ Measured on this Mac while the full test suite ran beside it:
 - G0 in the counted run: about 330 points x 3 corruptions, each a full `decisions` + `betas` + `targets` on the data.
   Its time is set by builder A's code.
 
+## The full suite (commit 7c19704, `--junitxml`, 2026-12-12 evening)
+
+- 3,743 tests: 3,723 passed, 4 skipped, 4 expected failures (xfail), 1 failed, 11 errors. All 61 of mine passed.
+- The 1 failure is the pre-existing `test_h042_review.py` six-funds test above. It fails the same way on 72c2472.
+- The 11 errors are all in `tests/test_stockbot.py`'s replay fixture: `sqlite3.OperationalError: unable to open
+  database file`. The data volume was 100% full (about 1.5 GB free, shared with other sessions' jobs). Rerun alone
+  afterwards, all 11 passed (774 s).
+- An earlier full run, stopped at 34%, had D09 paper-test failures while the load average was about 160. They passed in
+  the later run, and one passed alone in a clean copy of the commit.
+
 ## Planted bugs (each put in, the tests run, then removed)
 
 27 bugs, one at a time; every one made a test fail. The file was restored after each, and the restore was checked.
