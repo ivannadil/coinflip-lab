@@ -1,0 +1,6814 @@
+{
+ "args": {
+  "root": "/private/tmp/claude-501/s/026912603588/scratchpad/yearend/before-root",
+  "first": "2026-12-14",
+  "last": "2027-01-07",
+  "paper_from": "2026-12-14",
+  "out": "/private/tmp/claude-501/s/026912603588/scratchpad/yearend/before.json"
+ },
+ "code": "/private/tmp/claude-501/s/026912603588/scratchpad/yearend/base",
+ "refresh_before": [
+  {
+   "session": "2026-11-30",
+   "errors": 0
+  },
+  {
+   "session": "2026-12-01",
+   "errors": 0
+  },
+  {
+   "session": "2026-12-02",
+   "errors": 0
+  },
+  {
+   "session": "2026-12-03",
+   "errors": 0
+  },
+  {
+   "session": "2026-12-04",
+   "errors": 0
+  },
+  {
+   "session": "2026-12-07",
+   "errors": 0
+  },
+  {
+   "session": "2026-12-08",
+   "errors": 0
+  },
+  {
+   "session": "2026-12-09",
+   "errors": 0
+  },
+  {
+   "session": "2026-12-10",
+   "errors": 0
+  },
+  {
+   "session": "2026-12-11",
+   "errors": 0
+  }
+ ],
+ "ticks": [
+  {
+   "at": "2026-12-14 09:51:00-05:00",
+   "ran": [
+    "2026-12-14:OPEN_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-14 15:48:00-05:00",
+   "ran": [
+    "2026-12-14:DECIDE"
+   ]
+  },
+  {
+   "at": "2026-12-14 16:21:00-05:00",
+   "ran": [
+    "2026-12-14:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-14 16:41:00-05:00",
+   "ran": [
+    "2026-12-14:REFRESH"
+   ]
+  },
+  {
+   "at": "2026-12-14 16:51:00-05:00",
+   "ran": [
+    "2026-12-14:CHECK"
+   ]
+  },
+  {
+   "at": "2026-12-15 09:51:00-05:00",
+   "ran": [
+    "2026-12-15:OPEN_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-15 15:48:00-05:00",
+   "ran": [
+    "2026-12-15:DECIDE"
+   ]
+  },
+  {
+   "at": "2026-12-15 16:21:00-05:00",
+   "ran": [
+    "2026-12-15:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-15 16:41:00-05:00",
+   "ran": [
+    "2026-12-15:REFRESH"
+   ]
+  },
+  {
+   "at": "2026-12-15 16:51:00-05:00",
+   "ran": [
+    "2026-12-15:CHECK"
+   ]
+  },
+  {
+   "at": "2026-12-16 09:51:00-05:00",
+   "ran": [
+    "2026-12-16:OPEN_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-16 15:48:00-05:00",
+   "ran": [
+    "2026-12-16:DECIDE"
+   ]
+  },
+  {
+   "at": "2026-12-16 16:21:00-05:00",
+   "ran": [
+    "2026-12-16:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-16 16:41:00-05:00",
+   "ran": [
+    "2026-12-16:REFRESH"
+   ]
+  },
+  {
+   "at": "2026-12-16 16:51:00-05:00",
+   "ran": [
+    "2026-12-16:CHECK"
+   ]
+  },
+  {
+   "at": "2026-12-17 09:51:00-05:00",
+   "ran": [
+    "2026-12-17:OPEN_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-17 15:48:00-05:00",
+   "ran": [
+    "2026-12-17:DECIDE"
+   ]
+  },
+  {
+   "at": "2026-12-17 16:21:00-05:00",
+   "ran": [
+    "2026-12-17:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-17 16:41:00-05:00",
+   "ran": [
+    "2026-12-17:REFRESH"
+   ]
+  },
+  {
+   "at": "2026-12-17 16:51:00-05:00",
+   "ran": [
+    "2026-12-17:CHECK"
+   ]
+  },
+  {
+   "at": "2026-12-18 09:51:00-05:00",
+   "ran": [
+    "2026-12-18:OPEN_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-18 15:48:00-05:00",
+   "ran": [
+    "2026-12-18:DECIDE"
+   ]
+  },
+  {
+   "at": "2026-12-18 16:21:00-05:00",
+   "ran": [
+    "2026-12-18:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-18 16:41:00-05:00",
+   "ran": [
+    "2026-12-18:REFRESH"
+   ]
+  },
+  {
+   "at": "2026-12-18 16:51:00-05:00",
+   "ran": [
+    "2026-12-18:CHECK"
+   ]
+  },
+  {
+   "at": "2026-12-21 09:51:00-05:00",
+   "ran": [
+    "2026-12-21:OPEN_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-21 15:48:00-05:00",
+   "ran": [
+    "2026-12-21:DECIDE"
+   ]
+  },
+  {
+   "at": "2026-12-21 16:21:00-05:00",
+   "ran": [
+    "2026-12-21:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-21 16:41:00-05:00",
+   "ran": [
+    "2026-12-21:REFRESH"
+   ]
+  },
+  {
+   "at": "2026-12-21 16:51:00-05:00",
+   "ran": [
+    "2026-12-21:CHECK"
+   ]
+  },
+  {
+   "at": "2026-12-22 09:51:00-05:00",
+   "ran": [
+    "2026-12-22:OPEN_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-22 15:48:00-05:00",
+   "ran": [
+    "2026-12-22:DECIDE"
+   ]
+  },
+  {
+   "at": "2026-12-22 16:21:00-05:00",
+   "ran": [
+    "2026-12-22:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-22 16:41:00-05:00",
+   "ran": [
+    "2026-12-22:REFRESH"
+   ]
+  },
+  {
+   "at": "2026-12-22 16:51:00-05:00",
+   "ran": [
+    "2026-12-22:CHECK"
+   ]
+  },
+  {
+   "at": "2026-12-23 09:51:00-05:00",
+   "ran": [
+    "2026-12-23:OPEN_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-23 15:48:00-05:00",
+   "ran": [
+    "2026-12-23:DECIDE"
+   ]
+  },
+  {
+   "at": "2026-12-23 16:21:00-05:00",
+   "ran": [
+    "2026-12-23:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-23 16:41:00-05:00",
+   "ran": [
+    "2026-12-23:REFRESH"
+   ]
+  },
+  {
+   "at": "2026-12-23 16:51:00-05:00",
+   "ran": [
+    "2026-12-23:CHECK"
+   ]
+  },
+  {
+   "at": "2026-12-24 09:51:00-05:00",
+   "ran": [
+    "2026-12-24:OPEN_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-24 12:48:00-05:00",
+   "ran": [
+    "2026-12-24:DECIDE"
+   ]
+  },
+  {
+   "at": "2026-12-24 13:21:00-05:00",
+   "ran": [
+    "2026-12-24:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-24 13:41:00-05:00",
+   "ran": [
+    "2026-12-24:REFRESH"
+   ]
+  },
+  {
+   "at": "2026-12-24 13:51:00-05:00",
+   "ran": [
+    "2026-12-24:CHECK"
+   ]
+  },
+  {
+   "at": "2026-12-28 09:51:00-05:00",
+   "ran": [
+    "2026-12-28:OPEN_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-28 15:48:00-05:00",
+   "ran": [
+    "2026-12-28:DECIDE"
+   ]
+  },
+  {
+   "at": "2026-12-28 16:21:00-05:00",
+   "ran": [
+    "2026-12-28:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-28 16:41:00-05:00",
+   "ran": [
+    "2026-12-28:REFRESH"
+   ]
+  },
+  {
+   "at": "2026-12-28 16:51:00-05:00",
+   "ran": [
+    "2026-12-28:CHECK"
+   ]
+  },
+  {
+   "at": "2026-12-29 09:51:00-05:00",
+   "ran": [
+    "2026-12-29:OPEN_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-29 15:48:00-05:00",
+   "ran": [
+    "2026-12-29:DECIDE"
+   ]
+  },
+  {
+   "at": "2026-12-29 16:21:00-05:00",
+   "ran": [
+    "2026-12-29:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-29 16:41:00-05:00",
+   "ran": [
+    "2026-12-29:REFRESH"
+   ]
+  },
+  {
+   "at": "2026-12-29 16:51:00-05:00",
+   "ran": [
+    "2026-12-29:CHECK"
+   ]
+  },
+  {
+   "at": "2026-12-30 09:51:00-05:00",
+   "ran": [
+    "2026-12-30:OPEN_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-30 15:48:00-05:00",
+   "ran": [
+    "2026-12-30:DECIDE"
+   ]
+  },
+  {
+   "at": "2026-12-30 16:21:00-05:00",
+   "ran": [
+    "2026-12-30:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-30 16:41:00-05:00",
+   "ran": [
+    "2026-12-30:REFRESH"
+   ]
+  },
+  {
+   "at": "2026-12-30 16:51:00-05:00",
+   "ran": [
+    "2026-12-30:CHECK"
+   ]
+  },
+  {
+   "at": "2026-12-31 09:51:00-05:00",
+   "ran": [
+    "2026-12-31:OPEN_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-31 15:48:00-05:00",
+   "ran": [
+    "2026-12-31:DECIDE"
+   ]
+  },
+  {
+   "at": "2026-12-31 16:21:00-05:00",
+   "ran": [
+    "2026-12-31:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2026-12-31 16:41:00-05:00",
+   "ran": [
+    "2026-12-31:REFRESH"
+   ]
+  },
+  {
+   "at": "2026-12-31 16:51:00-05:00",
+   "ran": [
+    "2026-12-31:CHECK"
+   ]
+  },
+  {
+   "at": "2027-01-04 09:51:00-05:00",
+   "ran": [
+    "2027-01-04:OPEN_BOOK"
+   ]
+  },
+  {
+   "at": "2027-01-04 15:48:00-05:00",
+   "ran": [
+    "2027-01-04:DECIDE"
+   ]
+  },
+  {
+   "at": "2027-01-04 16:21:00-05:00",
+   "failed": [
+    "2027-01-04:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2027-01-04 16:41:00-05:00",
+   "ran": [
+    "2027-01-04:REFRESH"
+   ],
+   "failed": [
+    "2027-01-04:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2027-01-04 16:51:00-05:00",
+   "ran": [
+    "2027-01-04:CLOSE_BOOK",
+    "2027-01-04:CHECK"
+   ]
+  },
+  {
+   "at": "2027-01-05 09:51:00-05:00",
+   "ran": [
+    "2027-01-05:OPEN_BOOK"
+   ]
+  },
+  {
+   "at": "2027-01-05 15:48:00-05:00",
+   "ran": [
+    "2027-01-05:DECIDE"
+   ]
+  },
+  {
+   "at": "2027-01-05 16:21:00-05:00",
+   "ran": [
+    "2027-01-05:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2027-01-05 16:41:00-05:00",
+   "ran": [
+    "2027-01-05:REFRESH"
+   ]
+  },
+  {
+   "at": "2027-01-05 16:51:00-05:00",
+   "ran": [
+    "2027-01-05:CHECK"
+   ]
+  },
+  {
+   "at": "2027-01-06 09:51:00-05:00",
+   "ran": [
+    "2027-01-06:OPEN_BOOK"
+   ]
+  },
+  {
+   "at": "2027-01-06 15:48:00-05:00",
+   "ran": [
+    "2027-01-06:DECIDE"
+   ]
+  },
+  {
+   "at": "2027-01-06 16:21:00-05:00",
+   "ran": [
+    "2027-01-06:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2027-01-06 16:41:00-05:00",
+   "ran": [
+    "2027-01-06:REFRESH"
+   ]
+  },
+  {
+   "at": "2027-01-06 16:51:00-05:00",
+   "ran": [
+    "2027-01-06:CHECK"
+   ]
+  },
+  {
+   "at": "2027-01-07 09:51:00-05:00",
+   "ran": [
+    "2027-01-07:OPEN_BOOK"
+   ]
+  },
+  {
+   "at": "2027-01-07 15:48:00-05:00",
+   "ran": [
+    "2027-01-07:DECIDE"
+   ]
+  },
+  {
+   "at": "2027-01-07 16:21:00-05:00",
+   "ran": [
+    "2027-01-07:CLOSE_BOOK"
+   ]
+  },
+  {
+   "at": "2027-01-07 16:41:00-05:00",
+   "ran": [
+    "2027-01-07:REFRESH"
+   ]
+  },
+  {
+   "at": "2027-01-07 16:51:00-05:00",
+   "ran": [
+    "2027-01-07:CHECK"
+   ]
+  }
+ ],
+ "sessions": [
+  {
+   "session": "2026-12-14",
+   "phases": {
+    "OPEN_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "sales": 0
+     }
+    },
+    "DECIDE": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "epoch": 1,
+      "fail_closed": null,
+      "finished": "2026-12-14 15:48:00-05:00",
+      "open_from_first_bar": [],
+      "stage": "paper",
+      "suspended": false
+     }
+    },
+    "CLOSE_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "cash": 0.00035375000000000006,
+      "rules": 1
+     }
+    },
+    "REFRESH": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "error_count": 0,
+      "errors": [],
+      "member_errors": 0,
+      "stored": 503
+     }
+    },
+    "CHECK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "D09:beta": {
+       "needs": 252,
+       "sessions": 1
+      },
+      "D09:costs": {
+       "today": 0,
+       "trades": 0
+      },
+      "bars_revised": [],
+      "compared": true,
+      "differences": [],
+      "exact_matched": true,
+      "mirror": {
+       "filled_full": 0,
+       "health": {},
+       "not_sent": 2,
+       "partial": 0,
+       "sent": 0,
+       "unfilled": 0
+      },
+      "notes": [],
+      "open_gaps": [],
+      "paper": {
+       "differences": [],
+       "epoch": 1,
+       "parity_ok": true
+      },
+      "weekly": null
+     }
+    }
+   },
+   "clean": true,
+   "why": [],
+   "decisions": [
+    [
+     "control",
+     "ABT",
+     "buy",
+     0.05,
+     "stands in for KMB"
+    ],
+    [
+     "control",
+     "TGT",
+     "buy",
+     0.05,
+     "stands in for GOOG"
+    ],
+    [
+     "rule",
+     "GOOG",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "KMB",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ]
+   ],
+   "targets": {
+    "rule": {
+     "GOOG": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "KMB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ]
+    },
+    "control": {
+     "ABT": [
+      0.05,
+      0.05,
+      "KMB",
+      "2026-12-14"
+     ],
+     "TGT": [
+      0.05,
+      0.05,
+      "GOOG",
+      "2026-12-14"
+     ]
+    }
+   },
+   "marks": {
+    "rule": {
+     "equity": 10000.0,
+     "ret": 0.0,
+     "pnl": 0.0,
+     "cost": 0.0,
+     "held": 2
+    },
+    "control": {
+     "equity": 10000.0,
+     "ret": 0.0,
+     "pnl": 0.0,
+     "cost": 0.0,
+     "held": 2
+    }
+   },
+   "paper": {
+    "orders": [
+     [
+      "GOOG",
+      "buy",
+      0.05
+     ],
+     [
+      "KMB",
+      "buy",
+      0.05
+     ]
+    ],
+    "fills": 2,
+    "parity_rows": [
+     22,
+     22
+    ],
+    "epochs": [
+     [
+      1,
+      "2026-12-14",
+      null,
+      null
+     ]
+    ]
+   },
+   "alerts": [],
+   "messages": [
+    "Stock bot [PAPER]: D09 UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44)), orders for the close, 2026-12-14",
+    "Stock bot [PAPER]: the close, 2026-12-14",
+    "Stock bot [PAPER]: portfolio after the close, 2026-12-14"
+   ]
+  },
+  {
+   "session": "2026-12-15",
+   "phases": {
+    "OPEN_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "sales": 0
+     }
+    },
+    "DECIDE": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "epoch": 1,
+      "fail_closed": null,
+      "finished": "2026-12-15 15:48:00-05:00",
+      "open_from_first_bar": [],
+      "stage": "paper",
+      "suspended": false
+     }
+    },
+    "CLOSE_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "cash": 0.00011791666666666667,
+      "rules": 1
+     }
+    },
+    "REFRESH": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "error_count": 0,
+      "errors": [],
+      "member_errors": 0,
+      "stored": 503
+     }
+    },
+    "CHECK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "D09:beta": {
+       "needs": 252,
+       "sessions": 2
+      },
+      "D09:costs": {
+       "today": 0,
+       "trades": 0
+      },
+      "bars_revised": [],
+      "compared": true,
+      "differences": [],
+      "exact_matched": true,
+      "mirror": {
+       "filled_full": 0,
+       "health": {},
+       "not_sent": 2,
+       "partial": 0,
+       "sent": 0,
+       "unfilled": 0
+      },
+      "notes": [],
+      "open_gaps": [],
+      "paper": {
+       "differences": [],
+       "epoch": 1,
+       "parity_ok": true
+      },
+      "weekly": null
+     }
+    }
+   },
+   "clean": true,
+   "why": [],
+   "decisions": [
+    [
+     "control",
+     "ABT",
+     "hold",
+     0.05,
+     "stands in for KMB"
+    ],
+    [
+     "control",
+     "ICE",
+     "buy",
+     0.05,
+     "stands in for AXP"
+    ],
+    [
+     "control",
+     "MDT",
+     "buy",
+     0.05,
+     "stands in for MO"
+    ],
+    [
+     "control",
+     "TGT",
+     "hold",
+     0.05,
+     "stands in for GOOG"
+    ],
+    [
+     "rule",
+     "AXP",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "GOOG",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "KMB",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "MO",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ]
+   ],
+   "targets": {
+    "rule": {
+     "AXP": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "GOOG": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "KMB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "MO": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ]
+    },
+    "control": {
+     "ABT": [
+      0.05,
+      0.05,
+      "KMB",
+      "2026-12-14"
+     ],
+     "ICE": [
+      0.05,
+      0.05,
+      "AXP",
+      "2026-12-15"
+     ],
+     "MDT": [
+      0.05,
+      0.05,
+      "MO",
+      "2026-12-15"
+     ],
+     "TGT": [
+      0.05,
+      0.05,
+      "GOOG",
+      "2026-12-14"
+     ]
+    }
+   },
+   "marks": {
+    "rule": {
+     "equity": 10005.676989781707,
+     "ret": 0.00044978231150394343,
+     "pnl": 5.676989781706101,
+     "cost": 1.5173500000000001e-05,
+     "held": 4
+    },
+    "control": {
+     "equity": 10006.989474751794,
+     "ret": 0.0005810308085125726,
+     "pnl": 6.989474751792392,
+     "cost": 2.6929e-05,
+     "held": 4
+    }
+   },
+   "paper": {
+    "orders": [
+     [
+      "AXP",
+      "buy",
+      0.05
+     ],
+     [
+      "MO",
+      "buy",
+      0.05
+     ]
+    ],
+    "fills": 2,
+    "parity_rows": [
+     28,
+     28
+    ],
+    "epochs": [
+     [
+      1,
+      "2026-12-14",
+      null,
+      null
+     ]
+    ]
+   },
+   "alerts": [],
+   "messages": [
+    "Stock bot [PAPER]: D09 UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44)), orders for the close, 2026-12-15",
+    "Stock bot [PAPER]: the close, 2026-12-15",
+    "Stock bot [PAPER]: portfolio after the close, 2026-12-15"
+   ]
+  },
+  {
+   "session": "2026-12-16",
+   "phases": {
+    "OPEN_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "sales": 0
+     }
+    },
+    "DECIDE": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "epoch": 1,
+      "fail_closed": null,
+      "finished": "2026-12-16 15:48:00-05:00",
+      "open_from_first_bar": [],
+      "stage": "paper",
+      "suspended": false
+     }
+    },
+    "CLOSE_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "cash": 0.00011791666666666667,
+      "rules": 1
+     }
+    },
+    "REFRESH": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "error_count": 0,
+      "errors": [],
+      "member_errors": 0,
+      "stored": 503
+     }
+    },
+    "CHECK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "D09:beta": {
+       "needs": 252,
+       "sessions": 3
+      },
+      "D09:costs": {
+       "today": 0,
+       "trades": 0
+      },
+      "bars_revised": [],
+      "compared": true,
+      "differences": [],
+      "exact_matched": true,
+      "mirror": {
+       "filled_full": 0,
+       "health": {},
+       "not_sent": 2,
+       "partial": 0,
+       "sent": 0,
+       "unfilled": 0
+      },
+      "notes": [],
+      "open_gaps": [],
+      "paper": {
+       "differences": [],
+       "epoch": 1,
+       "parity_ok": true
+      },
+      "weekly": null
+     }
+    }
+   },
+   "clean": true,
+   "why": [],
+   "decisions": [
+    [
+     "control",
+     "ABT",
+     "hold",
+     0.05,
+     "stands in for KMB"
+    ],
+    [
+     "control",
+     "ICE",
+     "hold",
+     0.05,
+     "stands in for AXP"
+    ],
+    [
+     "control",
+     "MDT",
+     "hold",
+     0.05,
+     "stands in for MO"
+    ],
+    [
+     "control",
+     "MS",
+     "buy",
+     0.05,
+     "stands in for SLB"
+    ],
+    [
+     "control",
+     "TGT",
+     "hold",
+     0.05,
+     "stands in for GOOG"
+    ],
+    [
+     "control",
+     "XEL",
+     "buy",
+     0.05,
+     "stands in for MAR"
+    ],
+    [
+     "rule",
+     "AXP",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "GOOG",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "KMB",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "MAR",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "MO",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "SLB",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ]
+   ],
+   "targets": {
+    "rule": {
+     "AXP": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "GOOG": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "KMB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "MAR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "MO": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "SLB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ]
+    },
+    "control": {
+     "ABT": [
+      0.05,
+      0.05,
+      "KMB",
+      "2026-12-14"
+     ],
+     "ICE": [
+      0.05,
+      0.05,
+      "AXP",
+      "2026-12-15"
+     ],
+     "MDT": [
+      0.05,
+      0.05,
+      "MO",
+      "2026-12-15"
+     ],
+     "MS": [
+      0.05,
+      0.05,
+      "SLB",
+      "2026-12-16"
+     ],
+     "TGT": [
+      0.05,
+      0.05,
+      "GOOG",
+      "2026-12-14"
+     ],
+     "XEL": [
+      0.05,
+      0.05,
+      "MAR",
+      "2026-12-16"
+     ]
+    }
+   },
+   "marks": {
+    "rule": {
+     "equity": 9968.185731058104,
+     "ret": -0.00386491537169098,
+     "pnl": -37.49125872360362,
+     "cost": 2.1899499999999996e-05,
+     "held": 6
+    },
+    "control": {
+     "equity": 9977.425922479812,
+     "ret": -0.0030722070000953616,
+     "pnl": -29.563552271981916,
+     "cost": 3.321e-05,
+     "held": 6
+    }
+   },
+   "paper": {
+    "orders": [
+     [
+      "MAR",
+      "buy",
+      0.05
+     ],
+     [
+      "SLB",
+      "buy",
+      0.05
+     ]
+    ],
+    "fills": 2,
+    "parity_rows": [
+     34,
+     34
+    ],
+    "epochs": [
+     [
+      1,
+      "2026-12-14",
+      null,
+      null
+     ]
+    ]
+   },
+   "alerts": [],
+   "messages": [
+    "Stock bot [PAPER]: D09 UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44)), orders for the close, 2026-12-16",
+    "Stock bot [PAPER]: the close, 2026-12-16",
+    "Stock bot [PAPER]: portfolio after the close, 2026-12-16"
+   ]
+  },
+  {
+   "session": "2026-12-17",
+   "phases": {
+    "OPEN_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "sales": 0
+     }
+    },
+    "DECIDE": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "epoch": 1,
+      "fail_closed": null,
+      "finished": "2026-12-17 15:48:00-05:00",
+      "open_from_first_bar": [],
+      "stage": "paper",
+      "suspended": false
+     }
+    },
+    "CLOSE_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "cash": 0.00011791666666666667,
+      "rules": 1
+     }
+    },
+    "REFRESH": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "error_count": 0,
+      "errors": [],
+      "member_errors": 0,
+      "stored": 503
+     }
+    },
+    "CHECK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "D09:beta": {
+       "needs": 252,
+       "sessions": 4
+      },
+      "D09:costs": {
+       "today": 0,
+       "trades": 0
+      },
+      "bars_revised": [],
+      "compared": true,
+      "differences": [],
+      "exact_matched": true,
+      "mirror": {
+       "filled_full": 0,
+       "health": {},
+       "not_sent": 2,
+       "partial": 0,
+       "sent": 0,
+       "unfilled": 0
+      },
+      "notes": [],
+      "open_gaps": [],
+      "paper": {
+       "differences": [],
+       "epoch": 1,
+       "parity_ok": true
+      },
+      "weekly": null
+     }
+    }
+   },
+   "clean": true,
+   "why": [],
+   "decisions": [
+    [
+     "control",
+     "ABT",
+     "hold",
+     0.05,
+     "stands in for KMB"
+    ],
+    [
+     "control",
+     "ETN",
+     "buy",
+     0.05,
+     "stands in for PLTR"
+    ],
+    [
+     "control",
+     "ICE",
+     "hold",
+     0.05,
+     "stands in for AXP"
+    ],
+    [
+     "control",
+     "MDT",
+     "hold",
+     0.05,
+     "stands in for MO"
+    ],
+    [
+     "control",
+     "MS",
+     "hold",
+     0.05,
+     "stands in for SLB"
+    ],
+    [
+     "control",
+     "TGT",
+     "hold",
+     0.05,
+     "stands in for GOOG"
+    ],
+    [
+     "control",
+     "VST",
+     "buy",
+     0.05,
+     "stands in for GLW"
+    ],
+    [
+     "control",
+     "XEL",
+     "hold",
+     0.05,
+     "stands in for MAR"
+    ],
+    [
+     "rule",
+     "AXP",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "GLW",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "GOOG",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "KMB",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "MAR",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "MO",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "PLTR",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "SLB",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ]
+   ],
+   "targets": {
+    "rule": {
+     "AXP": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "GLW": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "GOOG": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "KMB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "MAR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "MO": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "PLTR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "SLB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ]
+    },
+    "control": {
+     "ABT": [
+      0.05,
+      0.05,
+      "KMB",
+      "2026-12-14"
+     ],
+     "ETN": [
+      0.05,
+      0.05,
+      "PLTR",
+      "2026-12-17"
+     ],
+     "ICE": [
+      0.05,
+      0.05,
+      "AXP",
+      "2026-12-15"
+     ],
+     "MDT": [
+      0.05,
+      0.05,
+      "MO",
+      "2026-12-15"
+     ],
+     "MS": [
+      0.05,
+      0.05,
+      "SLB",
+      "2026-12-16"
+     ],
+     "TGT": [
+      0.05,
+      0.05,
+      "GOOG",
+      "2026-12-14"
+     ],
+     "VST": [
+      0.05,
+      0.05,
+      "GLW",
+      "2026-12-17"
+     ],
+     "XEL": [
+      0.05,
+      0.05,
+      "MAR",
+      "2026-12-16"
+     ]
+    }
+   },
+   "marks": {
+    "rule": {
+     "equity": 9951.577405715318,
+     "ret": -0.001784049881965788,
+     "pnl": -16.60832534278666,
+     "cost": 3.13505e-05,
+     "held": 8
+    },
+    "control": {
+     "equity": 9989.80565637001,
+     "ret": 0.0011228576559274561,
+     "pnl": 12.37973389019793,
+     "cost": 2.0488500000000002e-05,
+     "held": 8
+    }
+   },
+   "paper": {
+    "orders": [
+     [
+      "GLW",
+      "buy",
+      0.05
+     ],
+     [
+      "PLTR",
+      "buy",
+      0.05
+     ]
+    ],
+    "fills": 2,
+    "parity_rows": [
+     40,
+     40
+    ],
+    "epochs": [
+     [
+      1,
+      "2026-12-14",
+      null,
+      null
+     ]
+    ]
+   },
+   "alerts": [],
+   "messages": [
+    "Stock bot [PAPER]: D09 UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44)), orders for the close, 2026-12-17",
+    "Stock bot [PAPER]: the close, 2026-12-17",
+    "Stock bot [PAPER]: portfolio after the close, 2026-12-17"
+   ]
+  },
+  {
+   "session": "2026-12-18",
+   "phases": {
+    "OPEN_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "sales": 0
+     }
+    },
+    "DECIDE": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "epoch": 1,
+      "fail_closed": null,
+      "finished": "2026-12-18 15:48:00-05:00",
+      "open_from_first_bar": [],
+      "stage": "paper",
+      "suspended": false
+     }
+    },
+    "CLOSE_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "cash": 0.00011791666666666667,
+      "rules": 1
+     }
+    },
+    "REFRESH": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "error_count": 0,
+      "errors": [],
+      "member_errors": 0,
+      "stored": 503
+     }
+    },
+    "CHECK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "D09:beta": {
+       "needs": 252,
+       "sessions": 5
+      },
+      "D09:costs": {
+       "today": 0,
+       "trades": 0
+      },
+      "bars_revised": [],
+      "compared": true,
+      "differences": [],
+      "exact_matched": true,
+      "mirror": {
+       "filled_full": 0,
+       "health": {},
+       "not_sent": 2,
+       "partial": 0,
+       "sent": 0,
+       "unfilled": 0
+      },
+      "notes": [],
+      "open_gaps": [],
+      "paper": {
+       "differences": [],
+       "epoch": 1,
+       "parity_ok": true
+      },
+      "weekly": {
+       "D09": {
+        "applicable": true,
+        "first": "2026-12-14",
+        "p_value": 0.4634146341463415,
+        "percentile": 55.00000000000001,
+        "rule_annual": -0.055878652862544786,
+        "rule_growth": -0.0006542413955374915,
+        "sessions": 5,
+        "twins_mean_annual": -0.0706919062968829
+       }
+      }
+     }
+    }
+   },
+   "clean": true,
+   "why": [],
+   "decisions": [
+    [
+     "control",
+     "ABT",
+     "hold",
+     0.05,
+     "stands in for KMB"
+    ],
+    [
+     "control",
+     "ETN",
+     "hold",
+     0.05,
+     "stands in for PLTR"
+    ],
+    [
+     "control",
+     "GILD",
+     "buy",
+     0.05,
+     "stands in for BMY"
+    ],
+    [
+     "control",
+     "ICE",
+     "hold",
+     0.05,
+     "stands in for AXP"
+    ],
+    [
+     "control",
+     "MDT",
+     "hold",
+     0.05,
+     "stands in for MO"
+    ],
+    [
+     "control",
+     "MS",
+     "hold",
+     0.05,
+     "stands in for SLB"
+    ],
+    [
+     "control",
+     "SCHW",
+     "buy",
+     0.05,
+     "stands in for COF"
+    ],
+    [
+     "control",
+     "TGT",
+     "hold",
+     0.05,
+     "stands in for GOOG"
+    ],
+    [
+     "control",
+     "VST",
+     "hold",
+     0.05,
+     "stands in for GLW"
+    ],
+    [
+     "control",
+     "XEL",
+     "hold",
+     0.05,
+     "stands in for MAR"
+    ],
+    [
+     "rule",
+     "AXP",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "BMY",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "COF",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "GLW",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "GOOG",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "KMB",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "MAR",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "MO",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "PLTR",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "SLB",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ]
+   ],
+   "targets": {
+    "rule": {
+     "AXP": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "BMY": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "COF": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "GLW": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "GOOG": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "KMB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "MAR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "MO": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "PLTR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "SLB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ]
+    },
+    "control": {
+     "ABT": [
+      0.05,
+      0.05,
+      "KMB",
+      "2026-12-14"
+     ],
+     "ETN": [
+      0.05,
+      0.05,
+      "PLTR",
+      "2026-12-17"
+     ],
+     "GILD": [
+      0.05,
+      0.05,
+      "BMY",
+      "2026-12-18"
+     ],
+     "ICE": [
+      0.05,
+      0.05,
+      "AXP",
+      "2026-12-15"
+     ],
+     "MDT": [
+      0.05,
+      0.05,
+      "MO",
+      "2026-12-15"
+     ],
+     "MS": [
+      0.05,
+      0.05,
+      "SLB",
+      "2026-12-16"
+     ],
+     "SCHW": [
+      0.05,
+      0.05,
+      "COF",
+      "2026-12-18"
+     ],
+     "TGT": [
+      0.05,
+      0.05,
+      "GOOG",
+      "2026-12-14"
+     ],
+     "VST": [
+      0.05,
+      0.05,
+      "GLW",
+      "2026-12-17"
+     ],
+     "XEL": [
+      0.05,
+      0.05,
+      "MAR",
+      "2026-12-16"
+     ]
+    }
+   },
+   "marks": {
+    "rule": {
+     "equity": 9993.457586044626,
+     "ret": 0.00409047951234065,
+     "pnl": 41.88018032930788,
+     "cost": 4.8960000000000006e-05,
+     "held": 10
+    },
+    "control": {
+     "equity": 10018.803149631045,
+     "ret": 0.0027847917801733235,
+     "pnl": 28.997493261035142,
+     "cost": 5.18905e-05,
+     "held": 10
+    }
+   },
+   "paper": {
+    "orders": [
+     [
+      "BMY",
+      "buy",
+      0.05
+     ],
+     [
+      "COF",
+      "buy",
+      0.05
+     ]
+    ],
+    "fills": 2,
+    "parity_rows": [
+     46,
+     46
+    ],
+    "epochs": [
+     [
+      1,
+      "2026-12-14",
+      null,
+      null
+     ]
+    ]
+   },
+   "alerts": [],
+   "messages": [
+    "Stock bot [PAPER]: D09 UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44)), orders for the close, 2026-12-18",
+    "Stock bot [PAPER]: the close, 2026-12-18",
+    "Stock bot [PAPER]: portfolio after the close, 2026-12-18",
+    "Stock bot [PAPER]: the week to 2026-12-18"
+   ]
+  },
+  {
+   "session": "2026-12-21",
+   "phases": {
+    "OPEN_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "sales": 0
+     }
+    },
+    "DECIDE": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "epoch": 1,
+      "fail_closed": null,
+      "finished": "2026-12-21 15:48:00-05:00",
+      "open_from_first_bar": [],
+      "stage": "paper",
+      "suspended": false
+     }
+    },
+    "CLOSE_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "cash": 0.00035375000000000006,
+      "rules": 1
+     }
+    },
+    "REFRESH": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "error_count": 0,
+      "errors": [],
+      "member_errors": 0,
+      "stored": 503
+     }
+    },
+    "CHECK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "D09:beta": {
+       "needs": 252,
+       "sessions": 6
+      },
+      "D09:costs": {
+       "today": 0,
+       "trades": 0
+      },
+      "bars_revised": [],
+      "compared": true,
+      "differences": [],
+      "exact_matched": true,
+      "mirror": {
+       "filled_full": 0,
+       "health": {},
+       "not_sent": 2,
+       "partial": 0,
+       "sent": 0,
+       "unfilled": 0
+      },
+      "notes": [],
+      "open_gaps": [],
+      "paper": {
+       "differences": [],
+       "epoch": 1,
+       "parity_ok": true
+      },
+      "weekly": null
+     }
+    }
+   },
+   "clean": true,
+   "why": [],
+   "decisions": [
+    [
+     "control",
+     "ABT",
+     "hold",
+     0.05,
+     "stands in for KMB"
+    ],
+    [
+     "control",
+     "APP",
+     "buy",
+     0.05,
+     "stands in for WDC"
+    ],
+    [
+     "control",
+     "ETN",
+     "hold",
+     0.05,
+     "stands in for PLTR"
+    ],
+    [
+     "control",
+     "EXPE",
+     "buy",
+     0.05,
+     "stands in for FCX"
+    ],
+    [
+     "control",
+     "GILD",
+     "hold",
+     0.05,
+     "stands in for BMY"
+    ],
+    [
+     "control",
+     "ICE",
+     "hold",
+     0.05,
+     "stands in for AXP"
+    ],
+    [
+     "control",
+     "MDT",
+     "hold",
+     0.05,
+     "stands in for MO"
+    ],
+    [
+     "control",
+     "MS",
+     "hold",
+     0.05,
+     "stands in for SLB"
+    ],
+    [
+     "control",
+     "SCHW",
+     "hold",
+     0.05,
+     "stands in for COF"
+    ],
+    [
+     "control",
+     "TGT",
+     "hold",
+     0.05,
+     "stands in for GOOG"
+    ],
+    [
+     "control",
+     "VST",
+     "hold",
+     0.05,
+     "stands in for GLW"
+    ],
+    [
+     "control",
+     "XEL",
+     "hold",
+     0.05,
+     "stands in for MAR"
+    ],
+    [
+     "rule",
+     "AXP",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "BMY",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "COF",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "FCX",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "GLW",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "GOOG",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "KMB",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "MAR",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "MO",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "PLTR",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "SLB",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "WDC",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ]
+   ],
+   "targets": {
+    "rule": {
+     "AXP": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "BMY": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "COF": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "FCX": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ],
+     "GLW": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "GOOG": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "KMB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "MAR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "MO": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "PLTR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "SLB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "WDC": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ]
+    },
+    "control": {
+     "ABT": [
+      0.05,
+      0.05,
+      "KMB",
+      "2026-12-14"
+     ],
+     "APP": [
+      0.05,
+      0.05,
+      "WDC",
+      "2026-12-21"
+     ],
+     "ETN": [
+      0.05,
+      0.05,
+      "PLTR",
+      "2026-12-17"
+     ],
+     "EXPE": [
+      0.05,
+      0.05,
+      "FCX",
+      "2026-12-21"
+     ],
+     "GILD": [
+      0.05,
+      0.05,
+      "BMY",
+      "2026-12-18"
+     ],
+     "ICE": [
+      0.05,
+      0.05,
+      "AXP",
+      "2026-12-15"
+     ],
+     "MDT": [
+      0.05,
+      0.05,
+      "MO",
+      "2026-12-15"
+     ],
+     "MS": [
+      0.05,
+      0.05,
+      "SLB",
+      "2026-12-16"
+     ],
+     "SCHW": [
+      0.05,
+      0.05,
+      "COF",
+      "2026-12-18"
+     ],
+     "TGT": [
+      0.05,
+      0.05,
+      "GOOG",
+      "2026-12-14"
+     ],
+     "VST": [
+      0.05,
+      0.05,
+      "GLW",
+      "2026-12-17"
+     ],
+     "XEL": [
+      0.05,
+      0.05,
+      "MAR",
+      "2026-12-16"
+     ]
+    }
+   },
+   "marks": {
+    "rule": {
+     "equity": 10033.943593868487,
+     "ret": 0.003697501278676407,
+     "pnl": 40.48600782386173,
+     "cost": 2.9412499999999997e-05,
+     "held": 12
+    },
+    "control": {
+     "equity": 10021.621594710276,
+     "ret": -7.243445390769931e-05,
+     "pnl": 2.81844507922972,
+     "cost": 2.5497e-05,
+     "held": 12
+    }
+   },
+   "paper": {
+    "orders": [
+     [
+      "FCX",
+      "buy",
+      0.05
+     ],
+     [
+      "WDC",
+      "buy",
+      0.05
+     ]
+    ],
+    "fills": 2,
+    "parity_rows": [
+     52,
+     52
+    ],
+    "epochs": [
+     [
+      1,
+      "2026-12-14",
+      null,
+      null
+     ]
+    ]
+   },
+   "alerts": [],
+   "messages": [
+    "Stock bot [PAPER]: D09 UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44)), orders for the close, 2026-12-21",
+    "Stock bot [PAPER]: the close, 2026-12-21",
+    "Stock bot [PAPER]: portfolio after the close, 2026-12-21"
+   ]
+  },
+  {
+   "session": "2026-12-22",
+   "phases": {
+    "OPEN_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "sales": 0
+     }
+    },
+    "DECIDE": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "epoch": 1,
+      "fail_closed": null,
+      "finished": "2026-12-22 15:48:00-05:00",
+      "open_from_first_bar": [],
+      "stage": "paper",
+      "suspended": false
+     }
+    },
+    "CLOSE_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "cash": 0.00011791666666666667,
+      "rules": 1
+     }
+    },
+    "REFRESH": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "error_count": 0,
+      "errors": [],
+      "member_errors": 0,
+      "stored": 503
+     }
+    },
+    "CHECK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "D09:beta": {
+       "needs": 252,
+       "sessions": 7
+      },
+      "D09:costs": {
+       "today": 0,
+       "trades": 0
+      },
+      "bars_revised": [],
+      "compared": true,
+      "differences": [],
+      "exact_matched": true,
+      "mirror": {
+       "filled_full": 0,
+       "health": {},
+       "not_sent": 2,
+       "partial": 0,
+       "sent": 0,
+       "unfilled": 0
+      },
+      "notes": [],
+      "open_gaps": [],
+      "paper": {
+       "differences": [],
+       "epoch": 1,
+       "parity_ok": true
+      },
+      "weekly": null
+     }
+    }
+   },
+   "clean": true,
+   "why": [],
+   "decisions": [
+    [
+     "control",
+     "ABT",
+     "hold",
+     0.05,
+     "stands in for KMB"
+    ],
+    [
+     "control",
+     "APP",
+     "hold",
+     0.05,
+     "stands in for WDC"
+    ],
+    [
+     "control",
+     "ETN",
+     "hold",
+     0.05,
+     "stands in for PLTR"
+    ],
+    [
+     "control",
+     "EXPE",
+     "hold",
+     0.05,
+     "stands in for FCX"
+    ],
+    [
+     "control",
+     "GILD",
+     "hold",
+     0.05,
+     "stands in for BMY"
+    ],
+    [
+     "control",
+     "ICE",
+     "hold",
+     0.05,
+     "stands in for AXP"
+    ],
+    [
+     "control",
+     "INTC",
+     "buy",
+     0.05,
+     "stands in for AMAT"
+    ],
+    [
+     "control",
+     "MDT",
+     "hold",
+     0.05,
+     "stands in for MO"
+    ],
+    [
+     "control",
+     "MRVL",
+     "buy",
+     0.05,
+     "stands in for MRNA"
+    ],
+    [
+     "control",
+     "MS",
+     "hold",
+     0.05,
+     "stands in for SLB"
+    ],
+    [
+     "control",
+     "SCHW",
+     "hold",
+     0.05,
+     "stands in for COF"
+    ],
+    [
+     "control",
+     "TGT",
+     "hold",
+     0.05,
+     "stands in for GOOG"
+    ],
+    [
+     "control",
+     "VST",
+     "hold",
+     0.05,
+     "stands in for GLW"
+    ],
+    [
+     "control",
+     "XEL",
+     "hold",
+     0.05,
+     "stands in for MAR"
+    ],
+    [
+     "rule",
+     "AMAT",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "AXP",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "BMY",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "COF",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "FCX",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "GLW",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "GOOG",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "KMB",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "MAR",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "MO",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "MRNA",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "PLTR",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "SLB",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "WDC",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ]
+   ],
+   "targets": {
+    "rule": {
+     "AMAT": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "AXP": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "BMY": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "COF": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "FCX": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ],
+     "GLW": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "GOOG": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "KMB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "MAR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "MO": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "MRNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "PLTR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "SLB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "WDC": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ]
+    },
+    "control": {
+     "ABT": [
+      0.05,
+      0.05,
+      "KMB",
+      "2026-12-14"
+     ],
+     "APP": [
+      0.05,
+      0.05,
+      "WDC",
+      "2026-12-21"
+     ],
+     "ETN": [
+      0.05,
+      0.05,
+      "PLTR",
+      "2026-12-17"
+     ],
+     "EXPE": [
+      0.05,
+      0.05,
+      "FCX",
+      "2026-12-21"
+     ],
+     "GILD": [
+      0.05,
+      0.05,
+      "BMY",
+      "2026-12-18"
+     ],
+     "ICE": [
+      0.05,
+      0.05,
+      "AXP",
+      "2026-12-15"
+     ],
+     "INTC": [
+      0.05,
+      0.05,
+      "AMAT",
+      "2026-12-22"
+     ],
+     "MDT": [
+      0.05,
+      0.05,
+      "MO",
+      "2026-12-15"
+     ],
+     "MRVL": [
+      0.05,
+      0.05,
+      "MRNA",
+      "2026-12-22"
+     ],
+     "MS": [
+      0.05,
+      0.05,
+      "SLB",
+      "2026-12-16"
+     ],
+     "SCHW": [
+      0.05,
+      0.05,
+      "COF",
+      "2026-12-18"
+     ],
+     "TGT": [
+      0.05,
+      0.05,
+      "GOOG",
+      "2026-12-14"
+     ],
+     "VST": [
+      0.05,
+      0.05,
+      "GLW",
+      "2026-12-17"
+     ],
+     "XEL": [
+      0.05,
+      0.05,
+      "MAR",
+      "2026-12-16"
+     ]
+    }
+   },
+   "marks": {
+    "rule": {
+     "equity": 10018.304702467263,
+     "ret": -0.0016765153626749907,
+     "pnl": -15.6388914012245,
+     "cost": 3.4116500000000004e-05,
+     "held": 14
+    },
+    "control": {
+     "equity": 9984.593706552847,
+     "ret": -0.0038127167354473634,
+     "pnl": -37.02788815742964,
+     "cost": 6.9188e-05,
+     "held": 14
+    }
+   },
+   "paper": {
+    "orders": [
+     [
+      "AMAT",
+      "buy",
+      0.05
+     ],
+     [
+      "MRNA",
+      "buy",
+      0.05
+     ]
+    ],
+    "fills": 2,
+    "parity_rows": [
+     58,
+     58
+    ],
+    "epochs": [
+     [
+      1,
+      "2026-12-14",
+      null,
+      null
+     ]
+    ]
+   },
+   "alerts": [],
+   "messages": [
+    "Stock bot [PAPER]: D09 UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44)), orders for the close, 2026-12-22",
+    "Stock bot [PAPER]: the close, 2026-12-22",
+    "Stock bot [PAPER]: portfolio after the close, 2026-12-22"
+   ]
+  },
+  {
+   "session": "2026-12-23",
+   "phases": {
+    "OPEN_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "sales": 0
+     }
+    },
+    "DECIDE": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "epoch": 1,
+      "fail_closed": null,
+      "finished": "2026-12-23 15:48:00-05:00",
+      "open_from_first_bar": [],
+      "stage": "paper",
+      "suspended": false
+     }
+    },
+    "CLOSE_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "cash": 0.00011791666666666667,
+      "rules": 1
+     }
+    },
+    "REFRESH": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "error_count": 0,
+      "errors": [],
+      "member_errors": 0,
+      "stored": 503
+     }
+    },
+    "CHECK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "D09:beta": {
+       "needs": 252,
+       "sessions": 8
+      },
+      "D09:costs": {
+       "today": 0,
+       "trades": 0
+      },
+      "bars_revised": [],
+      "compared": true,
+      "differences": [],
+      "exact_matched": true,
+      "mirror": {
+       "filled_full": 0,
+       "health": {},
+       "not_sent": 2,
+       "partial": 0,
+       "sent": 0,
+       "unfilled": 0
+      },
+      "notes": [],
+      "open_gaps": [],
+      "paper": {
+       "differences": [],
+       "epoch": 1,
+       "parity_ok": true
+      },
+      "weekly": null
+     }
+    }
+   },
+   "clean": true,
+   "why": [],
+   "decisions": [
+    [
+     "control",
+     "ABT",
+     "hold",
+     0.05,
+     "stands in for KMB"
+    ],
+    [
+     "control",
+     "APP",
+     "hold",
+     0.05,
+     "stands in for WDC"
+    ],
+    [
+     "control",
+     "BX",
+     "buy",
+     0.05,
+     "stands in for RCL"
+    ],
+    [
+     "control",
+     "ETN",
+     "hold",
+     0.05,
+     "stands in for PLTR"
+    ],
+    [
+     "control",
+     "EXPE",
+     "hold",
+     0.05,
+     "stands in for FCX"
+    ],
+    [
+     "control",
+     "GILD",
+     "hold",
+     0.05,
+     "stands in for BMY"
+    ],
+    [
+     "control",
+     "ICE",
+     "hold",
+     0.05,
+     "stands in for AXP"
+    ],
+    [
+     "control",
+     "INTC",
+     "hold",
+     0.05,
+     "stands in for AMAT"
+    ],
+    [
+     "control",
+     "MDT",
+     "hold",
+     0.05,
+     "stands in for MO"
+    ],
+    [
+     "control",
+     "MRVL",
+     "hold",
+     0.05,
+     "stands in for MRNA"
+    ],
+    [
+     "control",
+     "MS",
+     "hold",
+     0.05,
+     "stands in for SLB"
+    ],
+    [
+     "control",
+     "SCHW",
+     "hold",
+     0.05,
+     "stands in for COF"
+    ],
+    [
+     "control",
+     "TGT",
+     "hold",
+     0.05,
+     "stands in for GOOG"
+    ],
+    [
+     "control",
+     "VRT",
+     "buy",
+     0.05,
+     "stands in for CVNA"
+    ],
+    [
+     "control",
+     "VST",
+     "hold",
+     0.05,
+     "stands in for GLW"
+    ],
+    [
+     "control",
+     "XEL",
+     "hold",
+     0.05,
+     "stands in for MAR"
+    ],
+    [
+     "rule",
+     "AMAT",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "AXP",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "BMY",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "COF",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "CVNA",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "FCX",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "GLW",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "GOOG",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "KMB",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "MAR",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "MO",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "MRNA",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "PLTR",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "RCL",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "SLB",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "WDC",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ]
+   ],
+   "targets": {
+    "rule": {
+     "AMAT": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "AXP": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "BMY": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "COF": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "CVNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "FCX": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ],
+     "GLW": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "GOOG": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "KMB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "MAR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "MO": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "MRNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "PLTR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "RCL": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "SLB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "WDC": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ]
+    },
+    "control": {
+     "ABT": [
+      0.05,
+      0.05,
+      "KMB",
+      "2026-12-14"
+     ],
+     "APP": [
+      0.05,
+      0.05,
+      "WDC",
+      "2026-12-21"
+     ],
+     "BX": [
+      0.05,
+      0.05,
+      "RCL",
+      "2026-12-23"
+     ],
+     "ETN": [
+      0.05,
+      0.05,
+      "PLTR",
+      "2026-12-17"
+     ],
+     "EXPE": [
+      0.05,
+      0.05,
+      "FCX",
+      "2026-12-21"
+     ],
+     "GILD": [
+      0.05,
+      0.05,
+      "BMY",
+      "2026-12-18"
+     ],
+     "ICE": [
+      0.05,
+      0.05,
+      "AXP",
+      "2026-12-15"
+     ],
+     "INTC": [
+      0.05,
+      0.05,
+      "AMAT",
+      "2026-12-22"
+     ],
+     "MDT": [
+      0.05,
+      0.05,
+      "MO",
+      "2026-12-15"
+     ],
+     "MRVL": [
+      0.05,
+      0.05,
+      "MRNA",
+      "2026-12-22"
+     ],
+     "MS": [
+      0.05,
+      0.05,
+      "SLB",
+      "2026-12-16"
+     ],
+     "SCHW": [
+      0.05,
+      0.05,
+      "COF",
+      "2026-12-18"
+     ],
+     "TGT": [
+      0.05,
+      0.05,
+      "GOOG",
+      "2026-12-14"
+     ],
+     "VRT": [
+      0.05,
+      0.05,
+      "CVNA",
+      "2026-12-23"
+     ],
+     "VST": [
+      0.05,
+      0.05,
+      "GLW",
+      "2026-12-17"
+     ],
+     "XEL": [
+      0.05,
+      0.05,
+      "MAR",
+      "2026-12-16"
+     ]
+    }
+   },
+   "marks": {
+    "rule": {
+     "equity": 10018.498657816228,
+     "ret": -9.855656985147121e-05,
+     "pnl": 0.19395534896389416,
+     "cost": 6.15475e-05,
+     "held": 16
+    },
+    "control": {
+     "equity": 10009.868241608134,
+     "ret": 0.0024134367161654513,
+     "pnl": 25.274535055286826,
+     "cost": 3.5317e-05,
+     "held": 16
+    }
+   },
+   "paper": {
+    "orders": [
+     [
+      "CVNA",
+      "buy",
+      0.05
+     ],
+     [
+      "RCL",
+      "buy",
+      0.05
+     ]
+    ],
+    "fills": 2,
+    "parity_rows": [
+     64,
+     64
+    ],
+    "epochs": [
+     [
+      1,
+      "2026-12-14",
+      null,
+      null
+     ]
+    ]
+   },
+   "alerts": [],
+   "messages": [
+    "Stock bot [PAPER]: D09 UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44)), orders for the close, 2026-12-23",
+    "Stock bot [PAPER]: the close, 2026-12-23",
+    "Stock bot [PAPER]: portfolio after the close, 2026-12-23"
+   ]
+  },
+  {
+   "session": "2026-12-24",
+   "phases": {
+    "OPEN_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "sales": 0
+     }
+    },
+    "DECIDE": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "epoch": 1,
+      "fail_closed": "today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.)",
+      "stage": "paper"
+     }
+    },
+    "CLOSE_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "cash": 0.00011791666666666667,
+      "rules": 1
+     }
+    },
+    "REFRESH": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "error_count": 0,
+      "errors": [],
+      "member_errors": 0,
+      "stored": 503
+     }
+    },
+    "CHECK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "D09:beta": {
+       "needs": 252,
+       "sessions": 9
+      },
+      "D09:costs": {
+       "today": 0,
+       "trades": 0
+      },
+      "compared": false,
+      "differences": [],
+      "mirror": {
+       "filled_full": 0,
+       "health": {},
+       "not_sent": 0,
+       "partial": 0,
+       "sent": 0,
+       "unfilled": 0
+      },
+      "notes": [
+       "no decision was made live (skipped, or its panel could not be built), so there is nothing to compare"
+      ],
+      "open_gaps": [],
+      "paper": {
+       "differences": [],
+       "epoch": 1,
+       "parity_ok": true
+      },
+      "weekly": {
+       "D09": {
+        "applicable": true,
+        "first": "2026-12-14",
+        "p_value": 0.4634146341463415,
+        "percentile": 55.00000000000001,
+        "rule_annual": 0.07123499788516519,
+        "rule_growth": 0.0037015827021655845,
+        "sessions": 9,
+        "twins_mean_annual": 0.06564436019575598
+       }
+      }
+     }
+    }
+   },
+   "clean": false,
+   "why": [
+    "failed closed: today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.)"
+   ],
+   "decisions": [],
+   "targets": {
+    "rule": {
+     "AMAT": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "AXP": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "BMY": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "COF": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "CVNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "FCX": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ],
+     "GLW": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "GOOG": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "KMB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "MAR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "MO": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "MRNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "PLTR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "RCL": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "SLB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "WDC": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ]
+    },
+    "control": {
+     "ABT": [
+      0.05,
+      0.05,
+      "KMB",
+      "2026-12-14"
+     ],
+     "APP": [
+      0.05,
+      0.05,
+      "WDC",
+      "2026-12-21"
+     ],
+     "BX": [
+      0.05,
+      0.05,
+      "RCL",
+      "2026-12-23"
+     ],
+     "ETN": [
+      0.05,
+      0.05,
+      "PLTR",
+      "2026-12-17"
+     ],
+     "EXPE": [
+      0.05,
+      0.05,
+      "FCX",
+      "2026-12-21"
+     ],
+     "GILD": [
+      0.05,
+      0.05,
+      "BMY",
+      "2026-12-18"
+     ],
+     "ICE": [
+      0.05,
+      0.05,
+      "AXP",
+      "2026-12-15"
+     ],
+     "INTC": [
+      0.05,
+      0.05,
+      "AMAT",
+      "2026-12-22"
+     ],
+     "MDT": [
+      0.05,
+      0.05,
+      "MO",
+      "2026-12-15"
+     ],
+     "MRVL": [
+      0.05,
+      0.05,
+      "MRNA",
+      "2026-12-22"
+     ],
+     "MS": [
+      0.05,
+      0.05,
+      "SLB",
+      "2026-12-16"
+     ],
+     "SCHW": [
+      0.05,
+      0.05,
+      "COF",
+      "2026-12-18"
+     ],
+     "TGT": [
+      0.05,
+      0.05,
+      "GOOG",
+      "2026-12-14"
+     ],
+     "VRT": [
+      0.05,
+      0.05,
+      "CVNA",
+      "2026-12-23"
+     ],
+     "VST": [
+      0.05,
+      0.05,
+      "GLW",
+      "2026-12-17"
+     ],
+     "XEL": [
+      0.05,
+      0.05,
+      "MAR",
+      "2026-12-16"
+     ]
+    }
+   },
+   "marks": {
+    "rule": {
+     "equity": 10037.015827021658,
+     "ret": 0.0017303811509892242,
+     "pnl": 18.517169205430207,
+     "cost": 5.48705e-05,
+     "held": 16
+    },
+    "control": {
+     "equity": 10019.728039664795,
+     "ret": 0.0008670911095272071,
+     "pnl": 9.85979805666011,
+     "cost": 5.3542500000000004e-05,
+     "held": 16
+    }
+   },
+   "paper": {
+    "orders": [],
+    "fills": 0,
+    "parity_rows": [
+     50,
+     50
+    ],
+    "epochs": [
+     [
+      1,
+      "2026-12-14",
+      null,
+      null
+     ]
+    ]
+   },
+   "alerts": [
+    {
+     "severity": "WARNING",
+     "title": "Stock bot [PAPER]: no new entries on 2026-12-24",
+     "body": "today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.); nothing was decided for this close and holdings were carried.\n\nD09 is UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44))."
+    }
+   ],
+   "messages": [
+    "Stock bot [PAPER]: no new entries on 2026-12-24",
+    "Stock bot [PAPER]: the close, 2026-12-24",
+    "Stock bot [PAPER]: portfolio after the close, 2026-12-24",
+    "Stock bot [PAPER]: the week to 2026-12-24"
+   ]
+  },
+  {
+   "session": "2026-12-28",
+   "phases": {
+    "OPEN_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "sales": 0
+     }
+    },
+    "DECIDE": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "epoch": 1,
+      "fail_closed": "today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.)",
+      "stage": "paper"
+     }
+    },
+    "CLOSE_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "cash": 0.0004716666666666667,
+      "rules": 1
+     }
+    },
+    "REFRESH": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "error_count": 0,
+      "errors": [],
+      "member_errors": 0,
+      "stored": 503
+     }
+    },
+    "CHECK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "D09:beta": {
+       "needs": 252,
+       "sessions": 10
+      },
+      "D09:costs": {
+       "today": 0,
+       "trades": 0
+      },
+      "compared": false,
+      "differences": [],
+      "mirror": {
+       "filled_full": 0,
+       "health": {},
+       "not_sent": 0,
+       "partial": 0,
+       "sent": 0,
+       "unfilled": 0
+      },
+      "notes": [
+       "no decision was made live (skipped, or its panel could not be built), so there is nothing to compare"
+      ],
+      "open_gaps": [],
+      "paper": {
+       "differences": [],
+       "epoch": 1,
+       "parity_ok": true
+      },
+      "weekly": null
+     }
+    }
+   },
+   "clean": false,
+   "why": [
+    "failed closed: today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.)"
+   ],
+   "decisions": [],
+   "targets": {
+    "rule": {
+     "AMAT": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "AXP": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "BMY": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "COF": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "CVNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "FCX": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ],
+     "GLW": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "GOOG": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "KMB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "MAR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "MO": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "MRNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "PLTR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "RCL": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "SLB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "WDC": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ]
+    },
+    "control": {
+     "ABT": [
+      0.05,
+      0.05,
+      "KMB",
+      "2026-12-14"
+     ],
+     "APP": [
+      0.05,
+      0.05,
+      "WDC",
+      "2026-12-21"
+     ],
+     "BX": [
+      0.05,
+      0.05,
+      "RCL",
+      "2026-12-23"
+     ],
+     "ETN": [
+      0.05,
+      0.05,
+      "PLTR",
+      "2026-12-17"
+     ],
+     "EXPE": [
+      0.05,
+      0.05,
+      "FCX",
+      "2026-12-21"
+     ],
+     "GILD": [
+      0.05,
+      0.05,
+      "BMY",
+      "2026-12-18"
+     ],
+     "ICE": [
+      0.05,
+      0.05,
+      "AXP",
+      "2026-12-15"
+     ],
+     "INTC": [
+      0.05,
+      0.05,
+      "AMAT",
+      "2026-12-22"
+     ],
+     "MDT": [
+      0.05,
+      0.05,
+      "MO",
+      "2026-12-15"
+     ],
+     "MRVL": [
+      0.05,
+      0.05,
+      "MRNA",
+      "2026-12-22"
+     ],
+     "MS": [
+      0.05,
+      0.05,
+      "SLB",
+      "2026-12-16"
+     ],
+     "SCHW": [
+      0.05,
+      0.05,
+      "COF",
+      "2026-12-18"
+     ],
+     "TGT": [
+      0.05,
+      0.05,
+      "GOOG",
+      "2026-12-14"
+     ],
+     "VRT": [
+      0.05,
+      0.05,
+      "CVNA",
+      "2026-12-23"
+     ],
+     "VST": [
+      0.05,
+      0.05,
+      "GLW",
+      "2026-12-17"
+     ],
+     "XEL": [
+      0.05,
+      0.05,
+      "MAR",
+      "2026-12-16"
+     ]
+    }
+   },
+   "marks": {
+    "rule": {
+     "equity": 10094.42135111647,
+     "ret": 0.005247714978649176,
+     "pnl": 57.405524094812286,
+     "cost": 0.0,
+     "held": 16
+    },
+    "control": {
+     "equity": 10088.010379758487,
+     "ret": 0.00634312309842322,
+     "pnl": 68.2823400936918,
+     "cost": 0.0,
+     "held": 16
+    }
+   },
+   "paper": {
+    "orders": [],
+    "fills": 0,
+    "parity_rows": [
+     50,
+     50
+    ],
+    "epochs": [
+     [
+      1,
+      "2026-12-14",
+      null,
+      null
+     ]
+    ]
+   },
+   "alerts": [
+    {
+     "severity": "WARNING",
+     "title": "Stock bot [PAPER]: no new entries on 2026-12-28",
+     "body": "today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.); nothing was decided for this close and holdings were carried.\n\nD09 is UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44))."
+    }
+   ],
+   "messages": [
+    "Stock bot [PAPER]: no new entries on 2026-12-28",
+    "Stock bot [PAPER]: the close, 2026-12-28",
+    "Stock bot [PAPER]: portfolio after the close, 2026-12-28"
+   ]
+  },
+  {
+   "session": "2026-12-29",
+   "phases": {
+    "OPEN_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "sales": 0
+     }
+    },
+    "DECIDE": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "epoch": 1,
+      "fail_closed": "today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.)",
+      "stage": "paper"
+     }
+    },
+    "CLOSE_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "cash": 0.00011791666666666667,
+      "rules": 1
+     }
+    },
+    "REFRESH": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "error_count": 0,
+      "errors": [],
+      "member_errors": 0,
+      "stored": 503
+     }
+    },
+    "CHECK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "D09:beta": {
+       "needs": 252,
+       "sessions": 11
+      },
+      "D09:costs": {
+       "today": 0,
+       "trades": 0
+      },
+      "compared": false,
+      "differences": [],
+      "mirror": {
+       "filled_full": 0,
+       "health": {},
+       "not_sent": 0,
+       "partial": 0,
+       "sent": 0,
+       "unfilled": 0
+      },
+      "notes": [
+       "no decision was made live (skipped, or its panel could not be built), so there is nothing to compare"
+      ],
+      "open_gaps": [],
+      "paper": {
+       "differences": [],
+       "epoch": 1,
+       "parity_ok": true
+      },
+      "weekly": null
+     }
+    }
+   },
+   "clean": false,
+   "why": [
+    "failed closed: today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.)"
+   ],
+   "decisions": [],
+   "targets": {
+    "rule": {
+     "AMAT": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "AXP": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "BMY": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "COF": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "CVNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "FCX": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ],
+     "GLW": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "GOOG": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "KMB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "MAR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "MO": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "MRNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "PLTR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "RCL": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "SLB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "WDC": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ]
+    },
+    "control": {
+     "ABT": [
+      0.05,
+      0.05,
+      "KMB",
+      "2026-12-14"
+     ],
+     "APP": [
+      0.05,
+      0.05,
+      "WDC",
+      "2026-12-21"
+     ],
+     "BX": [
+      0.05,
+      0.05,
+      "RCL",
+      "2026-12-23"
+     ],
+     "ETN": [
+      0.05,
+      0.05,
+      "PLTR",
+      "2026-12-17"
+     ],
+     "EXPE": [
+      0.05,
+      0.05,
+      "FCX",
+      "2026-12-21"
+     ],
+     "GILD": [
+      0.05,
+      0.05,
+      "BMY",
+      "2026-12-18"
+     ],
+     "ICE": [
+      0.05,
+      0.05,
+      "AXP",
+      "2026-12-15"
+     ],
+     "INTC": [
+      0.05,
+      0.05,
+      "AMAT",
+      "2026-12-22"
+     ],
+     "MDT": [
+      0.05,
+      0.05,
+      "MO",
+      "2026-12-15"
+     ],
+     "MRVL": [
+      0.05,
+      0.05,
+      "MRNA",
+      "2026-12-22"
+     ],
+     "MS": [
+      0.05,
+      0.05,
+      "SLB",
+      "2026-12-16"
+     ],
+     "SCHW": [
+      0.05,
+      0.05,
+      "COF",
+      "2026-12-18"
+     ],
+     "TGT": [
+      0.05,
+      0.05,
+      "GOOG",
+      "2026-12-14"
+     ],
+     "VRT": [
+      0.05,
+      0.05,
+      "CVNA",
+      "2026-12-23"
+     ],
+     "VST": [
+      0.05,
+      0.05,
+      "GLW",
+      "2026-12-17"
+     ],
+     "XEL": [
+      0.05,
+      0.05,
+      "MAR",
+      "2026-12-16"
+     ]
+    }
+   },
+   "marks": {
+    "rule": {
+     "equity": 10241.573817687924,
+     "ret": 0.01445968629372274,
+     "pnl": 147.15246657145352,
+     "cost": 0.0,
+     "held": 16
+    },
+    "control": {
+     "equity": 10173.854543134561,
+     "ret": 0.008391607029732295,
+     "pnl": 85.84416337607354,
+     "cost": 0.0,
+     "held": 16
+    }
+   },
+   "paper": {
+    "orders": [],
+    "fills": 0,
+    "parity_rows": [
+     50,
+     50
+    ],
+    "epochs": [
+     [
+      1,
+      "2026-12-14",
+      null,
+      null
+     ]
+    ]
+   },
+   "alerts": [
+    {
+     "severity": "WARNING",
+     "title": "Stock bot [PAPER]: no new entries on 2026-12-29",
+     "body": "today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.); nothing was decided for this close and holdings were carried.\n\nD09 is UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44))."
+    }
+   ],
+   "messages": [
+    "Stock bot [PAPER]: no new entries on 2026-12-29",
+    "Stock bot [PAPER]: the close, 2026-12-29",
+    "Stock bot [PAPER]: portfolio after the close, 2026-12-29"
+   ]
+  },
+  {
+   "session": "2026-12-30",
+   "phases": {
+    "OPEN_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "sales": 0
+     }
+    },
+    "DECIDE": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "epoch": 1,
+      "fail_closed": "today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.)",
+      "stage": "paper"
+     }
+    },
+    "CLOSE_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "cash": 0.00011791666666666667,
+      "rules": 1
+     }
+    },
+    "REFRESH": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "error_count": 0,
+      "errors": [],
+      "member_errors": 0,
+      "stored": 503
+     }
+    },
+    "CHECK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "D09:beta": {
+       "needs": 252,
+       "sessions": 12
+      },
+      "D09:costs": {
+       "today": 0,
+       "trades": 0
+      },
+      "compared": false,
+      "differences": [],
+      "mirror": {
+       "filled_full": 0,
+       "health": {},
+       "not_sent": 0,
+       "partial": 0,
+       "sent": 0,
+       "unfilled": 0
+      },
+      "notes": [
+       "no decision was made live (skipped, or its panel could not be built), so there is nothing to compare"
+      ],
+      "open_gaps": [],
+      "paper": {
+       "differences": [],
+       "epoch": 1,
+       "parity_ok": true
+      },
+      "weekly": null
+     }
+    }
+   },
+   "clean": false,
+   "why": [
+    "failed closed: today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.)"
+   ],
+   "decisions": [],
+   "targets": {
+    "rule": {
+     "AMAT": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "AXP": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "BMY": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "COF": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "CVNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "FCX": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ],
+     "GLW": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "GOOG": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "KMB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "MAR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "MO": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "MRNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "PLTR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "RCL": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "SLB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "WDC": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ]
+    },
+    "control": {
+     "ABT": [
+      0.05,
+      0.05,
+      "KMB",
+      "2026-12-14"
+     ],
+     "APP": [
+      0.05,
+      0.05,
+      "WDC",
+      "2026-12-21"
+     ],
+     "BX": [
+      0.05,
+      0.05,
+      "RCL",
+      "2026-12-23"
+     ],
+     "ETN": [
+      0.05,
+      0.05,
+      "PLTR",
+      "2026-12-17"
+     ],
+     "EXPE": [
+      0.05,
+      0.05,
+      "FCX",
+      "2026-12-21"
+     ],
+     "GILD": [
+      0.05,
+      0.05,
+      "BMY",
+      "2026-12-18"
+     ],
+     "ICE": [
+      0.05,
+      0.05,
+      "AXP",
+      "2026-12-15"
+     ],
+     "INTC": [
+      0.05,
+      0.05,
+      "AMAT",
+      "2026-12-22"
+     ],
+     "MDT": [
+      0.05,
+      0.05,
+      "MO",
+      "2026-12-15"
+     ],
+     "MRVL": [
+      0.05,
+      0.05,
+      "MRNA",
+      "2026-12-22"
+     ],
+     "MS": [
+      0.05,
+      0.05,
+      "SLB",
+      "2026-12-16"
+     ],
+     "SCHW": [
+      0.05,
+      0.05,
+      "COF",
+      "2026-12-18"
+     ],
+     "TGT": [
+      0.05,
+      0.05,
+      "GOOG",
+      "2026-12-14"
+     ],
+     "VRT": [
+      0.05,
+      0.05,
+      "CVNA",
+      "2026-12-23"
+     ],
+     "VST": [
+      0.05,
+      0.05,
+      "GLW",
+      "2026-12-17"
+     ],
+     "XEL": [
+      0.05,
+      0.05,
+      "MAR",
+      "2026-12-16"
+     ]
+    }
+   },
+   "marks": {
+    "rule": {
+     "equity": 10409.333100612908,
+     "ret": 0.016262308278375714,
+     "pnl": 167.75928292498466,
+     "cost": 0.0,
+     "held": 16
+    },
+    "control": {
+     "equity": 10304.530722357096,
+     "ret": 0.012726397026683323,
+     "pnl": 130.67617922253424,
+     "cost": 0.0,
+     "held": 16
+    }
+   },
+   "paper": {
+    "orders": [],
+    "fills": 0,
+    "parity_rows": [
+     50,
+     50
+    ],
+    "epochs": [
+     [
+      1,
+      "2026-12-14",
+      null,
+      null
+     ]
+    ]
+   },
+   "alerts": [
+    {
+     "severity": "WARNING",
+     "title": "Stock bot [PAPER]: no new entries on 2026-12-30",
+     "body": "today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.); nothing was decided for this close and holdings were carried.\n\nD09 is UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44))."
+    }
+   ],
+   "messages": [
+    "Stock bot [PAPER]: no new entries on 2026-12-30",
+    "Stock bot [PAPER]: the close, 2026-12-30",
+    "Stock bot [PAPER]: portfolio after the close, 2026-12-30"
+   ]
+  },
+  {
+   "session": "2026-12-31",
+   "phases": {
+    "OPEN_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "sales": 0
+     }
+    },
+    "DECIDE": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "epoch": 1,
+      "fail_closed": "today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.)",
+      "stage": "paper"
+     }
+    },
+    "CLOSE_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "cash": 0.00011791666666666667,
+      "rules": 1
+     }
+    },
+    "REFRESH": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "error_count": 0,
+      "errors": [],
+      "member_errors": 0,
+      "stored": 503
+     }
+    },
+    "CHECK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "D09:beta": {
+       "needs": 252,
+       "sessions": 13
+      },
+      "D09:costs": {
+       "today": 0,
+       "trades": 0
+      },
+      "compared": false,
+      "differences": [],
+      "mirror": {
+       "filled_full": 0,
+       "health": {},
+       "not_sent": 0,
+       "partial": 0,
+       "sent": 0,
+       "unfilled": 0
+      },
+      "notes": [
+       "no decision was made live (skipped, or its panel could not be built), so there is nothing to compare"
+      ],
+      "open_gaps": [],
+      "paper": {
+       "differences": [],
+       "epoch": 1,
+       "parity_ok": true
+      },
+      "weekly": {
+       "D09": {
+        "applicable": true,
+        "first": "2026-12-14",
+        "p_value": 0.12195121951219512,
+        "percentile": 90.0,
+        "rule_annual": 0.945956400615378,
+        "rule_growth": 0.05176259539741035,
+        "sessions": 13,
+        "twins_mean_annual": 0.7614883075023456
+       }
+      }
+     }
+    }
+   },
+   "clean": false,
+   "why": [
+    "failed closed: today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.)"
+   ],
+   "decisions": [],
+   "targets": {
+    "rule": {
+     "AMAT": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "AXP": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "BMY": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "COF": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "CVNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "FCX": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ],
+     "GLW": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "GOOG": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "KMB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "MAR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "MO": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "MRNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "PLTR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "RCL": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "SLB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "WDC": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ]
+    },
+    "control": {
+     "ABT": [
+      0.05,
+      0.05,
+      "KMB",
+      "2026-12-14"
+     ],
+     "APP": [
+      0.05,
+      0.05,
+      "WDC",
+      "2026-12-21"
+     ],
+     "BX": [
+      0.05,
+      0.05,
+      "RCL",
+      "2026-12-23"
+     ],
+     "ETN": [
+      0.05,
+      0.05,
+      "PLTR",
+      "2026-12-17"
+     ],
+     "EXPE": [
+      0.05,
+      0.05,
+      "FCX",
+      "2026-12-21"
+     ],
+     "GILD": [
+      0.05,
+      0.05,
+      "BMY",
+      "2026-12-18"
+     ],
+     "ICE": [
+      0.05,
+      0.05,
+      "AXP",
+      "2026-12-15"
+     ],
+     "INTC": [
+      0.05,
+      0.05,
+      "AMAT",
+      "2026-12-22"
+     ],
+     "MDT": [
+      0.05,
+      0.05,
+      "MO",
+      "2026-12-15"
+     ],
+     "MRVL": [
+      0.05,
+      0.05,
+      "MRNA",
+      "2026-12-22"
+     ],
+     "MS": [
+      0.05,
+      0.05,
+      "SLB",
+      "2026-12-16"
+     ],
+     "SCHW": [
+      0.05,
+      0.05,
+      "COF",
+      "2026-12-18"
+     ],
+     "TGT": [
+      0.05,
+      0.05,
+      "GOOG",
+      "2026-12-14"
+     ],
+     "VRT": [
+      0.05,
+      0.05,
+      "CVNA",
+      "2026-12-23"
+     ],
+     "VST": [
+      0.05,
+      0.05,
+      "GLW",
+      "2026-12-17"
+     ],
+     "XEL": [
+      0.05,
+      0.05,
+      "MAR",
+      "2026-12-16"
+     ]
+    }
+   },
+   "marks": {
+    "rule": {
+     "equity": 10517.625953974106,
+     "ret": 0.010285521508908824,
+     "pnl": 108.29285336119793,
+     "cost": 0.0,
+     "held": 16
+    },
+    "control": {
+     "equity": 10429.621066852458,
+     "ret": 0.012021437163776127,
+     "pnl": 125.09034449536108,
+     "cost": 0.0,
+     "held": 16
+    }
+   },
+   "paper": {
+    "orders": [],
+    "fills": 0,
+    "parity_rows": [
+     50,
+     50
+    ],
+    "epochs": [
+     [
+      1,
+      "2026-12-14",
+      null,
+      null
+     ]
+    ]
+   },
+   "alerts": [
+    {
+     "severity": "WARNING",
+     "title": "Stock bot [PAPER]: no new entries on 2026-12-31",
+     "body": "today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.); nothing was decided for this close and holdings were carried.\n\nD09 is UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44))."
+    }
+   ],
+   "messages": [
+    "Stock bot [PAPER]: no new entries on 2026-12-31",
+    "Stock bot [PAPER]: the close, 2026-12-31",
+    "Stock bot [PAPER]: portfolio after the close, 2026-12-31",
+    "Stock bot [PAPER]: the week to 2026-12-31"
+   ]
+  },
+  {
+   "session": "2027-01-04",
+   "phases": {
+    "OPEN_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "sales": 0
+     }
+    },
+    "DECIDE": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "epoch": 1,
+      "fail_closed": "today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.)",
+      "stage": "paper"
+     }
+    },
+    "CLOSE_BOOK": {
+     "status": "DONE",
+     "attempts": 3,
+     "detail": {
+      "cash": 0.0004716666666666667,
+      "rules": 1
+     }
+    },
+    "REFRESH": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "error_count": 0,
+      "errors": [],
+      "member_errors": 0,
+      "stored": 503
+     }
+    },
+    "CHECK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "D09:beta": {
+       "needs": 252,
+       "sessions": 14
+      },
+      "D09:costs": {
+       "today": 0,
+       "trades": 0
+      },
+      "compared": false,
+      "differences": [],
+      "mirror": {
+       "filled_full": 0,
+       "health": {},
+       "not_sent": 0,
+       "partial": 0,
+       "sent": 0,
+       "unfilled": 0
+      },
+      "notes": [
+       "no decision was made live (skipped, or its panel could not be built), so there is nothing to compare"
+      ],
+      "open_gaps": [],
+      "paper": {
+       "differences": [],
+       "epoch": 1,
+       "parity_ok": true
+      },
+      "weekly": null
+     }
+    }
+   },
+   "clean": false,
+   "why": [
+    "failed closed: today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.)"
+   ],
+   "decisions": [],
+   "targets": {
+    "rule": {
+     "AMAT": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "AXP": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "BMY": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "COF": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-18"
+     ],
+     "CVNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "FCX": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ],
+     "GLW": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "GOOG": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "KMB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-14"
+     ],
+     "MAR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "MO": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-15"
+     ],
+     "MRNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "PLTR": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-17"
+     ],
+     "RCL": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "SLB": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-16"
+     ],
+     "WDC": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ]
+    },
+    "control": {
+     "ABT": [
+      0.05,
+      0.05,
+      "KMB",
+      "2026-12-14"
+     ],
+     "APP": [
+      0.05,
+      0.05,
+      "WDC",
+      "2026-12-21"
+     ],
+     "BX": [
+      0.05,
+      0.05,
+      "RCL",
+      "2026-12-23"
+     ],
+     "ETN": [
+      0.05,
+      0.05,
+      "PLTR",
+      "2026-12-17"
+     ],
+     "EXPE": [
+      0.05,
+      0.05,
+      "FCX",
+      "2026-12-21"
+     ],
+     "GILD": [
+      0.05,
+      0.05,
+      "BMY",
+      "2026-12-18"
+     ],
+     "ICE": [
+      0.05,
+      0.05,
+      "AXP",
+      "2026-12-15"
+     ],
+     "INTC": [
+      0.05,
+      0.05,
+      "AMAT",
+      "2026-12-22"
+     ],
+     "MDT": [
+      0.05,
+      0.05,
+      "MO",
+      "2026-12-15"
+     ],
+     "MRVL": [
+      0.05,
+      0.05,
+      "MRNA",
+      "2026-12-22"
+     ],
+     "MS": [
+      0.05,
+      0.05,
+      "SLB",
+      "2026-12-16"
+     ],
+     "SCHW": [
+      0.05,
+      0.05,
+      "COF",
+      "2026-12-18"
+     ],
+     "TGT": [
+      0.05,
+      0.05,
+      "GOOG",
+      "2026-12-14"
+     ],
+     "VRT": [
+      0.05,
+      0.05,
+      "CVNA",
+      "2026-12-23"
+     ],
+     "VST": [
+      0.05,
+      0.05,
+      "GLW",
+      "2026-12-17"
+     ],
+     "XEL": [
+      0.05,
+      0.05,
+      "MAR",
+      "2026-12-16"
+     ]
+    }
+   },
+   "marks": {
+    "rule": {
+     "equity": 10460.532060348136,
+     "ret": -0.005900067892933625,
+     "pnl": -57.09389362597022,
+     "cost": 0.0,
+     "held": 16
+    },
+    "control": {
+     "equity": 10321.839264292958,
+     "ret": -0.010805867868094232,
+     "pnl": -107.78180255950092,
+     "cost": 0.0,
+     "held": 16
+    }
+   },
+   "paper": {
+    "orders": [],
+    "fills": 0,
+    "parity_rows": [
+     50,
+     50
+    ],
+    "epochs": [
+     [
+      1,
+      "2026-12-14",
+      null,
+      null
+     ]
+    ]
+   },
+   "alerts": [
+    {
+     "severity": "WARNING",
+     "title": "Stock bot [PAPER]: no new entries on 2027-01-04",
+     "body": "today's panel could not be built (MissingStockData: the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests.); nothing was decided for this close and holdings were carried.\n\nD09 is UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44))."
+    },
+    {
+     "severity": "ERROR",
+     "title": "Stock bot [PAPER]: CLOSE_BOOK raised MissingStockData",
+     "body": "the one-minute bars of fund SPY for 2027 is not stored. The panel needs it; build with allow_missing=True only in tests. It is tried again on the next run.\n\nD09 is UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44))."
+    }
+   ],
+   "messages": [
+    "Stock bot [PAPER]: no new entries on 2027-01-04",
+    "Stock bot [PAPER]: CLOSE_BOOK raised MissingStockData",
+    "Stock bot [PAPER]: the close, 2027-01-04",
+    "Stock bot [PAPER]: portfolio after the close, 2027-01-04"
+   ]
+  },
+  {
+   "session": "2027-01-05",
+   "phases": {
+    "OPEN_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "sales": 0
+     }
+    },
+    "DECIDE": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "epoch": 1,
+      "fail_closed": null,
+      "finished": "2027-01-05 15:48:00-05:00",
+      "open_from_first_bar": [],
+      "stage": "paper",
+      "suspended": false
+     }
+    },
+    "CLOSE_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "cash": 0.00011791666666666667,
+      "rules": 1
+     }
+    },
+    "REFRESH": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "error_count": 0,
+      "errors": [],
+      "member_errors": 0,
+      "stored": 503
+     }
+    },
+    "CHECK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "D09:beta": {
+       "needs": 252,
+       "sessions": 15
+      },
+      "D09:costs": {
+       "today": 0,
+       "trades": 0
+      },
+      "bars_revised": [],
+      "compared": true,
+      "differences": [],
+      "exact_matched": true,
+      "mirror": {
+       "filled_full": 0,
+       "health": {},
+       "not_sent": 12,
+       "partial": 0,
+       "sent": 0,
+       "unfilled": 0
+      },
+      "notes": [],
+      "open_gaps": [],
+      "paper": {
+       "differences": [],
+       "epoch": 1,
+       "parity_ok": true
+      },
+      "weekly": null
+     }
+    }
+   },
+   "clean": true,
+   "why": [],
+   "decisions": [
+    [
+     "control",
+     "ABT",
+     "sell",
+     0.0,
+     "KMB sold"
+    ],
+    [
+     "control",
+     "APP",
+     "hold",
+     0.05,
+     "stands in for WDC"
+    ],
+    [
+     "control",
+     "BX",
+     "hold",
+     0.05,
+     "stands in for RCL"
+    ],
+    [
+     "control",
+     "ETN",
+     "sell",
+     0.0,
+     "PLTR sold"
+    ],
+    [
+     "control",
+     "EXPE",
+     "hold",
+     0.05,
+     "stands in for FCX"
+    ],
+    [
+     "control",
+     "GILD",
+     "sell",
+     0.0,
+     "BMY sold"
+    ],
+    [
+     "control",
+     "GM",
+     "buy",
+     0.05,
+     "stands in for CMI"
+    ],
+    [
+     "control",
+     "ICE",
+     "sell",
+     0.0,
+     "AXP sold"
+    ],
+    [
+     "control",
+     "INTC",
+     "hold",
+     0.05,
+     "stands in for AMAT"
+    ],
+    [
+     "control",
+     "MDT",
+     "sell",
+     0.0,
+     "MO sold"
+    ],
+    [
+     "control",
+     "MRVL",
+     "hold",
+     0.05,
+     "stands in for MRNA"
+    ],
+    [
+     "control",
+     "MS",
+     "sell",
+     0.0,
+     "SLB sold"
+    ],
+    [
+     "control",
+     "NXPI",
+     "buy",
+     0.05,
+     "stands in for VLO"
+    ],
+    [
+     "control",
+     "SCHW",
+     "sell",
+     0.0,
+     "COF sold"
+    ],
+    [
+     "control",
+     "TGT",
+     "sell",
+     0.0,
+     "GOOG sold"
+    ],
+    [
+     "control",
+     "VRT",
+     "hold",
+     0.05,
+     "stands in for CVNA"
+    ],
+    [
+     "control",
+     "VST",
+     "sell",
+     0.0,
+     "GLW sold"
+    ],
+    [
+     "control",
+     "XEL",
+     "sell",
+     0.0,
+     "MAR sold"
+    ],
+    [
+     "rule",
+     "AMAT",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "AXP",
+     "sell",
+     0.0,
+     "today's data shows the rule left it at an earlier close (the live data then differed); sold now"
+    ],
+    [
+     "rule",
+     "BMY",
+     "sell",
+     0.0,
+     "its holding period ended"
+    ],
+    [
+     "rule",
+     "CMI",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "COF",
+     "sell",
+     0.0,
+     "its holding period ended"
+    ],
+    [
+     "rule",
+     "CVNA",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "FCX",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "GLW",
+     "sell",
+     0.0,
+     "today's data shows the rule left it at an earlier close (the live data then differed); sold now"
+    ],
+    [
+     "rule",
+     "GOOG",
+     "sell",
+     0.0,
+     "today's data shows the rule left it at an earlier close (the live data then differed); sold now"
+    ],
+    [
+     "rule",
+     "KMB",
+     "sell",
+     0.0,
+     "today's data shows the rule left it at an earlier close (the live data then differed); sold now"
+    ],
+    [
+     "rule",
+     "MAR",
+     "sell",
+     0.0,
+     "today's data shows the rule left it at an earlier close (the live data then differed); sold now"
+    ],
+    [
+     "rule",
+     "MO",
+     "sell",
+     0.0,
+     "today's data shows the rule left it at an earlier close (the live data then differed); sold now"
+    ],
+    [
+     "rule",
+     "MRNA",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "PLTR",
+     "sell",
+     0.0,
+     "today's data shows the rule left it at an earlier close (the live data then differed); sold now"
+    ],
+    [
+     "rule",
+     "RCL",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "SLB",
+     "sell",
+     0.0,
+     "today's data shows the rule left it at an earlier close (the live data then differed); sold now"
+    ],
+    [
+     "rule",
+     "VLO",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "WDC",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ]
+   ],
+   "targets": {
+    "rule": {
+     "AMAT": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "CMI": [
+      0.05,
+      0.05,
+      null,
+      "2027-01-05"
+     ],
+     "CVNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "FCX": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ],
+     "MRNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "RCL": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "VLO": [
+      0.05,
+      0.05,
+      null,
+      "2027-01-05"
+     ],
+     "WDC": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-21"
+     ]
+    },
+    "control": {
+     "APP": [
+      0.05,
+      0.05,
+      "WDC",
+      "2026-12-21"
+     ],
+     "BX": [
+      0.05,
+      0.05,
+      "RCL",
+      "2026-12-23"
+     ],
+     "EXPE": [
+      0.05,
+      0.05,
+      "FCX",
+      "2026-12-21"
+     ],
+     "GM": [
+      0.05,
+      0.05,
+      "CMI",
+      "2027-01-05"
+     ],
+     "INTC": [
+      0.05,
+      0.05,
+      "AMAT",
+      "2026-12-22"
+     ],
+     "MRVL": [
+      0.05,
+      0.05,
+      "MRNA",
+      "2026-12-22"
+     ],
+     "NXPI": [
+      0.05,
+      0.05,
+      "VLO",
+      "2027-01-05"
+     ],
+     "VRT": [
+      0.05,
+      0.05,
+      "CVNA",
+      "2026-12-23"
+     ]
+    }
+   },
+   "marks": {
+    "rule": {
+     "equity": 10421.974490307064,
+     "ret": -0.003803921338190852,
+     "pnl": -38.55757004107174,
+     "cost": 0.0,
+     "held": 8
+    },
+    "control": {
+     "equity": 10277.750750743344,
+     "ret": -0.004389298192838398,
+     "pnl": -44.08851354961495,
+     "cost": 0.0,
+     "held": 8
+    }
+   },
+   "paper": {
+    "orders": [
+     [
+      "AXP",
+      "sell",
+      0.0
+     ],
+     [
+      "BMY",
+      "sell",
+      0.0
+     ],
+     [
+      "CMI",
+      "buy",
+      0.05
+     ],
+     [
+      "COF",
+      "sell",
+      0.0
+     ],
+     [
+      "GLW",
+      "sell",
+      0.0
+     ],
+     [
+      "GOOG",
+      "sell",
+      0.0
+     ],
+     [
+      "KMB",
+      "sell",
+      0.0
+     ],
+     [
+      "MAR",
+      "sell",
+      0.0
+     ],
+     [
+      "MO",
+      "sell",
+      0.0
+     ],
+     [
+      "PLTR",
+      "sell",
+      0.0
+     ],
+     [
+      "SLB",
+      "sell",
+      0.0
+     ],
+     [
+      "VLO",
+      "buy",
+      0.05
+     ]
+    ],
+    "fills": 12,
+    "parity_rows": [
+     110,
+     110
+    ],
+    "epochs": [
+     [
+      1,
+      "2026-12-14",
+      null,
+      null
+     ]
+    ]
+   },
+   "alerts": [],
+   "messages": [
+    "Stock bot [PAPER]: D09 UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44)), orders for the close, 2027-01-05",
+    "Stock bot [PAPER]: the close, 2027-01-05",
+    "Stock bot [PAPER]: portfolio after the close, 2027-01-05"
+   ]
+  },
+  {
+   "session": "2027-01-06",
+   "phases": {
+    "OPEN_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "sales": 0
+     }
+    },
+    "DECIDE": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "epoch": 1,
+      "fail_closed": null,
+      "finished": "2027-01-06 15:48:00-05:00",
+      "open_from_first_bar": [],
+      "stage": "paper",
+      "suspended": false
+     }
+    },
+    "CLOSE_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "cash": 0.00011791666666666667,
+      "rules": 1
+     }
+    },
+    "REFRESH": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "error_count": 0,
+      "errors": [],
+      "member_errors": 0,
+      "stored": 503
+     }
+    },
+    "CHECK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "D09:beta": {
+       "needs": 252,
+       "sessions": 16
+      },
+      "D09:costs": {
+       "today": 0,
+       "trades": 0
+      },
+      "bars_revised": [],
+      "compared": true,
+      "differences": [],
+      "exact_matched": true,
+      "mirror": {
+       "filled_full": 0,
+       "health": {},
+       "not_sent": 4,
+       "partial": 0,
+       "sent": 0,
+       "unfilled": 0
+      },
+      "notes": [],
+      "open_gaps": [],
+      "paper": {
+       "differences": [],
+       "epoch": 1,
+       "parity_ok": true
+      },
+      "weekly": null
+     }
+    }
+   },
+   "clean": true,
+   "why": [],
+   "decisions": [
+    [
+     "control",
+     "APP",
+     "sell",
+     0.0,
+     "WDC sold"
+    ],
+    [
+     "control",
+     "BX",
+     "hold",
+     0.05,
+     "stands in for RCL"
+    ],
+    [
+     "control",
+     "CSX",
+     "buy",
+     0.05,
+     "stands in for MAR"
+    ],
+    [
+     "control",
+     "EXPE",
+     "sell",
+     0.0,
+     "FCX sold"
+    ],
+    [
+     "control",
+     "GM",
+     "hold",
+     0.05,
+     "stands in for CMI"
+    ],
+    [
+     "control",
+     "ICE",
+     "buy",
+     0.05,
+     "stands in for PEP"
+    ],
+    [
+     "control",
+     "INTC",
+     "hold",
+     0.05,
+     "stands in for AMAT"
+    ],
+    [
+     "control",
+     "MRVL",
+     "hold",
+     0.05,
+     "stands in for MRNA"
+    ],
+    [
+     "control",
+     "NXPI",
+     "hold",
+     0.05,
+     "stands in for VLO"
+    ],
+    [
+     "control",
+     "VRT",
+     "hold",
+     0.05,
+     "stands in for CVNA"
+    ],
+    [
+     "rule",
+     "AMAT",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "CMI",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "CVNA",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "FCX",
+     "sell",
+     0.0,
+     "its holding period ended"
+    ],
+    [
+     "rule",
+     "MAR",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "MRNA",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "PEP",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "RCL",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "VLO",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "WDC",
+     "sell",
+     0.0,
+     "its holding period ended"
+    ]
+   ],
+   "targets": {
+    "rule": {
+     "AMAT": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "CMI": [
+      0.05,
+      0.05,
+      null,
+      "2027-01-05"
+     ],
+     "CVNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "MAR": [
+      0.05,
+      0.05,
+      null,
+      "2027-01-06"
+     ],
+     "MRNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-22"
+     ],
+     "PEP": [
+      0.05,
+      0.05,
+      null,
+      "2027-01-06"
+     ],
+     "RCL": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "VLO": [
+      0.05,
+      0.05,
+      null,
+      "2027-01-05"
+     ]
+    },
+    "control": {
+     "BX": [
+      0.05,
+      0.05,
+      "RCL",
+      "2026-12-23"
+     ],
+     "CSX": [
+      0.05,
+      0.05,
+      "MAR",
+      "2027-01-06"
+     ],
+     "GM": [
+      0.05,
+      0.05,
+      "CMI",
+      "2027-01-05"
+     ],
+     "ICE": [
+      0.05,
+      0.05,
+      "PEP",
+      "2027-01-06"
+     ],
+     "INTC": [
+      0.05,
+      0.05,
+      "AMAT",
+      "2026-12-22"
+     ],
+     "MRVL": [
+      0.05,
+      0.05,
+      "MRNA",
+      "2026-12-22"
+     ],
+     "NXPI": [
+      0.05,
+      0.05,
+      "VLO",
+      "2027-01-05"
+     ],
+     "VRT": [
+      0.05,
+      0.05,
+      "CVNA",
+      "2026-12-23"
+     ]
+    }
+   },
+   "marks": {
+    "rule": {
+     "equity": 10416.201555738022,
+     "ret": -0.0006718361350371849,
+     "pnl": -5.7729345690419915,
+     "cost": 0.00022821750000000002,
+     "held": 8
+    },
+    "control": {
+     "equity": 10331.268378674618,
+     "ret": 0.005089217581787819,
+     "pnl": 53.51762793127447,
+     "cost": 0.0002056065,
+     "held": 8
+    }
+   },
+   "paper": {
+    "orders": [
+     [
+      "FCX",
+      "sell",
+      0.0
+     ],
+     [
+      "MAR",
+      "buy",
+      0.05
+     ],
+     [
+      "PEP",
+      "buy",
+      0.05
+     ],
+     [
+      "WDC",
+      "sell",
+      0.0
+     ]
+    ],
+    "fills": 4,
+    "parity_rows": [
+     54,
+     54
+    ],
+    "epochs": [
+     [
+      1,
+      "2026-12-14",
+      null,
+      null
+     ]
+    ]
+   },
+   "alerts": [],
+   "messages": [
+    "Stock bot [PAPER]: D09 UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44)), orders for the close, 2027-01-06",
+    "Stock bot [PAPER]: the close, 2027-01-06",
+    "Stock bot [PAPER]: portfolio after the close, 2027-01-06"
+   ]
+  },
+  {
+   "session": "2027-01-07",
+   "phases": {
+    "OPEN_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "sales": 0
+     }
+    },
+    "DECIDE": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "epoch": 1,
+      "fail_closed": null,
+      "finished": "2027-01-07 15:48:00-05:00",
+      "open_from_first_bar": [],
+      "stage": "paper",
+      "suspended": false
+     }
+    },
+    "CLOSE_BOOK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "cash": 0.00011791666666666667,
+      "rules": 1
+     }
+    },
+    "REFRESH": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "error_count": 0,
+      "errors": [],
+      "member_errors": 0,
+      "stored": 503
+     }
+    },
+    "CHECK": {
+     "status": "DONE",
+     "attempts": 1,
+     "detail": {
+      "D09:beta": {
+       "needs": 252,
+       "sessions": 17
+      },
+      "D09:costs": {
+       "today": 0,
+       "trades": 0
+      },
+      "bars_revised": [],
+      "compared": true,
+      "differences": [],
+      "exact_matched": true,
+      "mirror": {
+       "filled_full": 0,
+       "health": {},
+       "not_sent": 4,
+       "partial": 0,
+       "sent": 0,
+       "unfilled": 0
+      },
+      "notes": [],
+      "open_gaps": [],
+      "paper": {
+       "differences": [],
+       "epoch": 1,
+       "parity_ok": true
+      },
+      "weekly": null
+     }
+    }
+   },
+   "clean": true,
+   "why": [],
+   "decisions": [
+    [
+     "control",
+     "BX",
+     "hold",
+     0.05,
+     "stands in for RCL"
+    ],
+    [
+     "control",
+     "CSX",
+     "hold",
+     0.05,
+     "stands in for MAR"
+    ],
+    [
+     "control",
+     "GEV",
+     "buy",
+     0.05,
+     "stands in for AXON"
+    ],
+    [
+     "control",
+     "GM",
+     "hold",
+     0.05,
+     "stands in for CMI"
+    ],
+    [
+     "control",
+     "HUM",
+     "buy",
+     0.05,
+     "stands in for TTWO"
+    ],
+    [
+     "control",
+     "ICE",
+     "hold",
+     0.05,
+     "stands in for PEP"
+    ],
+    [
+     "control",
+     "INTC",
+     "sell",
+     0.0,
+     "AMAT sold"
+    ],
+    [
+     "control",
+     "MRVL",
+     "sell",
+     0.0,
+     "MRNA sold"
+    ],
+    [
+     "control",
+     "NXPI",
+     "hold",
+     0.05,
+     "stands in for VLO"
+    ],
+    [
+     "control",
+     "VRT",
+     "hold",
+     0.05,
+     "stands in for CVNA"
+    ],
+    [
+     "rule",
+     "AMAT",
+     "sell",
+     0.0,
+     "its holding period ended"
+    ],
+    [
+     "rule",
+     "AXON",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "CMI",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "CVNA",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "MAR",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "MRNA",
+     "sell",
+     0.0,
+     "its holding period ended"
+    ],
+    [
+     "rule",
+     "PEP",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "RCL",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ],
+    [
+     "rule",
+     "TTWO",
+     "buy",
+     0.05,
+     "fell most against its sector over trading hours"
+    ],
+    [
+     "rule",
+     "VLO",
+     "hold",
+     0.05,
+     "kept by the rule"
+    ]
+   ],
+   "targets": {
+    "rule": {
+     "AXON": [
+      0.05,
+      0.05,
+      null,
+      "2027-01-07"
+     ],
+     "CMI": [
+      0.05,
+      0.05,
+      null,
+      "2027-01-05"
+     ],
+     "CVNA": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "MAR": [
+      0.05,
+      0.05,
+      null,
+      "2027-01-06"
+     ],
+     "PEP": [
+      0.05,
+      0.05,
+      null,
+      "2027-01-06"
+     ],
+     "RCL": [
+      0.05,
+      0.05,
+      null,
+      "2026-12-23"
+     ],
+     "TTWO": [
+      0.05,
+      0.05,
+      null,
+      "2027-01-07"
+     ],
+     "VLO": [
+      0.05,
+      0.05,
+      null,
+      "2027-01-05"
+     ]
+    },
+    "control": {
+     "BX": [
+      0.05,
+      0.05,
+      "RCL",
+      "2026-12-23"
+     ],
+     "CSX": [
+      0.05,
+      0.05,
+      "MAR",
+      "2027-01-06"
+     ],
+     "GEV": [
+      0.05,
+      0.05,
+      "AXON",
+      "2027-01-07"
+     ],
+     "GM": [
+      0.05,
+      0.05,
+      "CMI",
+      "2027-01-05"
+     ],
+     "HUM": [
+      0.05,
+      0.05,
+      "TTWO",
+      "2027-01-07"
+     ],
+     "ICE": [
+      0.05,
+      0.05,
+      "PEP",
+      "2027-01-06"
+     ],
+     "NXPI": [
+      0.05,
+      0.05,
+      "VLO",
+      "2027-01-05"
+     ],
+     "VRT": [
+      0.05,
+      0.05,
+      "CVNA",
+      "2026-12-23"
+     ]
+    }
+   },
+   "marks": {
+    "rule": {
+     "equity": 10417.752426302322,
+     "ret": 3.0973555551261356e-05,
+     "pnl": 1.5508705643005616,
+     "cost": 6.85855e-05,
+     "held": 8
+    },
+    "control": {
+     "equity": 10313.4269826841,
+     "ret": -0.0018448484756734551,
+     "pnl": -17.84139599051919,
+     "cost": 0.00010201549999999999,
+     "held": 8
+    }
+   },
+   "paper": {
+    "orders": [
+     [
+      "AMAT",
+      "sell",
+      0.0
+     ],
+     [
+      "AXON",
+      "buy",
+      0.05
+     ],
+     [
+      "MRNA",
+      "sell",
+      0.0
+     ],
+     [
+      "TTWO",
+      "buy",
+      0.05
+     ]
+    ],
+    "fills": 4,
+    "parity_rows": [
+     54,
+     54
+    ],
+    "epochs": [
+     [
+      1,
+      "2026-12-14",
+      null,
+      null
+     ]
+    ]
+   },
+   "alerts": [],
+   "messages": [
+    "Stock bot [PAPER]: D09 UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); t of at least 3 (t 1.44)), orders for the close, 2027-01-07",
+    "Stock bot [PAPER]: the close, 2027-01-07",
+    "Stock bot [PAPER]: portfolio after the close, 2027-01-07"
+   ]
+  }
+ ],
+ "alerts": [],
+ "paper_seed": {
+  "event": 1,
+  "epoch": 1,
+  "effective_session": "2026-12-14",
+  "last_booked_session": null,
+  "opening_equity": {
+   "D09": 10000.0
+  },
+  "positions": {
+   "D09": 0
+  }
+ },
+ "stage_events": [
+  {
+   "id": 1,
+   "to_stage": "paper",
+   "effective_session": "2026-12-14",
+   "cause": "dry_run"
+  }
+ ],
+ "incidents": [
+  {
+   "session": "2027-01-04",
+   "cause": "error:CLOSE_BOOK",
+   "what": "CLOSE_BOOK raised MissingStockData"
+  }
+ ],
+ "clean_counts": {
+  "sessions": 17,
+  "clean": 11,
+  "clean_in_a_row": 3
+ },
+ "seconds": 3458.6,
+ "fake_calls": 732
+}

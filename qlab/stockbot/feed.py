@@ -554,6 +554,27 @@ def _build_year_merged(year: int, bar_minutes: int, inputs: dict, extra: dict[st
     return out
 
 
+def _year_not_stored_yet(data: dict, year: int) -> dict:
+    """A year after the research caches' last one in which no fund's bars are stored yet holds every fund with no
+    bars, as a fund file without rows on those days would. REFRESH stores a session's fund bars after that session's
+    close, so before the year's first REFRESH nothing of the year can be stored, and nothing is missing. A panel that
+    reaches into such a year then builds as on any other day: a decision from 2026-12-24 to 2026-12-31, whose five
+    sessions ahead reach 2027 (their bars are cleared by the decision's mask anyway), and the decision and close panel
+    of 2027-01-04, the year's first session (no day's fund bars are stored before its REFRESH). Without this the panel
+    builder refused the year for lack of the funds' files (research/drafts/d09-year-end/NOTE.md). Any other year is
+    returned as it is, and so is a year with at least one fund stored: a fund missing there is really missing."""
+    if int(year) <= RESEARCH_END.year or len(data["funds"]):
+        return data
+    out = dict(data)
+    out["funds"] = np.array(list(FUNDS), dtype=object)
+    for f in panel_mod.BAR_FIELDS:
+        if f == "n":
+            continue
+        shape = data["f_" + f].shape[:2] + (len(FUNDS),)
+        out["f_" + f] = np.full(shape, 0.0 if f in panel_mod.BAR_COUNT_FIELDS else np.nan)
+    return out
+
+
 # ====================================================================================================== the source
 class LiveSource(PanelSource):
     """The panel's inputs for the live bot: the research caches up to their end, the bot's cache after it, and
@@ -658,7 +679,7 @@ class LiveSource(PanelSource):
         return out
 
     def year_bars(self, year: int, bar_minutes: int) -> dict:
-        data = self.cache.year_bars(year, bar_minutes)
+        data = _year_not_stored_yet(self.cache.year_bars(year, bar_minutes), year)
         if self.session is None or self.session.year != int(year) or \
                 not (self.bars or self.fund_bars or self.keep_only is not None):
             return data

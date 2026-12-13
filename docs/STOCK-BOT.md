@@ -81,7 +81,10 @@ left mid-commit.
 
 - **History**: the research caches (`data/cache/stocks/daily`, `daily_all`, `bars15`) end on 2026-11-27. Every later
   session's complete data lives in the bot's own cache, `var/stockbot/cache/` (same file formats), filled by `REFRESH`
-  from Alpaca. The research caches are never written by the bot.
+  from Alpaca. The research caches are never written by the bot. A year after theirs in which no fund's bars are
+  stored yet (2027 until the `REFRESH` of 2027-01-04) holds every fund with no bars, as any day does before its
+  `REFRESH`: so the decisions of 2026-12-24 to 2026-12-31, whose five sessions ahead reach 2027, and the decision and
+  close of 2027-01-04 build their panels (`research/drafts/d09-year-end/NOTE.md`).
 - **Today**: at `DECIDE`, today's 15-minute bars up to 15:30 (only bars that END by 15:30, so the free feed's 15-minute
   delay is respected) for every key the rules need and for the funds `ref` needs, plus today's official open. Fields the
   decision may not read (`C`, `H`, `L`, `V`, `VW`, `day` of today, bars after 15:30) are NaN in the live panel; the rules'

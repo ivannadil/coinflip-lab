@@ -428,6 +428,24 @@ entries:
     note: 'For a session the owner watches, after his finals: it touches the shadow book''s code. The regression test is
       in the suite now, marked xfail(strict=True); the paper stage''s blind test T22 has its last step split out the
       same way (tests/test_d09_paper_spec_book.py::test_T22_b_...).'
+  - id: B036
+    lane: fix
+    opened: '2026-12-12'
+    source: a spec writer's reading of the code, then reproduced by test in a side session on a copy of the data
+      (research/drafts/d09-year-end/NOTE.md), before it ever happened
+    what_went_wrong: 'A decision panel runs five sessions past its day, and the panel builder asks every fund for a
+      file of every year on the panel. No fund has a 2027 file until the REFRESH of 2027-01-04, so the decisions of
+      2026-12-24, 12-28, 12-29, 12-30, 12-31 and 2027-01-04 could not build their panels (MissingStockData) and failed
+      closed, and the CLOSE_BOOK of 2027-01-04 raised until that evening''s REFRESH stored the day.'
+    one_change: A year after the research caches' last one in which no fund's bars are stored yet holds every fund
+      with no bars, as every day already does before its own REFRESH (qlab.stockbot.feed._year_not_stored_yet, read
+      in LiveSource.year_bars). What the rule buys and sells on correct data does not change.
+    touches: [code:qlab/stockbot/feed.py]
+    test: tests/test_d09_year_end.py::test_the_decisions_whose_five_sessions_ahead_reach_2027_build
+    status: fixed
+    closed: '2026-12-12'
+    note: On branch d09-year-end, fixed on main once merged (the owner's yes); the merge must come before the decision
+      of 2026-12-24, an early close (12:47 New York, 09:47 Pacific).
   # ------------------------------------------------------------------------------------------------ watch
   - id: W001
     lane: watch
