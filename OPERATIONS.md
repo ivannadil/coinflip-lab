@@ -137,7 +137,7 @@ desktop app, next to your other tasks, and each run shows up as its own session 
 | Task | When (Pacific) | What it does |
 |---|---|---|
 | `coinflip-morning-check` | weekdays about 05:45 (08:45 New York) | follows `prompts/morning-check.md`: one `Q status`, a comparison with the last daily report, one note |
-| `coinflip-evening-review` | weekdays about 13:25 (16:25 New York) | follows `prompts/evening-review.md`: `Q status`, today's report, `Q monitor`, `Q optionsbot status` and the options bot's messages of the day (since 2026-12-05), one note |
+| `coinflip-evening-review` | weekdays about 13:25 (16:25 New York) | follows `prompts/evening-review.md`: `Q status`, today's report, `Q monitor`, `Q optionsbot status` and the options bot's messages of the day (since 2026-12-05), and `Q stackbot status --line` (once the lead applies `research/drafts/stack-2/EVENING-STEP.md` at the stack bot's merge), one note |
 | `coinflip-weekly-research` | Saturdays about 10:00 | follows `prompts/weekly-research.md`: the research sprint, up to about two and a half hours |
 
 Things to know about all three:
@@ -235,6 +235,41 @@ A then counts its peak from that day; rule C keeps the whole record.
 Backups: the nightly backup (docs/BACKUPS.md) copies `var/optionsbot/state.db` once it exists (from the bot's first
 run). The inputs folder (`var/optionsbot/inputs/`, the decisions' stored quotes) is not in it; copy it by hand while no
 options-bot run holds `var/optionsbot/lock`.
+
+## The stack bot (shadow, card H043)
+
+`docs/STACK-BOT.md` is its page. Paper and shadow only: it keeps two pretend $10,000 books, the card's long-short stack
+and a coin-flip control, has no order code and sends nothing (no Discord message, not even on failure). It runs in its
+own process, which the tick starts after a session's close (16:17 New York; 13:17 on an early close) and never from 100
+minutes before an open to 17 minutes after the close. Its files are in `var/stackbot/`, its log in
+`var/logs/stackbot.log`. It reads Alpaca's market data with the paper keys already stored (stock bars, USO and UUP) and
+the lab's stored fund files and ^IRX, nothing else. It is built switched off (`enabled: false`); the lead switches it on
+after the merge checks.
+
+**Check.** `Q stackbot status --line` is the one line the evening review copies; `Q stackbot status` shows everything
+(the config and its seal, both books, the sleeves, the next open, the self-checks, the data, kill levels, restatements,
+the last runs and incidents). `tail var/logs/stackbot.log` shows one line per run.
+
+**Stop.**
+- Move `config/stackbot.yaml` aside (`mv config/stackbot.yaml config/stackbot.yaml.off`) or set `enabled: false`. The
+  tick then starts nothing and creates nothing; the ledger and the cache stay as they are. Put it back to resume: missed
+  decisions are skipped (never made late) and the books catch up from the official prices.
+- A run in progress finishes on its own within 25 minutes (its alarm).
+- Kill levels and the twelve-month notice only raise a WARNING for a review: nothing suspends the bot.
+
+**Recover.**
+| Symptom on the line | What the bot did | What to do |
+|---|---|---|
+| "ERROR: no decision: missed (...)" or "... its inputs were still incomplete ..." | no decision; the sleeve keeps its previous one; the session is not clean | nothing; check the Mac's sleep, or the fund tick's refresh of the stored files |
+| "ERROR: not booked (...)" | waits; retries at each tick (five tries, then every 20 minutes) | a data problem clears itself; a long one needs a look at Alpaca or the stored files |
+| "no decision: the card file differs ..." or "... the rule code changed ..." | no new decisions until fixed; the books carry on | restore the card or the code from git; a changed rule is a new card, never a silent re-seal |
+| "self-check: ..." or "a restatement ... could not be explained" | an incident; the session not clean | a bug until shown otherwise: read the incident (`var/stackbot/state.db`, tables `incidents` and `checks`) |
+| "a run ... died" or "hung and was stopped" | the next run continues | read `var/logs/stackbot.log` |
+| "its ledger could not be read" | nothing decided or booked | keep a copy of `var/stackbot/state.db`; restore a copy, or rebuild the books as `docs/STACK-BOT.md` section 10 says |
+
+Backups: the stack bot's ledger is not in the nightly backup yet. Adding it (`OPTIONAL_LEDGERS["stackbot-state.db"]` in
+`qlab/backup.py`) needs the owner's yes. Until then, copy `var/stackbot/state.db` by hand while no stack-bot run holds
+`var/stackbot/lock`.
 
 ## The stock bot's paper stage (D09)
 

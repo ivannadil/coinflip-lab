@@ -968,6 +968,27 @@ def _options_bot(rt: Runtime, now: pd.Timestamp, out: dict) -> None:
         out["optionsbot"] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
 
 
+STACK_BOT = None            # tests replace it with a callable (now) -> dict; None: qlab.stackbot's hook
+
+
+def _stack_bot(rt: Runtime, now: pd.Timestamp, out: dict) -> None:
+    """Stack 2's shadow bot (qlab/stackbot, docs/STACK-BOT.md), right after the options bot: when its run is due,
+    start its own process (qlab.stackbot.runner: its own lock and time budget) and return at once. It sends nothing
+    and writes nothing of the fund side's: a failure here is logged to the tick's log and kept in `out` only."""
+    if rt.paths.sandbox and STACK_BOT is None:
+        return                      # replays and tests of the fund tick never touch the stack bot's ledger
+    try:
+        if STACK_BOT is not None:
+            res = STACK_BOT(now)
+        else:
+            from ..stackbot.runner import launch
+            res = launch(now)
+        out["stackbot"] = res
+    except Exception as exc:  # noqa: BLE001 - the stack bot must never take the fund tick down
+        rt.log.exception("stack bot failed")
+        out["stackbot"] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
+
+
 def _check_speed(rt: Runtime, out: dict, started: float) -> None:
     """Warn, at most once a day, when one run took minutes: the scheduler starts no other run meanwhile."""
     took = max(0.0, time.time() - started)
@@ -1003,11 +1024,13 @@ def tick(now=None, *, paths: Paths | None = None, settings: Settings | None = No
                     out = _tick_locked(rt, _as_ny(now))
                     _stock_bot(rt, _as_ny(now), out)
                     _options_bot(rt, _as_ny(now), out)
+                    _stack_bot(rt, _as_ny(now), out)
                     return out
                 out = _tick_locked(rt, _wall_clock(), clock=_wall_clock)
                 _check_speed(rt, out, started)          # the fund bots' own time; the stock bot's comes after
                 _stock_bot(rt, _wall_clock(), out)
                 _options_bot(rt, _wall_clock(), out)
+                _stack_bot(rt, _wall_clock(), out)
                 return out
             finally:
                 rt.close()

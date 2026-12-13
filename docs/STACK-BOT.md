@@ -1,0 +1,193 @@
+# The stack bot (card H043, "Stack 2"): an operator's page
+
+Written 2026-12-12 for the build of `research/drafts/stack-2/BOT-SPEC.md` and the lead's decisions on it
+(`research/drafts/stack-2/BOT-SPEC-DECISIONS.md`). **Paper only, shadow only.** The bot records decisions and books of
+pretend money. It cannot place an order: it has no order code and no notifier, and its only network path is the data
+fence (`qlab/data/minute.py`, through D09's feed functions), which refuses every trading path and host. It sends
+nothing anywhere: its one daily line reaches the evening review through `qlab stackbot status --line`. The card is
+labelled **UNPROVEN** unless `var/lab.db` says it passed its gates; only its research record can change that.
+
+The rules come from the card, `research/hypotheses/H043-long-short-stock-stack.md`. Where this page and the card
+differ, the card wins; where it and the decisions page differ, the decisions page wins. The build's own readings are in
+`research/drafts/stack-2/BOT-BUILD-NOTES.md`.
+
+## 1. What it is
+
+Two books of pretend money, $10,000 each:
+
+| Book | What it holds |
+|---|---|
+| `stack` (the card's book) | The card's nine sleeves (SP06, SP11, SP12, SP19, SP27, SE05, N1, N3 monthly; N2 weekly), each long-short and beta-neutral at 1/9 of capital, netted into one book with the card's band, cap, Rule 201 and stopped-trading rules (R5 to R9) |
+| `control` | One coin-flip twin of the whole stack, drawn live: each real spell (a key's run in a sleeve's leg) is matched by a random key from the same choice set, held for exactly as long as the real spell; sizing, netting, costs and every rule are the book's |
+
+Positions are signed weights of each book's equity, shown as fractional shares. The arithmetic is the research
+engine's (`qlab.stocks.ls_engine.run_ls`), applied forward: per side max(0.15 bp, the key's half-spread) + 0.35 bp at
+the opening auction, a 1% a year borrow fee and no interest on short-sale cash (calendar days / 360, at night),
+dividends paid by shorts through total-return nights.
+
+**The control's one difference from the card's G3 twin**: its draw checks eligibility only at the spell's start (the
+choice set at that decision, minus what the control's same sleeve holds at the previous decision or at this one),
+because a live spell's length is not known yet. So a control key can leave the choice set during a spell and is held
+until the real spell ends. One generator, `numpy.random.default_rng([43, 3])`, serves the whole life; its state is
+stored before and after each decision day's draws.
+
+## 2. The day (New York time; the exchange calendar decides sessions and early closes)
+
+| Time (full day / early close) | What |
+|---|---|
+| 07:50 / 07:50 | The last moment a run may start before the open, and the decision deadline of the previous session |
+| 09:30 | Open: the queued orders "fill" at the official open, booked in the evening from the daily bar's `o` |
+| 16:00 / 13:00 | Close |
+| 16:10 / 13:10 | The fund tick refreshes the stored Yahoo fund files and ^IRX |
+| **16:17 / 13:17** | **The run of the session is due**; the tick starts it within two minutes; it usually takes under a minute |
+| 16:25 | The evening review reads `qlab stackbot status --line` |
+| 16:55 / 13:55 | The fund cutoff: a decision still missing a fund input is FAILED |
+
+- **No run starts** from 100 minutes before an open to 17 minutes after the close of a session. So it never works during
+  market hours or next to another bot's order window. Runs, retries and catch-up happen in the evening, the night and
+  the early morning.
+- **One run per session does, in order:** store the day's data; on a decision day (a month's last session: the eight
+  monthly sleeves; a week's last session: N2) decide on data up to the close, store the decision's inputs, draw the
+  control, and replay both from the stored file; book every session not yet booked (yesterday's queue filled at the
+  official open, both books marked to the official close); queue the next open's changes; run the self-checks.
+- **A missed decision is never made late.** No run before the deadline: SKIPPED. A run tried with incomplete inputs:
+  FAILED (and at the fund cutoff when a fund input is missing). The sleeve keeps its previous decision ("carries") and
+  the session is not clean.
+- **Catch-up.** After a sleep the next run books every missed session from the official prices, oldest first. A session
+  booked after the next session's open is not clean.
+- **The first run** is after the close of the first session on or after `start` (`2026-12-15`). It makes the decisions
+  in force (the latest month-end's and the latest week-end's), books nothing, and the first open after it buys every
+  position in force (with its entry cost; no night).
+- **The year boundary** works: a year with no stored bars yet is an empty year in the bot's panel source.
+
+## 3. Data (criterion (f) only; no new source)
+
+| What | From |
+|---|---|
+| Stock daily bars (raw, split-, dividend- and all-adjusted) and stock and fund 15-minute bars | Alpaca, through D09's feed functions, into `var/stackbot/cache` |
+| Corporate actions | derived from the adjusted closes; never asked for |
+| SPY, IEF, HYG, GLD and the nine sector funds | the lab's stored files `data/cache/daily/<SYMBOL>.csv.gz` (read only) |
+| USO and UUP | Alpaca's daily bars, into `var/stackbot/funds/` |
+| ^IRX | the lab's stored file and its manifest entry (read only) |
+| The top 200 | `top200.csv`, then the bot's own `var/stackbot/top200_live.csv` (ranked on month-ends with D09's ranking code) |
+
+A run asks Alpaca for about 14 requests on an ordinary day and about 25 on a month-end or the first run (100 tickers a
+request, paged). The bot never reads D09's files (`var/stockbot/`) and never writes `data/cache/`.
+
+**Inputs needed to book a session**: the cache holds it complete; at most 2% of the wanted stocks lack a daily bar (the
+rest carry, as halts); ^IRX refreshed after the previous close; the data assembled. **To decide**, also: all 15 signal
+funds have the session (the stored files' row, Alpaca's USO and UUP bar), on a month-end the next month's top-200 list,
+the next session blank, the config sound, and on a week-end the share-basis check of the sector funds' volume (a
+failure there fails N2 only).
+
+## 4. The books in one session
+
+    night_net = sum H- x night - L- x rfn - borrow      E_open  = E_prev x (1 + night_net + rfn)
+    day_net   = sum H  x day   - trading cost            E_close = E_open x (1 + day_net)
+
+`H-` is held over the night, `H` over the day, `L-` the long side, `rfn = rf(s-1) x c(s) / 360` with c(s) calendar days.
+The bot books these from `run_ls` and checks them every night against the same formulas written out by hand. Fills: for
+every key whose weight changes, `value = |change| x E_open`, `shares = value / official open`, the rate and the cost.
+Shares shown at a close are re-stated from the weight. **Restatements**: every run recomputes both books' whole paths;
+a difference from what was booked (a stopped stock found five sessions late, revised data) is booked as an adjustment
+to the next session's starting equity, with its cause (`stopped trading`, `data revised`, or `unexplained`, which makes
+the session not clean). Booked rows are never edited.
+
+## 5. Self-checks and the clean count
+
+- **Exact replay** (each decision, same run): the stored inputs' sha256, the decision again on them with a new instance
+  of the rules, and the control's draws again from the stored generator state.
+- **Stored replay** (the next run): the decision's window rebuilt from the cache as it now stands. Equal data must give
+  equal decisions (otherwise a bug); revised data are an incident in the watch lane.
+- **Reconciliation** and **engine identity** of every booked session of both books.
+- **Revisions**: each booked session's day file (`var/stackbot/days/`) against the next run's data.
+- **Vendor check**: USO and UUP, Alpaca against the stored Yahoo files (99% of days within 50 bp on the close and 10 bp
+  on the return). Shown in status; never stops a decision.
+- **Clean session**: booked before the next open; its decision (if any) made with complete inputs before the deadline;
+  every replay, reconciliation and engine check passed; no unexplained restatement; the config sound at its run.
+- **Kill levels** (from the counted run's `prelock.json`, `drawdown_1y` p95 and p99, once it exists) and **the
+  twelve-month notice** (behind the control at 12 month-ends running) raise a WARNING on the line for a review. They
+  never stop the bot and never change a rule.
+
+## 6. The line and the status
+
+`Q stackbot status --line` prints exactly one line, for example:
+
+    Stack 2 [SHADOW, UNPROVEN] 2026-12-17: 78 long / 74 short (gross 61%); today +0.12% (control -0.05%); since start +0.8% vs control +0.3% (since 2026-12-16).
+
+It says `ERROR: <reason>` when the session is not clean (a missed or failed decision, a self-check that differed, an
+unexplained restatement, a config problem) or not booked, `rebalances at the open of <date>` on a decision day, and
+`WARNING: ...` for a kill level or the notice. It writes nothing, downloads nothing and exits 0 even for an ERROR.
+`Q stackbot status` prints the full state: the config and its seal, the first run, both books, costs, each sleeve's
+last decision, the next open's queue, the self-checks, the data, kill levels, the notice, restatements, the control's
+draws, the last runs and incidents.
+
+## 7. The ledger and the files (`var/stackbot/`)
+
+| Path | What |
+|---|---|
+| `state.db` | the ledger (SQLite): decisions and legs, control spells and generator states, held weights, fills, marks, positions, queue, blocked changes, restatements, stops, checks, incidents, flags |
+| `cache/` | the bot's Alpaca downloads (D09's layout) |
+| `funds/` | USO's and UUP's daily bars |
+| `days/<date>.csv.gz` | each booked session's data as the bot booked it |
+| `inputs/<date>.npz` | each decision's window (the last 20 decision days are kept) |
+| `top200_live.csv` | its own monthly top-200 lists |
+| `lock`, `last_start.json`, `last_finish.json` | its run's lock and run files |
+
+Its log is `var/logs/stackbot.log`, one line per run. The ledger is not in the nightly backup yet (that needs the
+owner's yes; see `OPERATIONS.md`).
+
+## 8. Its own process
+
+The fund tick (`qlab/live/tick.py`, every 2 minutes) calls `_stack_bot` right after the options bot. It looks,
+read-only, at whether a run is due and, if so, starts `qlab stackbot tick` as its own process and returns at once. That
+process takes `var/stackbot/lock`, starts no step after 10 minutes (the next run continues), is stopped after 25, and a
+later tick kills a run stuck for 30 minutes of awake time (only if it really is a stack-bot run). A failure is logged in
+the tick's log and the stack bot's ledger and shows on the line; it never fails or delays the fund bots, D09 or the
+options bot, and it sends no Discord message.
+
+## 9. Commands (`Q` = `.venv/bin/python -m qlab.cli`)
+
+    Q stackbot status                 # the full state; reads only
+    Q stackbot status --line          # one line; reads only; what the evening review copies
+    Q stackbot tick                   # one run of whatever is due (the fund tick starts it)
+    Q stackbot run --dry-run [--as-of "YYYY-MM-DD HH:MM"] [--no-download] [--positions-only] [--ledger PATH]
+                                      # on copies of its files, removed afterwards: prints what it would record
+    Q stackbot seal                   # prints the behaviour fingerprint and the card's sha256; writes nothing
+
+`--positions-only` is required for an `--as-of` on or before 2026-11-27: no return of the card is ever computed on its
+research or lockbox data. `--no-download` reads only stored data.
+
+## 10. Stop, resume, recover
+
+- **Stop**: `mv config/stackbot.yaml config/stackbot.yaml.off` (or `enabled: false`). The tick then starts nothing and
+  creates nothing; the line says "stopped". **Resume**: put it back. Missed decisions are never made late; the books
+  catch up from the official prices.
+- **"no decision: ... differs from the sealed one" / "the rule code changed"**: the bot makes no decision until a
+  reviewed commit restores the card or the code. A changed rule is a new card, never a re-seal.
+- **"not booked (...)"**: the data are incomplete; the bot retries at every tick for five tries, then every 20 minutes,
+  and catches up when the data are there.
+- **"a restatement ... could not be explained"** or **"self-check: ..."**: a bug until shown otherwise; read the
+  incident (`incidents` and `checks` tables).
+- **"its ledger could not be read"**: keep a copy of `var/stackbot/state.db` and restore the latest copy if one exists.
+- **The ledger is lost** and no copy exists: the books are rebuilt from the stored data. Stop the bot, move the damaged
+  folder aside, and replay every session from the first run on the stored data into a fresh folder (the same rules,
+  the same control seed, the same order of draws, so the same decisions and books, except where data were revised
+  after a decision):
+
+      .venv/bin/python - <<'PY'
+      import pandas as pd
+      from qlab import cal
+      from qlab.stackbot import bot, clock, config, data
+      cfg = config.load()
+      b = bot.StackBot(cfg, "var/stackbot.rebuilt", data.StoredProvider(own_funds=True))
+      for s in cal.sessions("2026-12-15", pd.Timestamp.now().normalize()):   # from the first run's session
+          if clock.run_time(s) < pd.Timestamp.now(tz="America/New_York"):
+              b.run(clock.run_time(s) + pd.Timedelta(minutes=1))
+      b.close()
+      PY
+
+  First copy `cache/`, `funds/` and `top200_live.csv` from the old folder into `var/stackbot.rebuilt/`. Decisions the
+  live bot missed (SKIPPED or FAILED; each is a line in `var/logs/stackbot.log`) must be skipped in the replay too:
+  run those sessions after their deadline instead. Then compare with the log and the day files, and move the rebuilt
+  folder into place.
