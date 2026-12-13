@@ -1087,3 +1087,36 @@ ledger stays at 236 counted trials, 8 looks).
   stops by its Tombstone: no second long-short stock stack, no lockbox look.
 - **The shadow bot** is being built and reviewed. As the owner asked, it will run the card's frozen rules in shadow,
   labelled UNPROVEN. It merges only after D09's first paper CHECK on Monday, or on Tuesday morning.
+
+## 2026-12-13 (morning): Stack 3 chosen by a written score and carded (H044, the Halloween effect on five equity funds)
+
+- **What the owner asked** (`research/drafts/stack-3/APPROVED.md`):
+  - Stack 3, tested today, start to finish;
+  - "the highest HONEST chance of passing the lab's gates", chosen before any return is computed;
+  - if the best candidate needs data the lab lacks, stop and say what it needs.
+- **The deciding fact: gate G9.** From the ledger's own trial Sharpe ratios and `stats.dsr`
+  (`research/drafts/stack-3/power/g9_hurdle.out.txt`):
+  - on the five years of stock data (2017-2021), G9 needs a yearly Sharpe of 1.27 to 1.70, depending on the family;
+  - on fund windows of 20 to 29 years it needs 0.53 to 0.90.
+
+  Long-only stock portfolios are expected near 0.4 to 0.6, so every stock candidate scores under 1%.
+- **Eight candidates scored** on evidence after publication, edge after costs, data held and power (the card's notes).
+  - Best that the lab can test: **the Halloween effect** (own equity funds November to April, cash May to October), at
+    about 3%.
+  - Its only rival is a slow stock anomaly over a long survivorship-free history, at about 3-5%. That needs pre-2016
+    stock prices the lab does not have, and it is not clearly better.
+  - Dividend month (SE05) and low volatility (SP19) were ruled out as fair picks: their 2017-2021 results were seen
+    as H043 sleeves.
+- **The card, H044** (b7f48dd), committed before any data run:
+  - SPY, DIA, QQQ, IWM and EFA at 1/5 each, every session from November to April; cash otherwise;
+  - scored 2001-08-27 to 2021-12-31 (EFA's first close; 20 full seasons and November-December 2021; 105 trades);
+  - gates v2, the standard time-shift twins, family calendar_behavioural (G9 bar: Sharpe 0.72);
+  - neighbours: EEM added, SPY only, October-April, November-March;
+  - its own noise test before the counted run;
+  - Tombstone: if it fails, Stack 3 stops.
+- **Power** (simulated on made-up prices at the papers' 37-country size; `power/h044_power.out.txt`):
+  - G3 passes about 30% of the time, G9 13%, both 8%;
+  - with no effect, 0.7%.
+- **Data read:** only fund start dates, session counts and coverage of closes. No lab return was computed.
+- **Slots and build:** the card takes a slot of the 12-19 sprint, which may now start at most four cards. Build
+  contract e21602c; builder and blind tester started in separate worktrees.
