@@ -8,7 +8,7 @@
 enabled: false
 card: H043
 card_path: research/hypotheses/H043-long-short-stock-stack.md
-card_sha256: 57c81ce74455eaafbdd345e7e998f8e87c49f0d7ade4b602185a4be5db73430d   # the card as amended (Amendment 1, 953c224)
+card_sha256: 1024699afda4aac77764856cda5b0d03f164c17e7373fc2355d80ce6ce36ae22   # the card as amended (Amendments 1 and 2, 953c224 and 5eb4f69)
 strategy: ls_stock_stack          # params are read from the card's YAML header, never from this file
 start: 2026-12-15                 # the earliest session the first run may be for; Monday 2026-12-14 stays D09's
 capital: 10000.0                  # each book
