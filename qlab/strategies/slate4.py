@@ -235,3 +235,5 @@ _inc.REGISTRY.update({cls.name: cls for cls in SLATE4})
 
 # Stack 1 (card H042) registers its class when imported; importing it from here keeps every import order working.
 from . import stack1  # noqa: E402,F401
+# Stack 2 (card H043) registers ls_stock_stack the same way.
+from . import stack2  # noqa: E402,F401
