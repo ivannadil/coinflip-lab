@@ -502,10 +502,16 @@ apply wherever the card is silent.
     and XLY.
   - P_f(s) = `adj_close`; r_f(s) = P_f(s) / P_f(s-1) - 1; x_f(s) = r_f(s) - rfn(s); R_f(a, b) = P_f(b) / P_f(a) - 1.
   - XR_f(a, b) = R_f(a, b) - RF(a, b), where RF(a, b) is the compounded cash of H042's R1.
-  - **Volume check (bank B001).** The build checks that each sector fund's stored volume is on one share basis across
-    every split in its `split` column. Before 2022 the only one is XLF on 2016-09-19. The test: the 26-week volume
-    average must not jump by about the split ratio there. If the check fails, the build stops and reports a data fix.
-    No rule changes.
+  - **Volume check (bank B001; amended 2026-12-12 before any result, see "Amendment 1").** For every split in the
+    `split` column of a fund whose volume a rule reads (the nine sector SPDRs, read by N2), before 2022:
+    - compare the stored daily volume with Alpaca's raw daily volume (the sum of the held one-minute bars) over the
+      20 sessions before the event and the 20 sessions from it on;
+    - the median stored/raw ratio before and after must agree within 15% (|ln(before / after)| <= ln 1.15);
+    - if they do not, divide the stored volume before the event by the recorded ratio and check again;
+    - if they still do not, the build stops and reports a data fix. No rule changes.
+  - **Correction XLF 2016-09-19.** Yahoo booked the XLRE share distribution of that day as a 1.231 split and scaled
+    XLF's earlier volumes by it (stored/raw 1.34 before, 1.05 after). XLF's stored volume on sessions before
+    2016-09-19 is divided by 1.231. The stored file is not edited.
 - **Sector.** The panel's `sector` (0 to 8 for XLB, XLE, XLF, XLI, XLK, XLP, XLU, XLV, XLY; -1 for none) is read on
   the decision session. A key with sector -1 has no sector.
 - **The 252-session window, W(d).**
@@ -1190,3 +1196,17 @@ Choices 1, 14, 20, 23 and 34 were then updated for the lead's decisions, and 35 
       high-beta leg).
     - D09's lessons and bank entry R003 did not set it, so none of their data is spent for this card, and the window
       stays.
+
+## Amendment 1 (2026-12-12, before any data run of this card)
+
+- **What changed:** R1's volume check (bank B001) and a correction to XLF's stored volume. Nothing else.
+- **Why:**
+  - The card as first committed (23ce770) compared 26-week volume averages across XLF's 2016-09-19 event. The
+    builder found that the check fails, and that it would fail even on correct data, because XLF's real trading
+    volume rose about 75% between those windows.
+  - Comparing with Alpaca's raw one-minute volumes found the actual fault: stored/raw is 1.34 before the event and
+    1.05 after. Yahoo had scaled earlier volumes by the 1.231 it booked for the XLRE distribution.
+  - The check now compares the stored volume with that independent count, and the correction is written in R1.
+- **What was seen first:** only data checks (volumes and their ratios), as R1 asks. No return, cost, twin or gate
+  of this card, its sleeves or neighbours had been computed.
+
