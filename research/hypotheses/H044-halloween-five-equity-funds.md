@@ -385,3 +385,27 @@ is about 3%. (These are simulations on made-up prices with the papers' figures; 
   knows something of how markets moved in 2001-2021. That knowledge was not used to choose, and the scoring was done
   on (a) to (d) as written. This is the lab's standing limit (PROJECT_STATUS, Known limitations): only the lockbox and
   live data are fully clean.
+
+## Amendment 1 (2026-12-13, at the build, before any data run of this card)
+
+The builder and the blind tester read the card apart and reached the same readings. None of them changes the
+baseline's positions, window, costs, twins or gates. They are written here so that no one has to reconstruct them.
+
+1. **A window that starts inside the season holds from its first session.** R3's in-season rule applies to every
+   session of each run's own window.
+   - R2's "nothing is held before the first November session in the window" describes the baseline's window, whose
+     first session (2001-08-27) is out of season.
+   - So the SPY-only neighbour, scored from 1993-01-29, holds that season's rest through 1993-04-30. The EEM-added
+     neighbour, from 2003-04-14, holds through 2003-04-30.
+   - The first night of a window has no return in its panel, so the engine sets those weights to zero: 1 for SPY-only
+     and 6 for EEM-added. This is research/CONVENTIONS.md's first-session rule, so R5's nonzero count is explained.
+   - The baseline has no zeroed weight.
+2. **The October-to-April neighbour holds from 2001-10-01**, by its own months. October 2001 is inside the baseline's
+   window.
+3. **The noise test's twins use seed 3 for every chance rule**, as the counted run's twins do (`runner.twins`), so the
+   noise test calibrates exactly the G3 the counted run will use.
+4. **G9's family count in the noise test** is every non-lockbox trial in calendar_behavioural, plus 5 (the card's own
+   trials at its counted run), as `run_prelock` counts them.
+5. **Only a run that records its ledger row writes the official noise file.** `noise_test_h044.json`, the file the
+   counted run waits for, comes only from an official run that also records its ledger verdict row. A direct call that
+   does not record writes under another name. This closes a gap the builder found.

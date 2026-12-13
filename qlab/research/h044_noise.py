@@ -73,6 +73,7 @@ HYP_ID = "NOISE-H044"
 STAGE = "noise_test"
 NAME = "noise_test_h044"                # = runner.H044_NOISE_REPORT
 CARD_ID = "H044"
+UNRECORDED = f"{NAME}_unrecorded"      # the official setting run without its ledger row (Amendment 1 item 5)
 N_RULES = 200
 N_TWINS = 2000
 LIMIT = 0.05
@@ -311,8 +312,13 @@ def run(n: int = N_RULES, n_twins: int = N_TWINS, record: bool = True, out_dir: 
     out_dir (default research/reports) holds the result and, on committed code, the saved chance rules."""
     n, n_twins = _count("n", n), _count("n_twins", n_twins)
     name = report_name(n, n_twins)
-    official = name == NAME
-    record = bool(record) and official
+    # Card H044, Amendment 1 item 5: only a run that records its ledger verdict row writes the official file
+    # (noise_test_h044.json, the one the counted run waits for); the official setting without recording is named
+    # UNRECORDED and is not official.
+    official = name == NAME and bool(record)
+    if name == NAME and not official:
+        name = UNRECORDED
+    record = official
     card = card_setup()
     code_sha = cards.code_sha()
     pinned = not (code_sha.endswith("-dirty") or code_sha.startswith("nogit"))
@@ -412,9 +418,15 @@ NAMES = {"G1": "Enough history (60 trades, 10 years)", "G2": "Positive after cos
 
 
 def markdown(r: dict) -> str:
-    trial = ([] if r.get("official", True) else
-             [f"**Not the official run:** a trial setting ({r['n']} chance rules, {r['n_twins']} twins each; the "
-              f"official run is {N_RULES} and {N_TWINS}). Nothing from it is written to the ledger.", ""])
+    if r.get("official", True):
+        trial = []
+    elif r.get("name") == UNRECORDED:
+        trial = [f"**Not the official run:** the official setting ({r['n']} chance rules, {r['n_twins']} twins each) "
+                 "run without recording its ledger row, so the counted run does not accept it (card H044, Amendment "
+                 "1). Nothing from it is written to the ledger.", ""]
+    else:
+        trial = [f"**Not the official run:** a trial setting ({r['n']} chance rules, {r['n_twins']} twins each; the "
+                 f"official run is {N_RULES} and {N_TWINS}). Nothing from it is written to the ledger.", ""]
     w, fam = r.get("window") or {}, r.get("g9_family") or {}
     funds = r.get("funds") or []
     L = ["# The noise test of card H044 (gates v2)", "", *trial,

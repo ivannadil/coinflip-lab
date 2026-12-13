@@ -860,7 +860,7 @@ RESULT_WORDS = ("mean", "sharpe", "sr_daily", "t_hac", "tstat", "p_value", "twin
                 "return", "excess", "vol")
 
 
-def check_output(out: dict, n: int, n_twins: int, state) -> dict:
+def check_output(out: dict, n: int, n_twins: int, state, record: bool = True) -> dict:
     """The contract's output, internally consistent; returns the per-gate shares."""
     for key in ("n", "n_twins", "passed_all", "share_all", "limit", "ok", "official", "run_at", "code_sha",
                 "data_fingerprint", "name", "rows"):
@@ -883,8 +883,12 @@ def check_output(out: dict, n: int, n_twins: int, state) -> dict:
     shares = spec.gate_shares(out)
     for g in spec.SIX:
         assert spec.isclose(shares[g], sum(p[g] for p in passes) / n), g
-    assert bool(out["official"]) == ((n, n_twins) == (200, 2000))
-    assert out["name"] == ("noise_test_h044" if out["official"] else f"noise_test_h044_n{n}_t{n_twins}")
+    # card H044 Amendment 1 item 5 (after the build): only a run that records is official; the official setting
+    # without recording is named noise_test_h044_unrecorded
+    setting = (n, n_twins) == (200, 2000)
+    assert bool(out["official"]) == (setting and record)
+    assert out["name"] == ("noise_test_h044" if out["official"] else "noise_test_h044_unrecorded" if setting
+                           else f"noise_test_h044_n{n}_t{n_twins}")
     assert out["code_sha"] == "abc1234" and isinstance(out["run_at"], str) and out["run_at"]
     assert isinstance(out["data_fingerprint"], str) and out["data_fingerprint"]
     for ext in ("json", "md"):
@@ -982,8 +986,10 @@ def test_K_official_at_200_rules_and_2000_twins_one_verdict_row_and_never_a_tria
 def test_K_the_official_setting_without_recording_writes_nothing_to_the_ledger(noise_lab):
     noise_lab.world = world("short")
     out = noise_lab.h.run(n=200, n_twins=2000, record=False, out_dir=noise_lab.out)
-    check_output(out, 200, 2000, noise_lab)
-    assert out["official"] is True and out["name"] == "noise_test_h044"
+    check_output(out, 200, 2000, noise_lab, record=False)
+    # Amendment 1 item 5: not official, and never the file the counted run waits for
+    assert out["official"] is False and out["name"] == "noise_test_h044_unrecorded"
+    assert not (noise_lab.out / "noise_test_h044.json").exists()
     assert _ledger_rows(noise_lab) == ([], TRIALS_IN_MADE_UP_LEDGER)
 
 

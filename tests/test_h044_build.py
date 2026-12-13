@@ -526,7 +526,10 @@ def test_the_official_setting_without_record_writes_no_verdict(lab, monkeypatch)
     monkeypatch.setattr(h044_noise, "N_RULES", 2)
     monkeypatch.setattr(h044_noise, "N_TWINS", 30)
     out = h044_noise.run(n=2, n_twins=30, record=False, out_dir=lab.out, verbose=False)
-    assert out["official"] and out["name"] == "noise_test_h044" and verdicts(lab.tmp) == ([], len(FAMILY))
+    # card H044 Amendment 1 item 5: the official setting without recording is not official, and never writes the
+    # file the counted run waits for
+    assert not out["official"] and out["name"] == "noise_test_h044_unrecorded"
+    assert not (lab.out / "noise_test_h044.json").exists() and verdicts(lab.tmp) == ([], len(FAMILY))
 
 
 def test_the_setup_is_the_cards_own(lab, monkeypatch):
