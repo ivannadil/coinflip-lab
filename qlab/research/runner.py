@@ -247,6 +247,30 @@ def check_v2_in_force() -> None:
                             "no-edge strategies); not passed: " + ", ".join(missing))
 
 
+# ------------------------------------------------------------------ card H044: its counted run waits for its noise test
+H044_STRATEGY = "halloween_funds"           # qlab/strategies/stack3.py
+H044_NOISE_REPORT = "noise_test_h044"       # research/reports/<this>.json, the official result of qlab/research/h044_noise.py
+
+
+def check_h044_noise(card: cards.Card) -> None:
+    """Card H044's Tombstone: its one counted run waits for the card's own noise test (`qlab noise-test --h044`: at most
+    5% of 200 chance rules may pass). For a card whose strategy is halloween_funds: PipelineError, raised before anything
+    is recorded, unless research/reports/noise_test_h044.json exists and says ok true and official not false (the
+    official run alone writes that name). Every other card passes untouched."""
+    if card.meta.get("strategy") != H044_STRATEGY:
+        return
+    where = f"research/reports/{H044_NOISE_REPORT}.json"
+    try:
+        rep = json.loads((config.RESEARCH / "reports" / f"{H044_NOISE_REPORT}.json").read_text())
+    except (OSError, ValueError):
+        raise PipelineError(f"{card.id}: the counted run waits for the card's noise test, and {where} has no result: "
+                            "run `qlab noise-test --h044` first (at most 5% of 200 chance rules may pass)") from None
+    got = rep if isinstance(rep, dict) else {}
+    if got.get("ok") is not True or got.get("official") is False:
+        raise PipelineError(f"{card.id}: the card's noise test has not passed: {where} says ok {got.get('ok')!r}, "
+                            f"official {got.get('official', True)!r}; the counted run waits for the owner")
+
+
 def gates_kwargs(gates_version: str) -> dict:
     """The keyword arguments that pass a gate set to a gate function: none for v1, so that a v1 card's call takes
     each function's default (v1) with the arguments it always had (gates.pre_lockbox_stocks(ev, t_hurdle) exactly)."""
@@ -277,6 +301,7 @@ def run_prelock(hyp_id: str, rerun: bool = False) -> dict:
     version = card_gates_version(card)
     if version == "v2":
         check_v2_in_force()                  # before anything is recorded
+    check_h044_noise(card)                   # card H044: its own noise test first; any other card untouched
     con = ledger.connect()
     meta = card.meta
     ledger.upsert_hypothesis(con, hyp_id, meta["title"], meta["family"], str(card.path.relative_to(config.ROOT)))
