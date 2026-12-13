@@ -1,0 +1,73 @@
+before: research/drafts/d09-sale-reason/runs/main-b87f5c7-without-b036.json.gz (code /Users/ishanv/coinflip-lab-d09reason-main, without B036: True)
+after:  research/drafts/d09-sale-reason/runs/branch-d09-sale-reason-without-b036.json.gz (code /Users/ishanv/coinflip-lab-d09reason, without B036: True)
+== session by session
+2026-12-14  byte-identical
+2026-12-15  byte-identical
+2026-12-16  byte-identical
+2026-12-17  byte-identical
+2026-12-18  byte-identical
+2026-12-21  byte-identical
+2026-12-22  byte-identical
+2026-12-23  byte-identical
+2026-12-24  byte-identical
+2026-12-28  byte-identical
+2026-12-29  byte-identical
+2026-12-30  byte-identical
+2026-12-31  byte-identical
+2027-01-04  byte-identical
+2027-01-05  identical but the reason of AXP (sell), GLW (sell), GOOG (sell), KMB (sell), MAR (sell), MO (sell), PLTR (sell), SLB (sell)
+2027-01-06  byte-identical
+2027-01-07  byte-identical
+== every reason that changed
+2027-01-05 rule AXP sell:
+    before: today's data shows the rule left it at an earlier close (the live data then differed); sold now
+    after:  due out at an earlier decision that failed closed; sold at this one
+2027-01-05 rule GLW sell:
+    before: today's data shows the rule left it at an earlier close (the live data then differed); sold now
+    after:  due out at an earlier decision that failed closed; sold at this one
+2027-01-05 rule GOOG sell:
+    before: today's data shows the rule left it at an earlier close (the live data then differed); sold now
+    after:  due out at an earlier decision that failed closed; sold at this one
+2027-01-05 rule KMB sell:
+    before: today's data shows the rule left it at an earlier close (the live data then differed); sold now
+    after:  due out at an earlier decision that failed closed; sold at this one
+2027-01-05 rule MAR sell:
+    before: today's data shows the rule left it at an earlier close (the live data then differed); sold now
+    after:  due out at an earlier decision that failed closed; sold at this one
+2027-01-05 rule MO sell:
+    before: today's data shows the rule left it at an earlier close (the live data then differed); sold now
+    after:  due out at an earlier decision that failed closed; sold at this one
+2027-01-05 rule PLTR sell:
+    before: today's data shows the rule left it at an earlier close (the live data then differed); sold now
+    after:  due out at an earlier decision that failed closed; sold at this one
+2027-01-05 rule SLB sell:
+    before: today's data shows the rule left it at an earlier close (the live data then differed); sold now
+    after:  due out at an earlier decision that failed closed; sold at this one
+== the whole ledgers and paper books
+state_db.alerts: 7 rows, identical
+state_db.costs: 0 rows, identical
+state_db.decisions: 220 rows, identical (reason set aside)
+state_db.fills: 72 rows, identical
+state_db.flags: 5 rows, identical
+state_db.incidents: 1 rows, identical
+state_db.marks: 34 rows, identical
+state_db.messages: 48 rows, identical (reason set aside)
+state_db.phases: 85 rows, identical
+state_db.positions: 16 rows, identical
+state_db.sessions: 17 rows, identical
+state_db.stage_events: 1 rows, identical
+state_db.targets: 384 rows, identical
+paper_db.epochs: 1 rows, identical
+paper_db.events: 251 rows, identical (reason set aside)
+paper_db.fills: 36 rows, identical
+paper_db.marks: 18 rows, identical
+paper_db.meta: 2 rows, identical
+paper_db.mirror_health: 0 rows, identical
+paper_db.mirror_orders: 36 rows, identical
+paper_db.mirror_recon: 0 rows, identical
+paper_db.orders: 36 rows, identical (reason set aside)
+paper_db.parity: 862 rows, identical
+paper_db.positions: 8 rows, identical
+paper_db.positions_eod: 192 rows, identical
+== verdict
+only the reason differs: 8 sale reason(s) changed; every buy, sale, target, fill, mark, session record, phase record, paper order and mirror row is byte-identical

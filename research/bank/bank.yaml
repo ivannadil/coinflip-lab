@@ -446,6 +446,32 @@ entries:
     closed: '2026-12-12'
     note: On branch d09-year-end, fixed on main once merged (the owner's yes); the merge must come before the decision
       of 2026-12-24, an early close (12:47 New York, 09:47 Pacific).
+  - id: B037
+    lane: fix
+    opened: '2026-12-12'
+    source: the whole-bot reproduction of B036 on main 72c2472 (research/drafts/d09-year-end/NOTE.md and
+      runs/main-72c2472.json, 2027-01-05), left there as a follow-up; fixed in a side session
+      (research/drafts/d09-sale-reason/NOTE.md)
+    what_went_wrong: 'When DECIDE cannot build its panel it carries every book (no buys, no sales; StockBot._carry),
+      and the positions that came due that day are sold at the next decision that works. They were sold with the
+      reason "today''s data shows the rule left it at an earlier close (the live data then differed); sold now", but
+      nothing had differed: the earlier decision decided nothing. StockBot._missed_since counts only SKIPPED
+      decisions, and one that failed closed is recorded DONE. In the year-end run 8 sales on 2027-01-05 said so after
+      six decisions that failed closed. The Discord decision message (and, in stage paper, the paper orders) carried
+      the misleading reason: B018''s mistake the other way round.'
+    one_change: 'A sale that came due at a decision that failed closed before any rule ran (a DONE record holding no
+      rule''s results, as the nightly self-check already tells it) says "due out at an earlier decision that failed
+      closed; sold at this one" (StockBot._failed_closed_since, read after _missed_since, so a missed decision still
+      says missed). Only the reason changes, with the messages and paper order rows that carry it: every buy, sale,
+      target, fill, mark, paper order and mirror order stays the same.'
+    touches: [code:qlab/stockbot/bot.py]
+    test: tests/test_d09_sale_reason.py::test_after_a_decision_that_failed_closed_the_next_one_sells_what_came_due_and_says_so
+    status: fixed
+    closed: '2026-12-12'
+    note: 'On branch d09-sale-reason, fixed on main once merged (the owner''s yes). Low urgency: since B036 it can only
+      follow some other decision that fails closed, such as an Alpaca outage. No comparison reads a reason (parity P1
+      to P9, the replay equivalence and CHECK compare weights, picks, prices and money; replay --compare runs the same
+      code twice).'
   # ------------------------------------------------------------------------------------------------ watch
   - id: W001
     lane: watch

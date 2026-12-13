@@ -1213,6 +1213,8 @@ class StockBot:
                     elif self._rule_held_since(N, panel, j, entry, d):
                         why = ("due out at an earlier decision that was missed; sold at this one"
                                if self._missed_since(entry, T) else
+                               "due out at an earlier decision that failed closed; sold at this one"
+                               if self._failed_closed_since(entry, T) else
                                "today's data shows the rule left it at an earlier close (the live data then "
                                "differed); sold now")
                     elif len(cal.sessions(entry, T)) - 1 >= self.hold_sessions(r):
@@ -1417,6 +1419,18 @@ class StockBot:
         if after > prev:
             return False
         return any(st == "SKIPPED" for st, _ in self.ledger.decide_statuses(after, prev).values())
+
+    def _failed_closed_since(self, entry, T) -> bool:
+        """Whether a decision after the entry session and before T failed closed before any rule ran: its panel could
+        not be built, so it decided nothing and carried every book (`_carry`). Read as the nightly self-check reads
+        it: a DONE record that holds no rule's results (bank B037)."""
+        after = cal.next_session(pd.Timestamp(entry))
+        prev = cal.previous_session(pd.Timestamp(T))
+        if after > prev:
+            return False
+        return any(st == "DONE" and det.get("fail_closed") and
+                   not any(isinstance(det.get(r.id), dict) for r in self.cfg.rules)
+                   for st, det in self.ledger.decide_statuses(after, prev).values())
 
     @staticmethod
     def _rule_held_since(N, panel, j: int, entry: str, d: int) -> bool:
