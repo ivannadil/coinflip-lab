@@ -1120,3 +1120,40 @@ ledger stays at 236 counted trials, 8 looks).
 - **Data read:** only fund start dates, session counts and coverage of closes. No lab return was computed.
 - **Slots and build:** the card takes a slot of the 12-19 sprint, which may now start at most four cards. Build
   contract e21602c; builder and blind tester started in separate worktrees.
+
+## 2026-12-13 (morning): Stack 3 (H044, the Halloween effect) built, tested and rejected; Stack 3 stops
+
+- **The build.** It used the build contract (e21602c) and two workers in separate worktrees.
+  - The builder wrote 90 tests.
+  - The blind tester wrote 205 tests from the card alone. All passed on the build at the first run.
+  - 24 mistakes planted in the build one at a time were all caught.
+- **Amendment 1** (71eae92, before any data run): the readings both reached apart.
+  - Windows that start inside the season hold from their first session.
+  - The October neighbour holds from 2001-10-01.
+  - The noise test's twin seed and G9 count are as the counted run's.
+  - Only a recording run writes the official noise file.
+- **The independent review** (`research/audits/h044-build-review.md`): no blocker. Four findings, settled in dee399c
+  and Amendment 2:
+  - the ledger row is now recorded before the noise file;
+  - a real leak is closed: chance rules' gate values beside their offsets would have given away H044's own mean by
+    least squares, so rows now keep only passes;
+  - a test that compared wall-clock time is fixed;
+  - G9's real bar is written down: about 0.82 to 1.00, since the counted run counts the card's own five Sharpe ratios
+    in the family's spread. The honest chance was corrected from about 3% to about 1% before the run.
+- **Tests and merge.** Full suite 4,242 passed, 0 failed (on 71eae92). After the fixes, the H044 files and 44 related
+  files: 2,397 passed, 0 failed. Main was fast-forwarded to 1232660 at 10:00:04 Pacific with no tick running.
+- **The noise test passed: 0 of 200 chance rules** (25b931f; 10:00:15-10:00:54). By gate: G1, G2 and G4 100%, G3 3.0%,
+  G5 74.5%, G9 0%. Ledger row NOISE-H044 PASS, not a trial.
+- **H044, the one counted run** (10:01:20-10:01:22, code 25b931f, card 68751b572bdd): **REJECTED, failing G3 and G9.**
+  - +7.20% a year over cash after costs (+7.23% before), Sharpe 0.51, t 2.55, invested 49% of the time.
+  - 105 trades, 79% winners, 76% of years up, worst drawdown 37.6% (the winter of 2008-09).
+  - Development +6.51%, validation +8.87%; after the last out-of-sample test (2017-05 on) +8.29%.
+  - Twins p 0.0775: it made 7.13% where the average twin made 4.79% and the top 5% made 7.44% or more.
+  - Deflated Sharpe 0.744 with 11 trials in the family.
+  - Neighbours all positive: EEM added 7.61%, SPY only (1993-2021) 6.73%, October-April 8.92%, November-March 4.79%.
+  - Alpha against SPY and EFA +2.49% a year, t 1.13 (reported only).
+  - Trials 250 to 254; the ledger now holds 251 counted trials and 8 looks. Lesson recorded.
+- **What it means.**
+  - The seasonal tilt showed at about its published size: a Sharpe of 0.51 against the 0.48 the card expected.
+  - Twenty seasons cannot tell it from a lucky six-month window, and its Sharpe is far below what G9 asks.
+  - Stack 3 stops by its Tombstone: no second Halloween card, no lockbox look. H016's idea is closed by this verdict.

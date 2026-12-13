@@ -54,6 +54,9 @@ Generated from the ledger by `qlab research status`. Do not edit by hand.
 | H039 | Hold 7-10 year Treasuries (IEF) while the 10-year minus 3-month yield spread is positive, T-bills otherwise | carry | REJECTED | failed G1, G3, G8, G9 |
 | H040 | Sell a monthly at-the-money SPY put (modelled from SPY and VIX), but only while SPY is above its ten-month average | volatility_risk_premium | REJECTED | failed G1, G3, G8, G9 |
 | H041 | A fixed equal-risk stack of this week's three backtestable cards (H038, H039, H040) | forecast_combination | REJECTED | failed G3, G8 |
+| H042 | Stack 1: a fixed equal-risk stack of the eleven ALIVE and WEAKENED cross-asset fund signals whose data the lab holds | forecast_combination | REJECTED | failed G3, G9 |
+| H043 | Stack 2: a fixed long-short, beta-neutral stack of six published stock signals and three new ones on the monthly top 200 | forecast_combination | REJECTED | failed G2, G3, G4, G5, G6, G7, G9 |
+| H044 | Stack 3: own five equity index funds from November to April only (the Halloween effect), cash from May to October | calendar_behavioural | REJECTED | failed G3, G9 |
 | L01 | Own SPY in the last half hour when the first half hour (from the previous close) was up | options_hedging | REJECTED | league 1 round 1: failed made money after costs, made money at double cost, beat its coin-flip twins |
 | L02 | Own SPY after it breaks above a volatility band drawn from the open, checked every half hour | intraday_momentum | REJECTED | league 1 round 1: failed made money at double cost, beat its coin-flip twins |
 | L03 | Own QQQ in every minute that follows a close above the session's VWAP | intraday_momentum | REJECTED | league 1 round 1: failed made money after costs, made money at double cost |
@@ -77,5 +80,5 @@ Generated from the ledger by `qlab research status`. Do not edit by hand.
 | S07 | Own SPY for an hour after it crosses up through a multiple of $5 | intraday_momentum | REJECTED | league 2 round 1: failed made money after costs, made money at double cost, beat its coin-flip twins |
 | S09 | Buy SPY at its first touch of yesterday's low from above; sell after an hour, at a break below the level, or at the close | liquidity_provision | REJECTED | league 2 round 1: failed made money after costs, made money at double cost, beat its coin-flip twins |
 
-Trials recorded so far: 236 (every backtest run counts).
+Trials recorded so far: 251 (every backtest run counts).
 Lockbox looks used: 8.

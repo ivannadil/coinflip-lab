@@ -1,6 +1,11 @@
 # Project status
 
-Last updated: 2026-12-12, about 20:45 Pacific, by the parent session. **Stack 2 (H043, long-short stocks) was
+Last updated: 2026-12-13, about 10:15 Pacific, by the parent session. **Stack 3 (H044, the Halloween effect on five
+equity funds) was chosen by a written score, carded before any data run, built, tested blind, reviewed and run once:
+REJECTED (G3, G9).** It made +7.20% a year over cash after costs (Sharpe 0.51), but beat only 92% of the same
+six-month holdings shifted in time (twins p 0.077), and its deflated Sharpe ratio was 0.74 against 0.95. Stack 3 stops.
+See "2026-12-13: Stack 3" below. Earlier that morning B037 (D09's honest sale reason) was merged on the owner's
+"Yes, merge it" (f34a63c, 07:39:42). Before that: 2026-12-12, about 20:45 Pacific. **Stack 2 (H043, long-short stocks) was
 built, tested blind, reviewed and run once: REJECTED.** It made -0.49% a year after costs, no better than random
 stocks (twins p 0.363). Its shadow bot is being built, to start after the close of Tuesday 12-15, UNPROVEN. See
 "2026-12-12 (evening)" below. Before that: **Gates v2 is in force: the owner's yes,
@@ -589,6 +594,40 @@ On the owner's two pasted requests and his answers (`research/drafts/stack-2/APP
 - **Disk.** The Mac's disk filled twice this evening, mostly with other sessions' scratch files. The owner freed about
   4 GB. The bots were unaffected.
 
+## 2026-12-13: Stack 3 (H044, the Halloween effect) chosen, built, tested and rejected; Stack 3 stops
+
+On the owner's pasted request (`research/drafts/stack-3/APPROVED.md`): Stack 3 tested the same day, "the highest
+HONEST chance of passing the lab's gates", chosen before any return is computed.
+
+- **The choice** (the card's notes; `research/drafts/stack-3/power/`).
+  - G9 decides most of it. On the five years of stock data it needs a yearly Sharpe of 1.27 to 1.70, so every stock
+    candidate scored under 1%.
+  - Of what the lab can test, the Halloween effect scored highest. It has two peer-reviewed out-of-sample tests (37
+    countries, and 1998-2017).
+  - Its only rival needs pre-2016 stock prices the lab does not have (Needs you 00d), and it is not clearly better.
+- **The card, H044** (b7f48dd, before any data run):
+  - SPY, DIA, QQQ, IWM and EFA at 1/5 each from November to April, cash May to October;
+  - scored 2001-08-27 to 2021-12-31;
+  - gates v2, time-shift twins, four neighbours, its own noise test;
+  - Tombstone: if it fails, Stack 3 stops.
+  - Two amendments before the run: Amendment 1 holds the build's readings. Amendment 2 holds the review's findings and
+    corrects G9's bar to about 0.82-1.00, and the honest chance from about 3% to about 1%.
+- **Build and checks:**
+  - 90 builder tests and 205 blind tests; 24 of 24 planted mistakes caught;
+  - an independent review (`research/audits/h044-build-review.md`): no blocker, one real leak closed;
+  - full suite 4,242 passed;
+  - merged 10:00:04 Pacific, no tick running;
+  - noise test passed: 0 of 200 chance rules.
+- **The counted run: REJECTED (G3, G9).**
+  - +7.20% a year over cash after costs, Sharpe 0.51, t 2.55, invested half the time.
+  - Twins p 0.077: the average twin made 4.79%, and the top 5% made 7.44% or more.
+  - Deflated Sharpe 0.744.
+  - Both halves, the years since 2017 and all four neighbours were positive. Worst drawdown 37.6%.
+  - Trials 250 to 254; the ledger holds 251 counted trials and 8 looks.
+- **Unchanged:** D09, the options bot, the fund bots and every schedule. The stack bot still merges Monday after 14:30
+  Pacific. Its branch must first be rebased onto today's main (B037 and Stack 3) and its tests rerun.
+- **Card slots:** H043 and H044 each took a slot of the 12-19 sprint, so it may start at most four new cards.
+
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
@@ -629,7 +668,8 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
       only worth it if the nightly fill check keeps failing;
     - real money is outside the project (about $73,000 of cash per contract);
     - ~~a push to GitHub of the last two days' commits~~ done on your "push it" (2026-12-05, about 07:50 Pacific).
-00d. **Data for new stock ideas (optional; from the 12-05 stock batch).** No stock idea worth a card was found with the
+00d. **Data for new stock ideas (optional; from the 12-05 stock batch; again the deciding lever after Stack 3,
+    2026-12-13: on five years of stock data G9 needs a Sharpe of 1.3 to 1.7, so no stock card can be judged fairly).** No stock idea worth a card was found with the
     data the lab holds. What would open new ground, each download on your yes only:
     - **Longer stock history** (the biggest lever): a US history before 2016 that keeps companies that later failed or
       left the index. No free source is known; university databases have it under academic-use terms, which you would

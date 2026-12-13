@@ -104,3 +104,15 @@ lessons:
       0.01), the signals showed no information in large caps; the three new ideas were the weakest sleeves (N2 -5.5%,
       N1 -2.9% a year alone). With H041 and H042: neither the long-only nor the long-short form of public signals
       beat chance in the lab''s data.'
+  - id: H044
+    date: '2026-12-13'
+    source: research/reports/H044/prelock.json
+    text: 'Stack 3, chosen by a written score before any return as the effect with the highest honest chance on the
+      lab''s data: the Halloween rule (SPY, DIA, QQQ, IWM and EFA at 1/5 each from November to April, cash from May
+      to October), 2001-08-27 to 2021-12-31, made +7.2% a year over cash after costs (Sharpe 0.51, t 2.55, 76% of
+      years up, both halves and the years after the last out-of-sample test positive, all four neighbours positive),
+      but beat only 92% of the same six-month holdings shifted in time (twins p 0.077; the average twin made 4.8%)
+      and its deflated Sharpe ratio was 0.74 against 0.95. A seasonal tilt about the published size is too small to
+      tell from a lucky six-month window in 20 seasons. G9 asks a t near 3 on a rule''s own excess return: on the
+      lab''s five years of stock data that is a Sharpe of 1.3 to 1.7, which no long-only stock rule can be expected
+      to show.'
