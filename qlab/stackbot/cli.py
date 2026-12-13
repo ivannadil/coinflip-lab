@@ -9,8 +9,8 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import shutil
-import tempfile
 from pathlib import Path
 
 import pandas as pd
@@ -22,27 +22,26 @@ def _now(text: str | None):
 
 
 def cmd_status(args) -> int:
-    from . import messages
-    from .bot import status
+    """The full state, or the one line (13.1). `--line` never fails: on any error, including one importing the bot's
+    own code, it prints `Stack 2: ERROR: status unavailable (<ExceptionType>).` and exits 0, so the evening review
+    always gets a line to copy (review SHOULD FIX 4)."""
     try:
-        st = status(_now(None), full=not args.line)
-    except Exception as exc:  # noqa: BLE001 - say what failed; the review reads the words
+        from . import messages
+        from .bot import status
+        now = _now(None)
+        st = status(now, full=not args.line)
         if args.line:
-            try:
-                from .checks import label
-                print(f"Stack 2 [SHADOW, {label()[0]}]: ERROR: the status could not be read "
-                      f"({type(exc).__name__}: {str(exc)[:120]}).")
-                return 0
-            except Exception:  # noqa: BLE001
-                return 1
-        print(f"Stack 2: the status could not be read ({type(exc).__name__}: {str(exc)[:200]})")
-        return 1
-    if args.line:
-        print(messages.line(st, _now(None)))
+            print(messages.line(st, now))
+            return 0
+        st["line"] = messages.line(st, now)
+        print(messages.status_text(st))
         return 0
-    st["line"] = messages.line(st, _now(None))
-    print(messages.status_text(st))
-    return 0
+    except Exception as exc:  # noqa: BLE001 - the review reads the words; it must always get one line
+        if args.line:
+            print(f"Stack 2: ERROR: status unavailable ({type(exc).__name__}).")
+            return 0
+        print(f"Stack 2: ERROR: status unavailable ({type(exc).__name__}: {' '.join(str(exc).split())[:200]})")
+        return 1
 
 
 def cmd_tick(args) -> int:
@@ -69,8 +68,10 @@ def cmd_seal(args) -> int:
 
 
 def cmd_run(args) -> int:
-    """A dry run on copies (16): the ledger (or the given backup) and the bot's files copied to a temporary folder,
-    removed afterwards; the clock set to --as-of (New York); everything due is run and printed."""
+    """A dry run on copies (16): the ledger (or the given backup) and the bot's files cloned (or, failing that, copied
+    when the disk can spare it) into var/stackbot-dry-<pid>, removed afterwards; the clock set to --as-of (New York);
+    everything due is run and printed. One that downloads keeps the bot's hours (never 07:50 to 16:17 New York on a
+    session, by the wall clock)."""
     from . import clock, data as data_mod, messages
     from .bot import StackBot, default_root, status
     from .book import NO_BOOK_ON_OR_BEFORE
@@ -92,17 +93,18 @@ def cmd_run(args) -> int:
     if cfg is None:
         print("config/stackbot.yaml is not in place: the stack bot is stopped")
         return 1
+    if not args.no_download:
+        quiet = clock.may_start(clock.as_ny(None))
+        if quiet:
+            print(f"refused: a dry run that downloads keeps the bot's hours ({quiet}); use --no-download")
+            return 1
     live_root = default_root()
-    tmp = Path(tempfile.mkdtemp(prefix="stackbot-dry-"))
+    tmp = live_root.parent / f"stackbot-dry-{os.getpid()}"
     try:
-        if live_root.exists():
-            for item in live_root.iterdir():
-                if item.name in ("lock",) or item.name.endswith(".tmp"):
-                    continue
-                if item.is_dir():
-                    shutil.copytree(item, tmp / item.name)
-                else:
-                    shutil.copy2(item, tmp / item.name)
+        why = _copy_for_dry_run(live_root, tmp)
+        if why:
+            print(f"refused: {why}")
+            return 1
         if args.ledger:
             shutil.copy2(args.ledger, tmp / "state.db")
         if args.positions_only:
@@ -122,6 +124,39 @@ def cmd_run(args) -> int:
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return 0
+
+
+MIN_FREE_AFTER_COPY = 2 * 2 ** 30         # bytes the disk must keep free after a plain (not cloned) dry-run copy
+
+
+def _copy_for_dry_run(src: Path, dst: Path) -> str | None:
+    """The dry run's copy of the bot's folder, next to it (never the system temp folder): an APFS clone, which takes
+    no space until a file changes; or else, when cloning is not possible, a plain copy only if the disk keeps
+    MIN_FREE_AFTER_COPY free after it. The lock and scratch files are left out. Returns why not, or None."""
+    import subprocess
+    dst.mkdir(parents=True, exist_ok=False)
+    items = [p for p in sorted(src.iterdir()) if p.name != "lock" and not p.name.endswith(".tmp")] \
+        if src.exists() else []
+    if not items:
+        return None
+    try:
+        subprocess.run(["cp", "-c", "-R", *[str(p) for p in items], str(dst)], check=True, capture_output=True,
+                       timeout=600)
+        return None
+    except (OSError, subprocess.SubprocessError):
+        shutil.rmtree(dst, ignore_errors=True)
+        dst.mkdir(parents=True)
+    size = sum(f.stat().st_size for p in items for f in ([p] if p.is_file() else p.rglob("*")) if f.is_file())
+    free = shutil.disk_usage(dst).free
+    if free - size < MIN_FREE_AFTER_COPY:
+        return (f"the dry run's copy of {src} ({size / 2 ** 20:.0f} MB) would leave under "
+                f"{MIN_FREE_AFTER_COPY / 2 ** 30:.0f} GB free on its disk ({free / 2 ** 30:.1f} GB free now)")
+    for p in items:
+        if p.is_dir():
+            shutil.copytree(p, dst / p.name)
+        else:
+            shutil.copy2(p, dst / p.name)
+    return None
 
 
 def _print_run(bot, out: dict, now) -> None:

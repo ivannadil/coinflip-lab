@@ -5,6 +5,11 @@ PAPER research. Nothing here computes a return, a cost or an equity of card H043
 assembly and year-boundary checks compare data arrays; the timing test books only sessions after 2026-11-27, whose
 prices come from a fake market-data host (made-up). Skipped when the research caches are not stored. No network: a
 tripwire fails any test that reaches for it.
+
+Nothing here writes into data/cache, which may be the live lab's own (a symlink in a worktree): for the whole module
+every writer of the research caches raises, and the research panel's bar cache (panel._cache_dir, which
+panel.load_year_bars rewrites when a year's file is stale) is a temporary copy-on-write clone of the stored one. The
+last test fails if any file under data/cache changed while the module ran (review NOTE: "never write into data/cache").
 """
 from __future__ import annotations
 
@@ -35,6 +40,44 @@ def no_network(monkeypatch):
         raise AssertionError("a stack-bot test reached for the network")
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(requests.Session, "request", refuse)
+
+
+def _cache_files() -> dict:
+    """Every file under data/cache, by path: its size and modification time (what the last test compares)."""
+    root = stocks.ROOT.parent
+    return {str(p.relative_to(root)): (p.stat().st_size, p.stat().st_mtime_ns) for p in root.rglob("*") if p.is_file()}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def research_caches_read_only(tmp_path_factory):
+    """For the whole module: the research caches' writers raise, and the panel's bar cache is a temporary clone."""
+    import shutil
+    import subprocess
+    from qlab.data import store
+    from qlab.stocks import panel
+    before = _cache_files()
+    temp = tmp_path_factory.mktemp("research-bars")
+    real = panel._cache_dir(30)
+    (temp / "bars30").mkdir()
+    for f in sorted(real.glob("*.npz")) if real.exists() else []:
+        try:                                         # APFS clone: no space, and never the stored file itself
+            subprocess.run(["cp", "-c", str(f), str(temp / "bars30" / f.name)], check=True, capture_output=True)
+        except (OSError, subprocess.SubprocessError):
+            shutil.copy2(f, temp / "bars30" / f.name)
+
+    def forbidden(name):
+        def refuse(*args, **kwargs):
+            raise AssertionError(f"{name} writes the lab's research caches; this module must not")
+        return refuse
+    mp = pytest.MonkeyPatch()
+    mp.setattr(panel, "_cache_dir", lambda bar_minutes: temp / f"bars{bar_minutes}")
+    for mod, name in ((store, "_write"), (store, "refresh"), (stocks, "_write"), (stocks, "_note"),
+                      (stocks, "download_bars15"), (stocks, "download_daily"), (stocks, "rank")):
+        mp.setattr(mod, name, forbidden(f"{mod.__name__}.{name}"))
+    try:
+        yield before
+    finally:
+        mp.undo()
 
 
 @functools.lru_cache(maxsize=1)
@@ -262,3 +305,11 @@ def test_timing_live_days_on_the_stored_caches_with_a_fake_market_data_host(tmp_
             print(f"[timing] {d}: {s:.1f} s, {n} requests to the fake host")
         print(f"[timing] peak memory of the test process {peak:.0f} MB")
     b.close()
+
+
+def test_zz_nothing_under_data_cache_changed(research_caches_read_only):
+    """Runs last: no file under data/cache was added, removed or rewritten by this module."""
+    after = _cache_files()
+    before = research_caches_read_only
+    changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+    assert changed == [], changed[:10]

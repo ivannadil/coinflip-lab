@@ -41,23 +41,31 @@ stored before and after each decision day's draws.
 | 16:10 / 13:10 | The fund tick refreshes the stored Yahoo fund files and ^IRX |
 | **16:17 / 13:17** | **The run of the session is due**; the tick starts it within two minutes; it usually takes under a minute |
 | 16:25 | The evening review reads `qlab stackbot status --line` |
-| 16:55 / 13:55 | The fund cutoff: a decision still missing a fund input is FAILED |
+| 16:55 / 13:55 | The fund cutoff: a decision whose fund input is missing, or was seen missing and is still undecided, is FAILED |
 
 - **No run starts** from 100 minutes before an open to 17 minutes after the close of a session. So it never works during
   market hours or next to another bot's order window. Runs, retries and catch-up happen in the evening, the night and
-  the early morning.
+  the early morning. Three checks hold this: the tick's launcher starts nothing in that window (and starts nothing at
+  all when its own read-only look fails), `qlab stackbot tick` refuses it whoever starts it, and the bot's run refuses
+  it again before it reads or writes anything.
+- **A complete session is never run again.** Once its data, decision and booking are done, a run for it returns at
+  once: nothing downloaded and not one byte of the ledger written.
 - **One run per session does, in order:** store the day's data; on a decision day (a month's last session: the eight
   monthly sleeves; a week's last session: N2) decide on data up to the close, store the decision's inputs, draw the
   control, and replay both from the stored file; book every session not yet booked (yesterday's queue filled at the
   official open, both books marked to the official close); queue the next open's changes; run the self-checks.
 - **A missed decision is never made late.** No run before the deadline: SKIPPED. A run tried with incomplete inputs:
-  FAILED (and at the fund cutoff when a fund input is missing). The sleeve keeps its previous decision ("carries") and
-  the session is not clean.
+  FAILED. A fund input is the exception that cannot wait until the deadline: if a run saw it missing and the decision
+  is not made by the fund cutoff (16:55, or 13:55), the decision is FAILED, even if the input arrives later. In the 10
+  minutes before the cutoff such a decision gets a look every 4 minutes, past the retry backoff. The sleeve keeps its
+  previous decision ("carries") and the session is not clean.
 - **Catch-up.** After a sleep the next run books every missed session from the official prices, oldest first. A session
   booked after the next session's open is not clean.
 - **The first run** is after the close of the first session on or after `start` (`2026-12-15`). It makes the decisions
   in force (the latest month-end's and the latest week-end's), books nothing, and the first open after it buys every
-  position in force (with its entry cost; no night).
+  position in force (with its entry cost; no night). On its own decision day it keeps the same fund cutoff: if it fails
+  there, it moves to the next session, whose decisions in force pass over the failed day (the previous month-end or
+  week-end carries).
 - **The year boundary** works: a year with no stored bars yet is an empty year in the bot's panel source.
 
 ## 3. Data (criterion (f) only; no new source)
@@ -91,7 +99,10 @@ every key whose weight changes, `value = |change| x E_open`, `shares = value / o
 Shares shown at a close are re-stated from the weight. **Restatements**: every run recomputes both books' whole paths;
 a difference from what was booked (a stopped stock found five sessions late, revised data) is booked as an adjustment
 to the next session's starting equity, with its cause (`stopped trading`, `data revised`, or `unexplained`, which makes
-the session not clean). Booked rows are never edited.
+the session not clean). Booked rows are never edited. The restatement is recorded first and stays pending until a
+booking applies it, in that booking's own transaction, so a run that fails in between loses nothing and applies
+nothing twice. The session that applies it carries the restated loss or gain in its `daily_net` (in excess of cash),
+so the kill levels' drawdown counts it.
 
 ## 5. Self-checks and the clean count
 
@@ -100,6 +111,9 @@ the session not clean). Booked rows are never edited.
 - **Stored replay** (the next run): the decision's window rebuilt from the cache as it now stands. Equal data must give
   equal decisions (otherwise a bug); revised data are an incident in the watch lane.
 - **Reconciliation** and **engine identity** of every booked session of both books.
+- **The accepted path**: after each booking, each book's equity must equal $10,000 compounded over its accepted path
+  (the booked fractions, as restated). A restatement whose adjustment was lost or doubled breaks it: an incident and the
+  session is not clean.
 - **Revisions**: each booked session's day file (`var/stackbot/days/`) against the next run's data.
 - **Vendor check**: USO and UUP, Alpaca against the stored Yahoo files (99% of days within 50 bp on the close and 10 bp
   on the return). Shown in status; never stops a decision.
@@ -117,7 +131,10 @@ the session not clean). Booked rows are never edited.
 
 It says `ERROR: <reason>` when the session is not clean (a missed or failed decision, a self-check that differed, an
 unexplained restatement, a config problem) or not booked, `rebalances at the open of <date>` on a decision day, and
-`WARNING: ...` for a kill level or the notice. It writes nothing, downloads nothing and exits 0 even for an ERROR.
+`WARNING: ...` for a kill level or the notice. A `config/stackbot.yaml` in place that cannot be read is `Stack 2
+[SHADOW, UNPROVEN]: ERROR: config/stackbot.yaml could not be read (<why>).`, never "stopped". It writes nothing,
+downloads nothing and exits 0 even for an ERROR; if it fails itself (its code cannot load, say), it prints `Stack 2:
+ERROR: status unavailable (<error type>).` and still exits 0.
 `Q stackbot status` prints the full state: the config and its seal, the first run, both books, costs, each sleeve's
 last decision, the next open's queue, the self-checks, the data, kill levels, the notice, restatements, the control's
 draws, the last runs and incidents.
@@ -134,29 +151,35 @@ draws, the last runs and incidents.
 | `top200_live.csv` | its own monthly top-200 lists |
 | `lock`, `last_start.json`, `last_finish.json` | its run's lock and run files |
 
-Its log is `var/logs/stackbot.log`, one line per run. The ledger is not in the nightly backup yet (that needs the
-owner's yes; see `OPERATIONS.md`).
+Its log is `var/logs/stackbot.log`, one line per run. The tick hook keeps the day's errors, as short hashes, in
+`var/logs/stackbot-hook.json`, so that each distinct error is one line a day in the tick's log. A dry run works in
+`var/stackbot-dry-<pid>` and removes it. The ledger is not in the nightly backup yet (that needs the owner's yes; see
+`OPERATIONS.md`).
 
 ## 8. Its own process
 
 The fund tick (`qlab/live/tick.py`, every 2 minutes) calls `_stack_bot` right after the options bot. It looks,
 read-only, at whether a run is due and, if so, starts `qlab stackbot tick` as its own process and returns at once. That
 process takes `var/stackbot/lock`, starts no step after 10 minutes (the next run continues), is stopped after 25, and a
-later tick kills a run stuck for 30 minutes of awake time (only if it really is a stack-bot run). A failure is logged in
-the tick's log and the stack bot's ledger and shows on the line; it never fails or delays the fund bots, D09 or the
-options bot, and it sends no Discord message.
+later tick kills a run stuck for 30 minutes of awake time (only if it really is a stack-bot run), at any hour. A failure
+of the hook (a config that cannot be read, a look that fails) is kept in the tick's result and logged as one short line
+a day for each distinct error, never a traceback; a failure of a run is in the stack bot's ledger and log. Either shows
+on the line. It never fails or delays the fund bots, D09 or the options bot, and it sends no Discord message.
 
 ## 9. Commands (`Q` = `.venv/bin/python -m qlab.cli`)
 
     Q stackbot status                 # the full state; reads only
     Q stackbot status --line          # one line; reads only; what the evening review copies
-    Q stackbot tick                   # one run of whatever is due (the fund tick starts it)
+    Q stackbot tick                   # one run of whatever is due (the fund tick starts it); refuses 07:50 to 16:17
     Q stackbot run --dry-run [--as-of "YYYY-MM-DD HH:MM"] [--no-download] [--positions-only] [--ledger PATH]
-                                      # on copies of its files, removed afterwards: prints what it would record
+                                      # on a clone of its files, removed afterwards: prints what it would record
     Q stackbot seal                   # prints the behaviour fingerprint and the card's sha256; writes nothing
 
 `--positions-only` is required for an `--as-of` on or before 2026-11-27: no return of the card is ever computed on its
-research or lockbox data. `--no-download` reads only stored data.
+research or lockbox data. `--no-download` reads only stored data; without it the dry run downloads, so it keeps the
+bot's hours and refuses from 07:50 to 16:17 New York on a session (by the wall clock). Its copy is an APFS clone of
+`var/stackbot` (copy-on-write: no space until a file changes) in `var/stackbot-dry-<pid>`; where a clone is not
+possible it makes a plain copy only if the disk keeps 2 GB free afterwards, else it refuses.
 
 ## 10. Stop, resume, recover
 

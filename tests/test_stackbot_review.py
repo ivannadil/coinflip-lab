@@ -3,8 +3,8 @@
 PAPER only, SHADOW only. Two kinds of tests:
 - passing tests that prove the isolation claims the review makes: what a failure, a hang, a slow run, a lock, its
   files, its Alpaca use and its timing can and cannot do to the fund tick, D09 (qlab/stockbot) and the options bot;
-- one @pytest.mark.xfail(strict=True) test for each defect the review found and nobody has fixed yet. Each fails
-  today. Once its defect is fixed it passes, strict xfail turns that into a failure, and its mark must be removed.
+- one test for each defect the review found, written as a strict xfail that failed until its defect was fixed. All
+  eight are fixed (branch stack-2-bot-fix) and their marks are removed: they now guard against a return.
 
 Made-up data and a fake market-data host only; the network tripwire of tests/test_stackbot_build.py fails any test
 that reaches for a socket or a requests session. One test reads the lab's stored research caches (read only; prices
@@ -376,10 +376,8 @@ def test_iso_live_runs_on_the_stored_caches_write_only_their_own_folder_and_ask_
 
 
 # =====================================================================================================================
-# 2. Defects found by the review and not fixed (strict xfail: each fails today)
+# 2. Defects found by the review, fixed on branch stack-2-bot-fix (their strict xfail marks removed once each passed)
 # =====================================================================================================================
-@pytest.mark.xfail(strict=True, reason="review SHOULD FIX 1: launch() starts a run 'anyway' when its look raises, and "
-                                       "the look raises before it has checked the forbidden interval")
 def test_sf1_launch_starts_nothing_inside_the_forbidden_interval_when_its_look_fails(tmp_path, monkeypatch):
     with home(tmp_path):
         _enabled_config(tmp_path)
@@ -392,9 +390,6 @@ def test_sf1_launch_starts_nothing_inside_the_forbidden_interval_when_its_look_f
     assert spawned == [] and out == {"idle": True}, out
 
 
-@pytest.mark.xfail(strict=True, reason="review SHOULD FIX 1: only the launcher's look checks the forbidden interval; "
-                                       "`qlab stackbot tick` started by hand (or by a failed look) does its work at "
-                                       "15:47")
 def test_sf1_a_stack_run_started_inside_the_forbidden_interval_does_no_work(tmp_path, monkeypatch):
     b = make_bot(tmp_path)
     b.run(at("2026-12-15"))
@@ -408,8 +403,6 @@ def test_sf1_a_stack_run_started_inside_the_forbidden_interval_does_no_work(tmp_
     assert asked == [], f"a run at 15:47 New York refreshed its data for {asked}"
 
 
-@pytest.mark.xfail(strict=True, reason="review SHOULD FIX 2: status() reads a config that is in place but cannot be "
-                                       "parsed as 'absent', so the line says 'not in place' with no ERROR")
 def test_sf2_a_config_in_place_that_cannot_be_read_is_an_error_on_the_line(tmp_path, monkeypatch, capsys):
     from qlab.stackbot import cli as SC
     with home(tmp_path):
@@ -420,9 +413,6 @@ def test_sf2_a_config_in_place_that_cannot_be_read_is_an_error_on_the_line(tmp_p
     assert code == 0 and "ERROR" in line and "not in place" not in line, line
 
 
-@pytest.mark.xfail(strict=True, reason="review SHOULD FIX 2: the hook logs a whole traceback (17 lines, about 930 "
-                                       "bytes) at every tick, where BOT-SPEC R2 says one line; a config typo rotates "
-                                       "the fund side's lines out of tick.log in about six days")
 def test_sf2_a_failing_stack_hook_writes_one_line_to_the_tick_log(tmp_path):
     from qlab.live import tick as tick_mod
     buf = io.StringIO()
@@ -444,8 +434,6 @@ def test_sf2_a_failing_stack_hook_writes_one_line_to_the_tick_log(tmp_path):
     assert text.count("\n") == 1, f"{text.count(chr(10))} lines and {len(text.encode())} bytes at every tick"
 
 
-@pytest.mark.xfail(strict=True, reason="review SHOULD FIX 3: _restate commits the restated path before the session "
-                                       "is booked; a run that fails in between loses the adjustment for good")
 def test_sf3_a_restatement_survives_a_run_that_fails_before_it_books(tmp_path, monkeypatch):
     full, key = _failed_long(tmp_path)
     b = make_bot(tmp_path / "bot", full=full)
@@ -469,9 +457,6 @@ def test_sf3_a_restatement_survives_a_run_that_fails_before_it_books(tmp_path, m
     assert abs(booked - engine) < book.MONEY_TOL, f"booked ${booked:.4f}, the engine's path ${engine:.4f}"
 
 
-@pytest.mark.xfail(strict=True, reason="review SHOULD FIX 4: cmd_status imports the bot (and with it the research "
-                                       "stack) outside its try, so an import error ends `status --line` with a "
-                                       "traceback and exit 1")
 def test_sf4_the_line_says_error_and_exits_0_when_the_bots_code_cannot_be_imported(tmp_path, monkeypatch, capsys):
     from qlab.stackbot import cli as SC
     with home(tmp_path):
@@ -482,8 +467,6 @@ def test_sf4_the_line_says_error_and_exits_0_when_the_bots_code_cannot_be_import
     assert code == 0 and len(out) == 1 and "ERROR" in out[0], out
 
 
-@pytest.mark.xfail(strict=True, reason="review SHOULD FIX 5: the first run has no fund cutoff, so on a decision day "
-                                       "it makes that day's decision after 16:55 (the lead's item 2)")
 def test_sf5_a_first_run_on_a_decision_day_never_makes_that_days_decision_after_the_fund_cutoff(tmp_path):
     b = make_bot(tmp_path, fail={"fund": {"2026-12-18": (["SPY"], 1)}}, conf=cfg(start=pd.Timestamp("2026-12-18")))
     first = b.run(at("2026-12-18", "16:18"))
@@ -496,8 +479,6 @@ def test_sf5_a_first_run_on_a_decision_day_never_makes_that_days_decision_after_
     assert made == [], f"{made} decided at 17:05 New York, after the 16:55 cutoff"
 
 
-@pytest.mark.xfail(strict=True, reason="review NOTE 4: the kill levels measure prod(1 + daily_net) of the booked "
-                                       "marks, which a restatement never edits, so a restated loss is left out")
 def test_note4_the_kill_level_measure_includes_a_restated_loss(tmp_path):
     full, key = _failed_long(tmp_path)
     b = make_bot(tmp_path / "bot", full=full)

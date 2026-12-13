@@ -115,7 +115,9 @@ def load(path: Path | str | None = None, check_start: bool = True) -> StackConfi
     try:
         raw = yaml.safe_load(path.read_text()) or {}
     except yaml.YAMLError as exc:
-        raise StackConfigError(f"{path.name} is not valid YAML: {exc}") from None
+        raise StackConfigError(f"{path.name} is not valid YAML: {' '.join(str(exc).split())}") from None
+    except OSError as exc:
+        raise StackConfigError(f"{path.name} could not be read: {type(exc).__name__}") from None
     if not isinstance(raw, dict):
         raise StackConfigError(f"{path.name} is not a mapping")
     return parse(raw, path, check_start=check_start)

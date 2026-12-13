@@ -5,6 +5,8 @@ PAPER only, SHADOW only. Written 2026-12-12 with the build on branch `stack-2-bo
 nothing is sent, no `.env` was read, no network was used, and no bot command was run against the live folder. On real
 prices only positions, data checks and timing were computed: no return, cost, twin or gate of H043. The only books run
 on dates after 2026-11-27 use made-up prices (the tests' data, and a fake market-data host in the timing test).
+Updated 2026-12-13 on branch `stack-2-bot-fix` with the independent review's fixes (section "The review's findings,
+fixed"), under the same rules.
 
 ## What was built
 
@@ -56,7 +58,9 @@ the research code of Stack 2, `prompts/evening-review.md`, `qlab/backup.py` and 
    York, as the lead asked). It leaves the fund tick's POST_CLOSE retries (16:10, then every tick for three tries,
    then every 30 minutes) about 45 minutes. A decision missing a fund input waits until then and is then FAILED with
    "no decision: its inputs were still incomplete at 16:55 New York on <d>". The evening review at 16:25 sees the
-   waiting reason as an ERROR. Every other missing input waits until the decision deadline.
+   waiting reason as an ERROR. Every other missing input waits until the decision deadline. Since the review: once a
+   run has seen a fund input missing (`sessions.fund_wait`), a run at or after the cutoff fails the decision even if
+   the input has arrived meanwhile, the first run included (see "The review's findings, fixed").
 6. **The share-basis check (j)** now reads Yahoo's stored volume of the sector funds. On a week-end, for each split in
    their `split` column inside the 27 weeks N2 reads, the stored volume over Alpaca's raw regular-session count (the
    bot's own 15-minute fund bars after the research caches end, the research one-minute files before), the raw count
@@ -183,13 +187,15 @@ took 17.5 s.
 
 ## Tests
 
-The full suite on this branch (2026-12-12, 20:40 to 21:47 Pacific, `--junitxml`, with
+The full suite on the build's branch, `stack-2-botbuild` (2026-12-12, 20:40 to 21:47 Pacific, `--junitxml`, with
 `-o tmp_path_retention_policy=failed` to spare the disk): **4,054 collected, 4,046 passed, 4 skipped, 4 expected
 failures (xfail), 0 failed, 0 errors** (3,974 s). New: 102 tests, all passing: `tests/test_stackbot_build.py` 94
 (made-up data, network tripwire: section 17's A to K, the speed check, and the spell cross-check against
 `ls_twins.spells`) and `tests/test_stackbot_parity.py` 8 (J1 to J5 with the hole of 2021-10-25, C11, the year
 boundary, the timing on the real caches). No existing test changed. An earlier run of the suite died when the disk
-filled up (other sessions' jobs); it was rerun from the start once space was freed. Planted bugs, one at a time, each caught by a failing test and then removed (the files were restored
+filled up (other sessions' jobs); it was rerun from the start once space was freed. After the review, see "The
+review's findings, fixed" for the counts on `stack-2-bot-fix`. Planted bugs, one at a time, each caught by a failing
+test and then removed (the files were restored
 byte for byte, checked by sha256): interest on short proceeds; borrow per session instead of calendar days; fill
 shares from the wrong price; a night on the first trade; the forbidden interval's edges moved a minute; the deadline at
 the open minus 90 minutes; the control redrawing a key held at the previous decision; shorts drawn before longs;
@@ -201,25 +207,115 @@ fund waiting past the cutoff; the long side's T-bill charge dropped; a restateme
 replay not checking the control's generator state; a late booking counted clean; equal data with a changed decision
 passing the stored replay. 27 of 27 caught.
 
+## The review's findings, fixed (branch `stack-2-bot-fix`, from 6e14001)
+
+The independent review (`research/audits/stackbot-review.md`, tests in `tests/test_stackbot_review.py`) found no
+blocker, five SHOULD FIX and ten notes. Each fix below has the review's test (its strict xfail mark removed once it
+passed) and tests of the builder's own (section R of `tests/test_stackbot_build.py`).
+
+1. **The quiet window, defended in depth.** `runner.launch` reads the config first (so a config error is still
+   reported at every tick), lets a run stuck past 30 minutes of awake time be killed at any hour, and then returns
+   `{"idle": True}` inside the forbidden interval before anything else. A look that raises now raises `LookFailed` to
+   the hook: no run (it used to start one "anyway"). `runner.run` (`qlab stackbot tick`), `bot.tick_hook` and
+   `StackBot.run` each refuse the interval themselves, before they open the ledger. The launcher's own start that
+   finds 07:50 when it begins (the same pid as `last_start.json`) writes `last_finish.json`, so it is not reported as a
+   run that died; a tick typed by hand writes nothing. The tests' override is the run's clock
+   (`runner.run(clock_fn=...)`, `StackBot.run(now)`).
+2. **A config error is an ERROR, logged once a day.** A `config/stackbot.yaml` in place that cannot be read is state
+   `error`: the line says `ERROR: config/stackbot.yaml could not be read (<why>).` and the full status says it on its
+   config line. The tick hook writes one short line (`stack bot: <error>`), at most once a day for each distinct error
+   (hashes of the day's errors in `var/logs/stackbot-hook.json`, never in `var/stackbot`, which a stopped bot must not
+   create), never a traceback. An unreadable file (`OSError`) is a config error too.
+3. **No restatement can be lost.** A restatement and the stops that explain it are recorded together; the restatement
+   stays pending (`restatements.applied` null) until a booking applies it, in the booking's own transaction, and marks
+   it applied. A run that fails in between leaves it for the next run, which applies it once. New check `path`, each
+   booked session and book: E_close equals $10,000 compounded over the accepted path, to $0.005; a lost or doubled
+   adjustment breaks it (incident `path:<book>`, the session not clean, "self-check: the ... book's equity does not
+   follow its accepted path").
+4. **`stackbot status --line` cannot fail.** Every import and every step is inside the `try`; on any exception it
+   prints `Stack 2: ERROR: status unavailable (<ExceptionType>).` and exits 0 (a period added, as every line of 13.1
+   ends with one). `EVENING-STEP.md` part C's fourth edit is required, and the word cap is 290.
+5. **The first run keeps the fund cutoff.** On its own decision day, a first run past the cutoff whose fund inputs are
+   missing, or were seen missing by an earlier attempt, fails (`first_run:cutoff`), decides nothing of that day, and
+   the start moves to the next session (6.5), whose decisions in force pass over the failed day (the previous
+   month-end or week-end carries, as a failed decision does, 8.4). The plan schedules nothing more for the failed
+   session, and its row is not judged (it is before the bot's first run). Ordinary runs follow the same rule (above,
+   reading 5), and in the 10 minutes before the cutoff a decision waiting for its funds gets a look every 4 minutes,
+   past the retry backoff (the review's NOTE 3).
+
+The notes fixed now:
+- **NOTE 4**: the session that applies a restatement carries its excess-of-cash part in `marks.daily_net`
+  (`(1 + adjustment excess)(1 + night_net)(1 + day_net) - 1`), so the kill levels' drawdown counts a restated loss.
+- **NOTE 5**: `test_h11_h12` now expects the kill levels from main's `prelock.json` (and "not set" only without it).
+- **The parity tests never write `data/cache`**: for the whole module every research-cache writer raises and the
+  research panel's bar cache (`panel._cache_dir`) is a temporary copy-on-write clone; the last test,
+  `test_zz_nothing_under_data_cache_changed`, fails if any file under `data/cache` was added, removed or rewritten.
+- **NOTE 8**: the dry run clones `var/stackbot` (APFS copy-on-write) into `var/stackbot-dry-<pid>`, never the system
+  temp folder; where cloning is not possible it copies only if the disk keeps 2 GB free; without `--no-download` it
+  refuses inside the bot's quiet window (by the wall clock).
+- **NOTE 6**: `OPERATIONS.md` and `docs/STACK-BOT.md` describe the merged evening step and the fixes.
+
+The lead's ruling from the blind tests' reconciliation:
+- **A run for a complete session is a true no-op.** When nothing is due for the latest due session (its data, its
+  decision and every booking to it are done; `StackBot._due_steps`, the same steps `plan()` lists), `StackBot.run`
+  returns `{"session": ..., "complete": True}` before it asks the provider or writes anything: `attempts`, the data
+  report and every table stay as they were. `test_d9` now compares the whole `Ledger.dump()` and the ledger file's
+  sha256 across three such runs. (A first run that failed at its cutoff is likewise left alone by later runs of that
+  session.)
+
+**Tests after the fixes** (2026-12-12/13, `stack-2-bot-fix`): the stack bot's files, 133 tests, all pass:
+`tests/test_stackbot_build.py` 105, `tests/test_stackbot_review.py` 19 (the eight former strict xfails included),
+`tests/test_stackbot_parity.py` 9 (with `test_zz_nothing_under_data_cache_changed`). The full suite once, with
+`--junitxml` (23:13 to 23:56 Pacific, 2,556 s): **4,212 collected, 4,138 passed, 4 skipped, 5 expected failures
+(xfail), 3 failed, 62 errors**. All 65 failures and errors are in the blind tests, `tests/test_stackbot_spec.py`
+(38 pass, 3 fail, 62 error: 62 setup errors and two failures on the adapter guess "[adapter] StackBot has no status()",
+one failure on `start` 2026-11-20 being refused at the config), as the review found them; they are being reconciled on
+another branch and were not touched. Every other test passes. The research caches were read through an APFS clone in
+this worktree's `data/cache`, removed afterwards; the live lab's `data/cache` was compared file by file (12,072 files,
+size and modification time) before and after every run here: unchanged.
+
+**Measured after the fixes** (2026-12-13): each run a fresh process, as `qlab stackbot tick` is, on the research caches
+(read through a copy-on-write clone) with the fake market-data host (made-up prices after 2026-11-27; no network time;
+only time, requests and memory read):
+
+| Run | Time | Requests | Peak memory (resident) |
+|---|---|---|---|
+| first run, 2026-12-15 | 22.1 s | 26 | 757 MB |
+| ordinary days, 2026-12-16 to 12-30 (N2 decides on 12-18 and 12-24) | 14.4 to 22.0 s | 14 | 594 to 777 MB |
+| 2026-12-31: month-end and week-end, all nine sleeves (with the full suite running beside it) | 37.4 s | 23 | 631 MB |
+| 2026-12-31 again at 20:00: the session complete, a no-op | 0.0 s, nothing written | 0 | 116 MB |
+
+`var/stackbot` after the twelve sessions: 55 MB. In-process (the parity file's timing test): 23.5 s for the first run,
+13.8 to 15.8 s for an ordinary day and 24.7 s for 2026-12-31. With Alpaca's latency, a day's run stays near half a
+minute, far inside the 4-minute limit.
+
+## Follow-ups for a watched session (recorded, not changed)
+
+- **Growth.** `var/logs/stackbot.log` has no rotation; `days/` is never pruned; the ledger only grows (marks, held
+  weights, fills, positions, checks and the accepted path add rows every session); one `cache/bars30/<year>.npz` per
+  year, rewritten whole by every run (about 36 MB for 2026). About 50 MB after three weeks (the review's NOTE 1 and 9).
+  Worth a look after a few months: rotation for the log, pruning of old day files, and the ledger's size.
+- **The data window never rolls forward.** `history_from` is fixed at the first run, so every run rebuilds the panel and
+  both books over the bot's whole life: time and memory grow with its age (the review's NOTE 10). Far inside the
+  600-second soft budget today; a ceiling check in 2027, and a window that rolls forward (with the books' state carried
+  instead of recomputed) if it nears the budget.
+- Also from the review, not changed: a run frozen by sleep resumes with the `now` it started with (NOTE 2); the
+  rebuild procedure after a lost ledger is untested (NOTE 7: run its snippet from the repo root; a FAILED decision
+  comes back as SKIPPED there).
+
 ## Open items for the lead
 
-- **Re-seal at integration.** `config/stackbot.yaml` holds the sha256 of the card as it stands on this branch
-  (616dfd9, Amendment 1): 57c81ce7...430d. Main's card (Amendment 2, and 8198599's record of the rejection) has sha256
-  1024699afda4aac77764856cda5b0d03f164c17e7373fc2355d80ce6ce36ae22, with the same `params`, so with this branch's code
-  the fingerprint stays 8b8a12fbec213b0b. After integrating, run `Q stackbot seal` and copy its card_sha256 (and its
-  fingerprint, if main's research code changed it) into the config. Until then the bot would make no decision ("no
-  decision: the card file differs from the sealed one"), and
-  `tests/test_stackbot_build.py::test_the_shipped_config_is_switched_off_and_sealed_to_this_code_and_card` fails on
-  purpose.
+- **Re-seal at integration**: done in b5b2f88 (card sha256 1024699a..., the card as amended twice). The review fixes
+  leave the behaviour fingerprint at 8b8a12fbec213b0b: `qlab stackbot seal` on branch `stack-2-bot-fix` prints both
+  values as `config/stackbot.yaml` records them.
 - **The label and the kill levels.** H043 is REJECTED (8198599), so the line's label is UNPROVEN (11.8). Main's
-  `research/reports/H043/prelock.json` has `evidence.drawdown_1y` with p50, p95 and p99 (checked read-only, keys
-  only), so once it is on the branch the bot runs from, the kill levels are set from it (11.6); on this branch the
-  status says "kill levels: not set (no counted run yet)".
+  `research/reports/H043/prelock.json` has `evidence.drawdown_1y` with p50, p95 and p99, so the kill levels are set
+  from it (11.6) on branch `stack-2-bot-fix` (which carries main).
 
 - **Backups** (decisions, item 6): `qlab/backup.py` is untouched. `docs/STACK-BOT.md` section 10 says how the books are
   rebuilt from the stored data if the ledger is lost.
-- **SKILL.md**: `EVENING-STEP.md` part C adds an optional fourth edit, not in 15.2: the limit "unless the checklist says
-  how to go on (it does for the options bot's status)" would otherwise stop the review on a failed `stackbot status
-  --line`, although the new step 7 says how to go on.
+- **SKILL.md**: `EVENING-STEP.md` part C holds four edits, all required at the merge: 15.2's three, with the word cap
+  raised to 290 rather than 270 (the review's NOTE 6: the stack line runs up to about 60 words), and a fourth not in
+  15.2, so that a failed `stackbot status --line` cannot stop the review (the review's SHOULD FIX 4).
 - **A materiality floor** for restatements (reading 8), if the tiny Yahoo ones turn out noisy.
 - The merge rule (decisions, item 7) and switching the config on are the lead's.

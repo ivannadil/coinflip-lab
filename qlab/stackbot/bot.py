@@ -36,6 +36,7 @@ from .ledger import Ledger
 
 BOOKS = book.BOOKS
 EPS = 1e-12
+FUND_REASONS = {"NO_DECISION_FUND", "NO_DECISION_SECTORS"}     # the inputs that wait for the fund cutoff (item 2)
 MONTH_END_RECORDS = 12
 
 
@@ -163,10 +164,19 @@ class StackBot:
         now = clock.as_ny(now)
         started = clock.as_ny(started) if started is not None else now
         self.notes = []
+        quiet = clock.may_start(now)
+        if quiet:                                   # the forbidden interval: no work and no record, whoever called
+            return {"quiet": quiet}
         t = clock.latest_due_session(now)
         first_session = self._first_session()
         if t < first_session:
             return {"idle": f"the latest due session {_d(t)} is before the start ({_d(first_session)})"}
+        meta = self.led.meta()
+        row = self.led.session(t)
+        if meta.get("first_run") and not self._due_steps(t, now, meta, row):
+            return {"session": _d(t), "complete": True}        # nothing downloaded, nothing written (the lead's ruling)
+        if not meta.get("first_run") and (row or {}).get("decide_status") == "FAILED":
+            return {"session": _d(t), "first_run": "failed", "why": row.get("decide_error")}
         if hasattr(self.provider, "begin_run"):
             self.provider.begin_run(t)
         self._run_id = self._start_run(t, started)
@@ -216,9 +226,16 @@ class StackBot:
             row = self.led.session(t)
             self.led.update_session(con, t, attempts=int(row["attempts"] or 0) + 1, last_attempt=_iso(now),
                                     problems=json.dumps(probs))
+        row = self.led.session(t)
+        if row.get("decide_status") == "FAILED":        # failed at its fund cutoff: the start moves to the next session
+            return {"session": _d(t), "first_run": "failed", "why": row.get("decide_error")}
         if started >= clock.decision_deadline(t):
             return {"session": _d(t), "first_run": "too late for this session's decisions"}
-        me, we = clock.latest_month_end(t), clock.latest_week_end(t)
+        me, we = self._in_force_days(t)
+        own = bool(deciding) and t in (me, we)          # the first run makes t's own decision too
+        past_cutoff = own and clock.as_ny(now) >= clock.fund_cutoff(t)
+        if past_cutoff and row.get("fund_wait"):         # its fund inputs were seen missing: never decided after 16:55
+            return self._fail_first_run(t, now, deciding)
         history_from = clock.session_back(min(me, we), data_mod.HISTORY_PAD)
         res = self.provider.refresh(self, t, now, first=True)
         errors = list(res.get("errors") or [])
@@ -232,18 +249,20 @@ class StackBot:
             return {"session": _d(t), "first_run": "waiting", "why": why}
         days = sorted({me, we})
         reasons = []
+        own_fund = False
         rep = self._report(t, live, now, None)
         reasons += [r for _, r in rep.book_reasons()]
         if res.get("list_error"):
             rep.list_error = res["list_error"]
         for d in days:
-            i = live.sessions.get_loc(d)
             drep = self._report(d, live, now, None, book_part=False)
             if res.get("list_error") and d == t:
                 drep.list_error = res["list_error"]
-            reasons += [r for _, r in drep.decision_reasons(d == me, d == we)]
-            if d != t and drep.blank:
-                pass
+            pairs = drep.decision_reasons(d == me, d == we)
+            own_fund = own_fund or (d == t and any(n in FUND_REASONS for n, _ in pairs))
+            reasons += [r for _, r in pairs]
+        if own_fund and past_cutoff:
+            return self._fail_first_run(t, now, deciding)
         if rep.blank:
             reasons.append(messages.REASONS["NO_DECISION_BLANK"])
         reasons += list(probs)
@@ -256,7 +275,8 @@ class StackBot:
                                                split=bad.get("split", "?")))
         self._record_data_day(t, live, rep, now)
         if reasons:
-            self._record_wait(t, now, reasons[0], data_status="DONE" if not errors else "ERROR", tried=True)
+            self._record_wait(t, now, reasons[0], data_status="DONE" if not errors else "ERROR", tried=True,
+                              fund_wait=own_fund)
             return {"session": _d(t), "first_run": "waiting", "why": reasons[0]}
         self._record_wait(t, now, None, tried=True)
         strategy = self.strategy()
@@ -283,7 +303,8 @@ class StackBot:
         return {"session": _d(t), "first_run": "done", "in_force": [_d(d) for d in days],
                 "first_trade": _d(first_trade)}
 
-    def _record_wait(self, t, now, why: str, data_status: str | None = None, tried: bool = False) -> None:
+    def _record_wait(self, t, now, why: str, data_status: str | None = None, tried: bool = False,
+                     fund_wait: bool = False) -> None:
         with self.led.tx() as con:
             vals = {"last_error": why}
             if data_status:
@@ -292,7 +313,32 @@ class StackBot:
                 row = self.led.session(t) or {}
                 vals["decide_tries"] = int(row.get("decide_tries") or 0) + 1
                 vals["decide_error"] = why
+            if fund_wait:
+                vals["fund_wait"] = 1
             self.led.update_session(con, t, **vals)
+
+    def _in_force_days(self, t) -> tuple[pd.Timestamp, pd.Timestamp]:
+        """The first run's decision days in force at t+1: the latest month-end and week-end at or before t, passing over
+        a decision day whose decision failed at its fund cutoff (an earlier first run's), as a failed decision carries
+        the previous one (8.4)."""
+        me, we = clock.latest_month_end(t), clock.latest_week_end(t)
+        while (self.led.session(me) or {}).get("decide_status") == "FAILED":
+            me = clock.latest_month_end(clock.previous_session(me))
+        while (self.led.session(we) or {}).get("decide_status") == "FAILED":
+            we = clock.latest_week_end(clock.previous_session(we))
+        return me, we
+
+    def _fail_first_run(self, t, now, deciding) -> dict:
+        """The first run of a decision day whose fund inputs missed the cutoff (the lead's item 2; review SHOULD FIX 5):
+        no decision of t, ever; the first run moves to the next session (6.5), whose decisions in force pass over t."""
+        cut = clock.fund_cutoff(t)
+        why = messages.reason("FAILED", HH_MM=_hhmm(cut), d=_d(t))
+        with self.led.tx() as con:
+            self.led.update_session(con, t, decide_status="FAILED", decide_error=why, last_error=why, fund_wait=1,
+                                    decide_detail=json.dumps({s: "FAILED" for s in deciding}))
+            self.led.incident(con, t, "first_run:cutoff", {"why": why}, _iso(now))
+        self.notes.append(f"first run {_d(t)} FAILED at the fund cutoff ({_hhmm(cut)}); it moves to the next session")
+        return {"session": _d(t), "first_run": "failed", "why": why}
 
     # ------------------------------------------------------------------------------------------ an ordinary run
     def _run(self, t, now, started, deadline, probs) -> dict:
@@ -445,17 +491,20 @@ class StackBot:
         reasons += [("PROBLEM", p) for p in probs]
         with self.led.tx() as con:
             self.led.update_session(con, t, decide_tries=int(row.get("decide_tries") or 0) + 1)
+        fund_missing = bool({n for n, _ in reasons} & FUND_REASONS)
+        if clock.as_ny(now) >= clock.fund_cutoff(t) and (fund_missing or row.get("fund_wait")):
+            cut = clock.fund_cutoff(t)                   # missing at the cutoff, or seen missing and still undecided
+            why = messages.reason("FAILED", HH_MM=_hhmm(cut), d=_d(t))
+            with self.led.tx() as con:
+                self.led.update_session(con, t, decide_status="FAILED", decide_error=why, fund_wait=1,
+                                        decide_detail=json.dumps({s: "FAILED" for s in deciding}))
+            out["failed"].append(_d(t))
+            self.notes.append(f"decision {_d(t)} FAILED: its fund inputs were not complete by {_hhmm(cut)}")
+            return
         if reasons:
-            names = {n for n, _ in reasons}
-            fund_wait = names & {"NO_DECISION_FUND", "NO_DECISION_SECTORS"}
             vals = {"decide_error": reasons[0][1]}
-            if fund_wait and clock.as_ny(now) >= clock.fund_cutoff(t):
-                cut = clock.fund_cutoff(t)
-                why = messages.reason("FAILED", HH_MM=_hhmm(cut), d=_d(t))
-                vals.update(decide_status="FAILED", decide_detail=json.dumps({s: "FAILED" for s in deciding}),
-                            decide_error=why)
-                out["failed"].append(_d(t))
-                self.notes.append(f"decision {_d(t)} FAILED: the fund inputs were still missing at {_hhmm(cut)}")
+            if fund_missing:
+                vals["fund_wait"] = 1
             with self.led.tx() as con:
                 self.led.update_session(con, t, **vals)
             return
@@ -751,7 +800,7 @@ class StackBot:
                 self.led.update_session(con, todo[0], book_status="PENDING", last_error=first_reasons[0][1])
             self.notes.append(f"book {_d(todo[0])}: waits ({first_reasons[0][0]})")
             return
-        adjust = self._restate(t, live, paths, now)
+        self._restate(t, live, paths, now)          # recorded as pending; the booking below applies it (one tx)
         self._record_stops(t, live, paths, now)
         for s in todo:
             if not self._budget_left(deadline):
@@ -765,12 +814,13 @@ class StackBot:
                     self.led.update_session(con, s, book_status="PENDING", last_error=reasons[0][1])
                 self.notes.append(f"book {_d(s)}: waits ({reasons[0][0]})")
                 break
-            self._book_session(s, int(sess.get_loc(s)), live, paths, adjust, now, probs, t)
-            adjust = {}
+            self._book_session(s, int(sess.get_loc(s)), live, paths, now, probs, t)
             out["booked"].append(_d(s))
 
-    def _book_session(self, s, i, live, paths, adjust: dict, now, probs, t) -> None:
-        """Book session s (index i of the live data) in both books (10.2, 10.3, 10.5, 7.7)."""
+    def _book_session(self, s, i, live, paths, now, probs, t) -> None:
+        """Book session s (index i of the live data) in both books (10.2, 10.3, 10.5, 7.7). Every restatement not yet
+        applied (a run that failed after recording it leaves it pending) adjusts E_prev and is marked applied in the
+        same transaction as the booking, so none is lost or applied twice (review SHOULD FIX 3)."""
         keys = [str(k) for k in live.keys]
         ft_i = paths["_ft"]
         first = i == ft_i
@@ -816,6 +866,10 @@ class StackBot:
                         if np.isfinite(val) and on:
                             con.execute("INSERT OR REPLACE INTO events VALUES (?, ?, ?, ?, ?, ?)",
                                         (_d(s), b, k, kind, float(val), w))
+                pending = self.led._rows("SELECT * FROM restatements WHERE book=? AND applied IS NULL ORDER BY id",
+                                         (b,))
+                if pending:
+                    con.execute("UPDATE restatements SET applied=? WHERE book=? AND applied IS NULL", (_d(s), b))
                 if not money:
                     self.led.set_accepted(con, s, b, None, None, None, weights, t)
                     continue
@@ -833,7 +887,8 @@ class StackBot:
                         c = trunc.C[prev[-1], j] if len(prev) else np.nan
                     closes[keys[j]] = float(c)
                 e_prev = self.cfg.capital if first else float(self.led.mark(clock.previous_session(s), b)["e_close"])
-                adj = float(adjust.get(b, 0.0))
+                adj = float(np.prod([1.0 + float(r["adjustment"] or 0.0) for r in pending])) - 1.0
+                adj_x = float(np.prod([1.0 + float(r["excess_adjustment"] or 0.0) for r in pending])) - 1.0
                 e_prev_adj = e_prev * (1.0 + adj)
                 dd = book.dollars(s, e_prev_adj, hn, hd, pick(mk.night_r[i]), pick(mk.day_r[i]), float(mk.rfn[i]),
                                   float(mk.cdays[i]), {k: v * 1e4 for k, v in pick(open_rate[i]).items()},
@@ -850,7 +905,8 @@ class StackBot:
                                               "trading_cost", "positions_day", "long_value", "short_value",
                                               "idle_cash", "short_proceeds", "cash")},
                         "e_prev": e_prev_adj, "adjustment": adj, "e_open": e_open, "e_close": e_close,
-                        "rfn": rfn_used, "night_net": nn, "day_net": dn, "daily_net": (1 + nn) * (1 + dn) - 1,
+                        "rfn": rfn_used, "night_net": nn, "day_net": dn,
+                        "daily_net": (1 + adj_x) * (1 + nn) * (1 + dn) - 1,     # a restated loss counts (NOTE 4)
                         "total_return": e_close / self.cfg.capital - 1.0, "n_long": dd["n_long"],
                         "n_short": dd["n_short"], "gross": dd["gross"], "first": int(first)}
                 con.execute("INSERT OR REPLACE INTO marks (session, book, e_prev, adjustment, positions_night, "
@@ -886,6 +942,13 @@ class StackBot:
                     self.led.incident(con, s, f"reconcile:{b}", rec, _iso(now))
                 if eng:
                     self.led.incident(con, s, f"engine:{b}", eng, _iso(now))
+                acc = con.execute("SELECT night_net, day_net, rfn FROM path WHERE book=? AND session<=? ORDER BY "
+                                  "session", (b, _d(s))).fetchall()
+                pth = checks.path_identity(e_close, self.cfg.capital, [tuple(r) for r in acc])
+                self.led.add_check(con, s, "path", "ok" if not pth else "differs", {"book": b, "problems": pth},
+                                   _iso(now))
+                if pth:
+                    self.led.incident(con, s, f"path:{b}", pth, _iso(now))
             con.execute("UPDATE data_days SET day_file_sha=? WHERE session=?", (day_sha, _d(s)))
             con.execute("INSERT OR IGNORE INTO data_days (session, day_file_sha) VALUES (?, ?)", (_d(s), day_sha))
             self.led.update_session(con, s, book_status="DONE", booked_at=_iso(now), booked_by=_d(t),
@@ -976,25 +1039,32 @@ class StackBot:
                 continue
             i0 = int(sess.get_loc(s0))
             i1 = int(sess.get_loc(pd.Timestamp(last)))
-            adj = 0.0
+            adj = adj_x = 0.0
             booked_eq = restated_eq = None
             if comp is not None:
-                g_rec, g_acc = 1.0, 1.0
+                g_rec, g_acc, x_rec, x_acc = 1.0, 1.0, 1.0, 1.0
                 for i in range(i0, i1 + 1):
                     r = i - ft_i
                     rfn_rec = 0.0 if i == ft_i else float(comp.rf_night[r])
                     g_rec *= (1 + float(comp.night_net[r]) + rfn_rec) * (1 + float(comp.day_net[r]))
+                    x_rec *= (1 + float(comp.night_net[r])) * (1 + float(comp.day_net[r]))
                     a = acc[_d(sess[i])]
                     g_acc *= (1 + float(a["night_net"]) + float(a["rfn"] or 0.0)) * (1 + float(a["day_net"]))
-                adj = g_rec / g_acc - 1.0
+                    x_acc *= (1 + float(a["night_net"])) * (1 + float(a["day_net"]))
+                adj = g_rec / g_acc - 1.0                  # on equity (applied to E_prev at the next booking)
+                adj_x = x_rec / x_acc - 1.0                # on the excess of cash (the kill-level measure, 11.6)
                 booked_eq = float(self.led.mark(last, b)["e_close"])
                 restated_eq = booked_eq * (1 + adj)
             cause, detail = self._explain(b, live, paths, s0, diff_keys, frac_only, last)
             with self.led.tx() as con:
+                for L, k, kind, w in (getattr(self, "_found_stops", None) or {}).get(b, []):   # with its restatement
+                    con.execute("INSERT OR IGNORE INTO stops VALUES (?, ?, ?, ?, ?, ?)",
+                                (k, b, _d(live.sessions[L]), kind, _d(t), w))
                 con.execute("INSERT INTO restatements (found, book, first_session, booked_equity, restated_equity, "
-                            "adjustment, cause, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            "adjustment, cause, detail, excess_adjustment, applied) VALUES (?, ?, ?, ?, ?, ?, ?, ?, "
+                            "?, NULL)",
                             (_d(t), b, _d(s0), booked_eq, restated_eq, adj, cause,
-                             json.dumps({**detail, "keys": sorted(diff_keys)[:30]}, default=str)))
+                             json.dumps({**detail, "keys": sorted(diff_keys)[:30]}, default=str), adj_x))
                 for i in range(i0, i1 + 1):
                     s = sess[i]
                     r = i - ft_i
@@ -1235,8 +1305,8 @@ class StackBot:
         in_force = json.loads(meta.get("in_force") or "[]")
         with self.led.tx() as con:
             for r in self.led.sessions():
-                if r["clean"] is not None:
-                    continue
+                if r["clean"] is not None or r["session"] < meta["first_run"]:
+                    continue                    # before the first run: a first run that failed at its cutoff
                 s = r["session"]
                 why, pending = [], False
                 probs = json.loads(r["problems"] or "[]")
@@ -1272,6 +1342,8 @@ class StackBot:
                         if bad:
                             why.append(messages.reason("UNEXPLAINED", book="card's" if bad[0]["book"] == "stack"
                                                        else "control"))
+                        if not self.positions_only and any(x != "ok" for x in chk.get((s, "path"), [])):
+                            why.append(messages.reason("PATH", book=self._failed_book(s, "path")))
                         nxt_open = cal.session_open(clock.next_session(s))
                         if r["booked_at"] and clock.as_ny(r["booked_at"]) >= nxt_open:
                             why.append(messages.reason("LATE", d=s, n=_d(clock.next_session(s))))
@@ -1315,9 +1387,14 @@ class StackBot:
         if row is not None and _backoff(row, now):
             return []
         if not meta.get("first_run"):
-            if now >= clock.decision_deadline(t):
+            if now >= clock.decision_deadline(t) or (row is not None and row.get("decide_status") == "FAILED"):
                 return []
             return [("first run", _d(t))]
+        return self._due_steps(t, now, meta, row)
+
+    def _due_steps(self, t, now, meta, row) -> list[tuple[str, str]]:
+        """The steps still due for the latest due session t once the first run is done; [] when t is complete, and a
+        run then is a true no-op (6.3: a step already done is skipped; D9)."""
         steps = []
         dd = self.led.data_day(t)
         if row is None or row["data_status"] in (None, "NONE", "ERROR") or dd is None:
@@ -1340,21 +1417,32 @@ class StackBot:
 
 
 def _backoff(row: dict, now) -> bool:
-    """6.6: after five attempts on a session, one run every 20 minutes."""
+    """6.6: after five attempts on a session, one run every 20 minutes; but a decision waiting for its fund inputs
+    gets a look every 4 minutes in the 10 minutes before its cutoff, so inputs that arrive then are still used."""
     if int(row.get("attempts") or 0) < 5 or not row.get("last_attempt"):
         return False
-    return clock.as_ny(now) - clock.as_ny(row["last_attempt"]) < pd.Timedelta(minutes=20)
+    now = clock.as_ny(now)
+    since = now - clock.as_ny(row["last_attempt"])
+    if row.get("fund_wait") and row.get("decide_status") in (None, "NONE"):
+        cut = clock.fund_cutoff(row["session"])
+        if cut - pd.Timedelta(minutes=10) <= now < cut and since >= pd.Timedelta(minutes=4):
+            return False
+    return since < pd.Timedelta(minutes=20)
 
 
 # ====================================================================================================== the run's entry
 def tick_hook(live_clock=None, deadline: float | None = None, root=None, provider=None, now=None) -> dict:
-    """One run of whatever is due (`qlab stackbot tick`, inside qlab.stackbot.runner's lock and time budget)."""
+    """One run of whatever is due (`qlab stackbot tick`, inside qlab.stackbot.runner's lock and time budget). Inside
+    the forbidden interval it opens nothing."""
+    when = now if now is not None else (live_clock() if live_clock is not None else clock.as_ny(None))
+    quiet = clock.may_start(when)
+    if quiet:
+        return {"quiet": quiet}
     cfg = config_mod.load()
     if cfg is None or not cfg.enabled:
         return {"off": True}
     bot = StackBot(cfg, Path(root) if root is not None else default_root(), provider or data_mod.AlpacaProvider())
     try:
-        when = now if now is not None else (live_clock() if live_clock is not None else clock.as_ny(None))
         out = bot.run(when, deadline=deadline)
         out["notes"] = list(bot.notes)
         return out
@@ -1390,8 +1478,8 @@ def status(now=None, root=None, cfg=None, cfg_state: str | None = None, full: bo
         try:
             cfg = config_mod.load()
             state = "absent" if cfg is None else ("on" if cfg.enabled else "off")
-        except config_mod.StackConfigError as exc:
-            cfg, state = None, "absent"
+        except config_mod.StackConfigError as exc:   # in place but unreadable: an ERROR, never "not in place"
+            cfg, state = None, "error"
             out["config_error"] = str(exc)
     elif state is None:
         state = "on" if cfg.enabled else "off"
@@ -1454,7 +1542,7 @@ def _fill_status(out: dict, led, cfg, root: Path, now, path) -> None:
                                                               sum(1 for v in day if v < -EPS),
                                                               sum(abs(v) for v in day)),
                                       "positions_only": True, "since": meta.get("first_trade"), "finished": None}
-    if out["config"]["state"] in ("absent", "off") or out["ledger"] == "unreadable":
+    if out["config"]["state"] in ("absent", "off", "error") or out["ledger"] == "unreadable":
         _fill_full(out, led, meta, cfg, root, now)
         return
     t = clock.latest_due_session(now)
@@ -1593,6 +1681,10 @@ def _known_not_clean(led, r) -> str | None:
     for x in led.restatements():
         if x["found"] == s and x["cause"] == "unexplained":
             return messages.reason("UNEXPLAINED", book="card's" if x["book"] == "stack" else "control")
+    for c in led.checks(s):
+        if c["kind"] == "path" and c["result"] != "ok":
+            b = json.loads(c["detail"] or "{}").get("book", "stack")
+            return messages.reason("PATH", book="card's" if b == "stack" else "control")
     return None
 
 

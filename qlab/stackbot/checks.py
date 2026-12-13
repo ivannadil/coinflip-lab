@@ -68,6 +68,21 @@ def engine_identity(hand: dict, engine: dict, daily_excess: float) -> list[str]:
 
 
 # ====================================================================================================== 11.6 kill levels
+def path_identity(e_close: float, capital: float, accepted: list[tuple]) -> list[str]:
+    """The end-to-end check of a book's equity (review SHOULD FIX 3): after each booking, E_close equals the capital
+    compounded over the accepted path, (1 + night_net + rfn)(1 + day_net) for every session booked so far. A
+    restatement whose adjustment was lost (or applied twice) breaks it. [] when it holds to $0.005."""
+    from .book import MONEY_TOL
+    want = float(capital)
+    for nn, dn, rfn in accepted:
+        if nn is None or dn is None:
+            return []                                  # positions only: no money path to check
+        want *= (1.0 + float(nn) + float(rfn or 0.0)) * (1.0 + float(dn))
+    if abs(float(e_close) - want) > MONEY_TOL:
+        return [f"E_close {float(e_close):.4f} against {want:.4f} compounded over its accepted path"]
+    return []
+
+
 def drawdown(daily_net) -> float:
     """The fall from the running peak of prod(1 + daily_net) since the first trade (0 at a peak)."""
     x = np.asarray(list(daily_net), dtype=float)

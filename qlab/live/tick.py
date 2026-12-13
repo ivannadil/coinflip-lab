@@ -974,7 +974,8 @@ STACK_BOT = None            # tests replace it with a callable (now) -> dict; No
 def _stack_bot(rt: Runtime, now: pd.Timestamp, out: dict) -> None:
     """Stack 2's shadow bot (qlab/stackbot, docs/STACK-BOT.md), right after the options bot: when its run is due,
     start its own process (qlab.stackbot.runner: its own lock and time budget) and return at once. It sends nothing
-    and writes nothing of the fund side's: a failure here is logged to the tick's log and kept in `out` only."""
+    and writes nothing of the fund side's: a failure here is kept in `out` and logged as one short line, at most once a
+    day for each distinct error (never a traceback; BOT-SPEC R2); it shows on `qlab stackbot status --line`."""
     if rt.paths.sandbox and STACK_BOT is None:
         return                      # replays and tests of the fund tick never touch the stack bot's ledger
     try:
@@ -985,8 +986,39 @@ def _stack_bot(rt: Runtime, now: pd.Timestamp, out: dict) -> None:
             res = launch(now)
         out["stackbot"] = res
     except Exception as exc:  # noqa: BLE001 - the stack bot must never take the fund tick down
-        rt.log.exception("stack bot failed")
-        out["stackbot"] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
+        text = " ".join(f"{type(exc).__name__}: {exc}".split())[:240]
+        out["stackbot"] = {"error": text}
+        if _stack_bot_first_today(now, text):
+            rt.log.warning("stack bot: %s", text)
+
+
+def _stack_bot_first_today(now, text: str) -> bool:
+    """Whether `text` is the first stack-bot error of its kind today (New York): the day's errors are kept, as short
+    hashes, in var/logs/stackbot-hook.json (never in var/stackbot, which a stopped bot must not create). When that
+    file cannot be kept, every error counts as the first (one line a tick at worst)."""
+    import hashlib
+    import json
+    import os
+    try:
+        from .. import config as lab_config
+        ts = pd.Timestamp(now)
+        day = _d(ts.tz_convert(NY).tz_localize(None) if ts.tzinfo else ts)
+        path = lab_config.LOGS / "stackbot-hook.json"
+        key = hashlib.sha256(text.encode()).hexdigest()[:16]
+        try:
+            seen = json.loads(path.read_text())
+        except (OSError, ValueError):
+            seen = {}
+        errors = list(seen.get("errors") or []) if seen.get("day") == day else []
+        if key in errors:
+            return False
+        path.parent.mkdir(parents=True, exist_ok=True)
+        scratch = path.with_name(path.name + ".tmp")
+        scratch.write_text(json.dumps({"day": day, "errors": (errors + [key])[-50:]}))
+        os.replace(scratch, path)
+    except Exception:  # noqa: BLE001 - the note never fails the tick
+        return True
+    return True
 
 
 def _check_speed(rt: Runtime, out: dict, started: float) -> None:

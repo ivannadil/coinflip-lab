@@ -137,7 +137,7 @@ desktop app, next to your other tasks, and each run shows up as its own session 
 | Task | When (Pacific) | What it does |
 |---|---|---|
 | `coinflip-morning-check` | weekdays about 05:45 (08:45 New York) | follows `prompts/morning-check.md`: one `Q status`, a comparison with the last daily report, one note |
-| `coinflip-evening-review` | weekdays about 13:25 (16:25 New York) | follows `prompts/evening-review.md`: `Q status`, today's report, `Q monitor`, `Q optionsbot status` and the options bot's messages of the day (since 2026-12-05), and `Q stackbot status --line` (once the lead applies `research/drafts/stack-2/EVENING-STEP.md` at the stack bot's merge), one note |
+| `coinflip-evening-review` | weekdays about 13:25 (16:25 New York) | follows `prompts/evening-review.md`: `Q status`, today's report, `Q monitor`, `Q optionsbot status` and the options bot's messages of the day (since 2026-12-05), and `Q stackbot status --line` (step 7: its one line, word for word; the task's SKILL.md takes the four edits of `research/drafts/stack-2/EVENING-STEP.md` part C at the stack bot's merge), one note |
 | `coinflip-weekly-research` | Saturdays about 10:00 | follows `prompts/weekly-research.md`: the research sprint, up to about two and a half hours |
 
 Things to know about all three:
@@ -239,16 +239,28 @@ options-bot run holds `var/optionsbot/lock`.
 ## The stack bot (shadow, card H043)
 
 `docs/STACK-BOT.md` is its page. Paper and shadow only: it keeps two pretend $10,000 books, the card's long-short stack
-and a coin-flip control, has no order code and sends nothing (no Discord message, not even on failure). It runs in its
-own process, which the tick starts after a session's close (16:17 New York; 13:17 on an early close) and never from 100
-minutes before an open to 17 minutes after the close. Its files are in `var/stackbot/`, its log in
-`var/logs/stackbot.log`. It reads Alpaca's market data with the paper keys already stored (stock bars, USO and UUP) and
-the lab's stored fund files and ^IRX, nothing else. It is built switched off (`enabled: false`); the lead switches it on
-after the merge checks.
+and a coin-flip control, has no order code and sends nothing (no Discord message, not even on failure). Card H043 is
+REJECTED, so its line says UNPROVEN; its kill levels come from the counted run (`research/reports/H043/prelock.json`).
+It runs in its own process, which the tick starts after a session's close (16:17 New York; 13:17 on an early close).
+Nothing of it runs from 100 minutes before an open to 17 minutes after the close, by three locks: the tick's launcher
+starts nothing then (and starts nothing at all when its own look fails), and the run itself (`Q stackbot tick`, even
+typed by hand) refuses that window. A run for a session that is already complete does nothing and writes nothing. Its
+files are in `var/stackbot/`, its log in `var/logs/stackbot.log`, and the tick hook's record of the day's errors in
+`var/logs/stackbot-hook.json`. It reads Alpaca's market data with the paper keys already stored (stock bars, USO and
+UUP) and the lab's stored fund files and ^IRX, nothing else. It is built switched off (`enabled: false`); the lead
+switches it on after the merge checks.
 
-**Check.** `Q stackbot status --line` is the one line the evening review copies; `Q stackbot status` shows everything
-(the config and its seal, both books, the sleeves, the next open, the self-checks, the data, kill levels, restatements,
-the last runs and incidents). `tail var/logs/stackbot.log` shows one line per run.
+**Check.** `Q stackbot status --line` is the one line the evening review copies (step 7 of `prompts/evening-review.md`);
+it always prints one line and exits 0, even when its own code cannot load (`Stack 2: ERROR: status unavailable
+(<error type>).`). `Q stackbot status` shows everything (the config and its seal, both books, the sleeves, the next
+open, the self-checks, the data, kill levels, restatements, the last runs and incidents). `tail var/logs/stackbot.log`
+shows one line per run. A failure in the tick's hook writes one short line a day for each distinct error into the
+tick's log (`stack bot: ...`), never a traceback.
+
+**Try it.** `Q stackbot run --dry-run --as-of "YYYY-MM-DD HH:MM" [--no-download] [--positions-only]` runs on a clone of
+`var/stackbot` (APFS copy-on-write, in `var/stackbot-dry-<pid>`, removed afterwards; where a clone is not possible, a
+plain copy only if the disk keeps 2 GB free). Without `--no-download` it downloads, so it refuses from 07:50 to 16:17
+New York on a session.
 
 **Stop.**
 - Move `config/stackbot.yaml` aside (`mv config/stackbot.yaml config/stackbot.yaml.off`) or set `enabled: false`. The
@@ -260,10 +272,12 @@ the last runs and incidents). `tail var/logs/stackbot.log` shows one line per ru
 **Recover.**
 | Symptom on the line | What the bot did | What to do |
 |---|---|---|
-| "ERROR: no decision: missed (...)" or "... its inputs were still incomplete ..." | no decision; the sleeve keeps its previous one; the session is not clean | nothing; check the Mac's sleep, or the fund tick's refresh of the stored files |
+| "ERROR: config/stackbot.yaml could not be read (...)" | nothing runs; the tick's log has one line a day for it | fix the file (the line names the problem: an unknown key, `enabled: ture`, ...) |
+| "Stack 2: ERROR: status unavailable (...)." | the status command itself failed, often because code it imports cannot load | run `Q stackbot status` to see the error; nothing else is affected |
+| "ERROR: no decision: missed (...)" or "... its inputs were still incomplete ..." | no decision; the sleeve keeps its previous one; the session is not clean. A fund input seen missing and not there by 16:55 (13:55) fails the day's decision even if it comes later; on the first run's own decision day the first run moves to the next session | nothing; check the Mac's sleep, or the fund tick's refresh of the stored files |
 | "ERROR: not booked (...)" | waits; retries at each tick (five tries, then every 20 minutes) | a data problem clears itself; a long one needs a look at Alpaca or the stored files |
 | "no decision: the card file differs ..." or "... the rule code changed ..." | no new decisions until fixed; the books carry on | restore the card or the code from git; a changed rule is a new card, never a silent re-seal |
-| "self-check: ..." or "a restatement ... could not be explained" | an incident; the session not clean | a bug until shown otherwise: read the incident (`var/stackbot/state.db`, tables `incidents` and `checks`) |
+| "self-check: ..." or "a restatement ... could not be explained" | an incident; the session not clean | a bug until shown otherwise: read the incident (`var/stackbot/state.db`, tables `incidents` and `checks`). "the ... book's equity does not follow its accepted path" means a restatement's adjustment was lost or doubled |
 | "a run ... died" or "hung and was stopped" | the next run continues | read `var/logs/stackbot.log` |
 | "its ledger could not be read" | nothing decided or booked | keep a copy of `var/stackbot/state.db`; restore a copy, or rebuild the books as `docs/STACK-BOT.md` section 10 says |
 

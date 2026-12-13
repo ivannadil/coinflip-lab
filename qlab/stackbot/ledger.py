@@ -11,7 +11,7 @@ Tables (dates are New York session dates, YYYY-MM-DD; money in dollars; weights 
   runs           id, pid, started, finished, session, steps, result, error
   sessions       one row per session from the first run on: decision day (monthly, weekly), data, book and decide
                  status, check status, clean (1, 0 or null), why not clean, attempts, last attempt, last error, booked
-                 at, decided at
+                 at, decided at, fund_wait (a run of the session found a fund input of its decision missing)
   decisions      id; unique (book, sleeve, decide): book (stack or control), sleeve, decide, trade, cash, choice (JSON)
   legs           (decision, side, key): beta, weight at gross 1, real key (control only)
   control_spells id: sleeve, side, real key, control key (null when dropped), start and end decide, eligible count
@@ -23,7 +23,9 @@ Tables (dates are New York session dates, YYYY-MM-DD; money in dollars; weights 
   positions      (session, book, key): weight, close, shares, value at the close
   events         (session, book, key, kind): dividends, splits and spin-offs of held keys (information)
   queued         (session, book, key): held H(t) and the target in force at t+1
-  restatements   id: found, book, first session, booked and restated equity, adjustment, cause, detail
+  restatements   id: found, book, first session, booked and restated equity, adjustment, cause, detail, the excess
+                 adjustment (without the T-bill part, for the kill-level measure), and the session whose booking
+                 applied it (null while pending: a run that fails after the restatement leaves it for the next)
   stops          (key, book, last bar): kind (stopped or failed), found, weight
   inputs         decide: the stored decision inputs (path, sha256, first and last session, keys, bytes, kept)
   checks         id: session, kind (replay_exact, replay_stored, reconcile, engine, revision, vendor, share_basis),
@@ -51,7 +53,8 @@ CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT, pid INTEG
 CREATE TABLE IF NOT EXISTS sessions (session TEXT PRIMARY KEY, monthly INTEGER DEFAULT 0, weekly INTEGER DEFAULT 0,
     first_run INTEGER DEFAULT 0, data_status TEXT, book_status TEXT, decide_status TEXT, decide_detail TEXT,
     decide_tries INTEGER DEFAULT 0, decide_error TEXT, check_status TEXT, clean INTEGER, why_not_clean TEXT, attempts INTEGER DEFAULT 0,
-    last_attempt TEXT, last_error TEXT, booked_at TEXT, decided_at TEXT, problems TEXT, booked_by TEXT);
+    last_attempt TEXT, last_error TEXT, booked_at TEXT, decided_at TEXT, problems TEXT, booked_by TEXT,
+    fund_wait INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS decisions (id INTEGER PRIMARY KEY AUTOINCREMENT, book TEXT, sleeve TEXT, decide TEXT,
     trade TEXT, cash INTEGER, n_choice INTEGER, choice TEXT, first_run INTEGER, made_at TEXT, inputs_sha TEXT,
     UNIQUE (book, sleeve, decide));
@@ -78,7 +81,8 @@ CREATE TABLE IF NOT EXISTS events (session TEXT, book TEXT, key TEXT, kind TEXT,
 CREATE TABLE IF NOT EXISTS queued (session TEXT, book TEXT, key TEXT, held REAL, target REAL,
     PRIMARY KEY (session, book, key));
 CREATE TABLE IF NOT EXISTS restatements (id INTEGER PRIMARY KEY AUTOINCREMENT, found TEXT, book TEXT,
-    first_session TEXT, booked_equity REAL, restated_equity REAL, adjustment REAL, cause TEXT, detail TEXT);
+    first_session TEXT, booked_equity REAL, restated_equity REAL, adjustment REAL, cause TEXT, detail TEXT,
+    excess_adjustment REAL, applied TEXT);
 CREATE TABLE IF NOT EXISTS stops (key TEXT, book TEXT, last_bar TEXT, kind TEXT, found TEXT, weight REAL,
     PRIMARY KEY (key, book, last_bar));
 CREATE TABLE IF NOT EXISTS inputs (decide TEXT PRIMARY KEY, path TEXT, sha256 TEXT, content_sha TEXT, first TEXT,
@@ -94,6 +98,8 @@ CREATE TABLE IF NOT EXISTS flags (name TEXT PRIMARY KEY, value TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS path (session TEXT, book TEXT, night_net REAL, day_net REAL, rfn REAL, weights TEXT,
     found TEXT, PRIMARY KEY (session, book));
 """
+ADDED_COLUMNS = (("sessions", "fund_wait", "INTEGER DEFAULT 0"), ("restatements", "excess_adjustment", "REAL"),
+                 ("restatements", "applied", "TEXT"))
 TABLES = ("meta", "runs", "sessions", "decisions", "legs", "control_spells", "control_rng", "held", "fills", "blocked",
           "marks", "positions", "events", "queued", "restatements", "stops", "inputs", "checks", "data_days",
           "incidents", "flags", "path")
@@ -121,6 +127,10 @@ class Ledger:
         self.con = sqlite3.connect(str(self.path), timeout=30)
         self.con.row_factory = sqlite3.Row
         self.con.executescript(SCHEMA)
+        for table, column, kind in ADDED_COLUMNS:          # ledgers made before the column existed
+            have = {r[1] for r in self.con.execute(f"PRAGMA table_info({table})").fetchall()}
+            if column not in have:
+                self.con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         if self.con.execute("SELECT value FROM meta WHERE key='schema'").fetchone() is None:
             self.con.execute("INSERT INTO meta VALUES ('schema', ?)", (SCHEMA_VERSION,))
         self.con.commit()

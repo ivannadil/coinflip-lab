@@ -15,6 +15,7 @@ import importlib
 import json
 import math
 import os
+import re
 import socket
 import sqlite3
 import time
@@ -90,6 +91,11 @@ def full_copy(**kw) -> LSData:
 def make_bot(root, full=None, fail=None, positions_only=False, conf=None, **kw):
     prov = D.SyntheticProvider(full if full is not None else _full(), fail=fail, **kw)
     return B.StackBot(conf or cfg(), root, prov, positions_only=positions_only)
+
+
+def EVENING():
+    """The run's clock for runner tests: an evening outside the forbidden interval, whatever the wall clock says."""
+    return at("2026-12-16", "16:20")
 
 
 def line_at(root, now, conf=None, state=None) -> str:
@@ -642,18 +648,14 @@ def test_d9_the_same_run_gives_the_same_ledger_and_a_second_run_changes_nothing_
         dumps.append(b.led.dump())
         b.close()
     assert dumps[0] == dumps[1]
+    db = tmp_path / "one" / "state.db"
+    sha = hashlib.sha256(db.read_bytes()).hexdigest()
     b = make_bot(tmp_path / "one")
-    b.run(at("2026-12-21"))
-    again = b.led.dump()
-    for table in dumps[0]:
-        if table == "sessions":
-            strip = lambda rows: sorted(json.dumps({k: v for k, v in r.items()  # noqa: E731
-                                                    if k not in ("attempts", "last_attempt")}, sort_keys=True)
-                                        for r in rows)
-            assert strip(again[table]) == strip(dumps[0][table])
-        else:
-            assert again[table] == dumps[0][table], table
+    for when in (at("2026-12-21"), at("2026-12-21", "20:00"), at("2026-12-22", "07:00")):
+        assert b.run(when) == {"session": "2026-12-21", "complete": True}       # the session is complete: a no-op
+    assert b.led.dump() == dumps[0]                                           # every table, no column dropped
     b.close()
+    assert hashlib.sha256(db.read_bytes()).hexdigest() == sha                 # not one byte written
 
 
 def test_d10_the_queue_lists_only_changes_of_at_least_the_band(tmp_path):
@@ -1533,8 +1535,14 @@ def test_h11_h12_status_writes_nothing_makes_no_request_and_has_every_prefix(run
                    "control: ", "costs since the first trade: ", "sleeves: ", "next open (", "self-checks: ", "data: ",
                    "kill levels: ", "notice: ", "restatements: ", "control draws: ", "last runs: ", "incidents: "):
         assert any(x.startswith(prefix) for x in text.splitlines()), prefix
-    assert "rules unchanged since sealed (fingerprint " in text and "kill levels: not set (no counted run yet)" in text
+    assert "rules unchanged since sealed (fingerprint " in text
     assert "first run: 2026-12-15 (decisions of 2026-11-30 and 2026-12-11 in force); first trade 2026-12-16" in text
+    kill = next(x for x in text.splitlines() if x.startswith("kill levels: "))
+    if (ROOT / "research" / "reports" / "H043" / "prelock.json").exists():     # H043's counted run (on main)
+        assert re.fullmatch(r"kill levels: drawdown \d+\.\d% \(95% level \d+\.\d%, 99% level \d+\.\d%; from "
+                            r"prelock\.json\)", kill), kill
+    else:
+        assert kill == "kill levels: not set (no counted run yet)"
 
 
 # =====================================================================================================================
@@ -1576,7 +1584,7 @@ def test_i1_i2_the_lock_busy_and_a_stuck_run_killed_only_if_it_is_one(tmp_path, 
         assert R._is_stackbot_run(os.getpid()) is False
         with R.bot_lock(root):
             assert R.holder(root)["pid"] == os.getpid()
-            assert R.run(root=root, hook=lambda **kw: {"ran": True}) == {"busy": True}
+            assert R.run(root=root, hook=lambda **kw: {"ran": True}, clock_fn=EVENING) == {"busy": True}
             assert R.launch(at("2026-12-16", "16:20"), root=root, spawn=lambda: 1 / 0)["busy"] is True
         assert R.holder(root) is None
         fh = open(R.lock_path(root), "a+")
@@ -1659,7 +1667,7 @@ def test_i4_the_hard_budget_stops_a_run_and_the_soft_budget_leaves_steps_for_the
         time.sleep(3)
         return {"ran": True}
     t0 = time.monotonic()
-    assert R.run(root=tmp_path, hook=slow, hard_budget=0.3) == {"over_budget": True}
+    assert R.run(root=tmp_path, hook=slow, hard_budget=0.3, clock_fn=EVENING) == {"over_budget": True}
     assert time.monotonic() - t0 < 2.5
     led = Ledger(tmp_path / "state.db", readonly=True)
     assert [i["cause"] for i in led.incidents()] == ["runner:over_budget"]
@@ -1845,7 +1853,7 @@ def test_a7_a_whole_made_up_run_writes_only_under_var_stackbot(tmp_path):
         try:
             prov = D.SyntheticProvider(_full())
             for d in ("2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"):
-                res = R.run(hook=lambda **kw: B.tick_hook(provider=prov, now=at(d), **kw))
+                res = R.run(hook=lambda **kw: B.tick_hook(provider=prov, now=at(d), **kw), clock_fn=lambda: at(d))
                 assert "error" not in res, res
         finally:
             os.chmod(cache, 0o755)
@@ -2031,6 +2039,15 @@ def _evening_step():
 def test_k1_the_evening_step_applies_exactly_once():
     edits, whole, skill = _evening_step()
     assert len(edits) == 6 and len(skill) == 4
+    assert skill[1][1] == ("- Do not run tick, data refresh, research, promotion, install or uninstall commands, any "
+                           "`optionsbot` command other than `optionsbot status`, or any `stackbot` command other than "
+                           "`stackbot status --line`, and do not touch launchd or any scheduled task.")
+    assert skill[2] == ("Keep the reply under 230 words.", "Keep the reply under 290 words.")
+    assert skill[3] == ("unless the checklist says how to go on (it does for the options bot's status)",
+                        "unless the checklist says how to go on (it does for the options bot's status and the stack "
+                        "bot's line)")
+    text = (ROOT / "research" / "drafts" / "stack-2" / "EVENING-STEP.md").read_text()
+    assert "optional" not in text.split("## C.", 1)[1]                    # all four are required at the merge
     assert SPEC_STEP7 in whole
     for must in ("(nor any `optionsbot` command but `optionsbot status`, nor any `stackbot` command but "
                  "`stackbot status --line`)",
@@ -2047,7 +2064,231 @@ def test_k1_the_evening_step_applies_exactly_once():
         assert current.count(old) == 1, old[:60]
         current = current.replace(old, new)
     assert current == whole
-    assert skill[1][1] == ("- Do not run tick, data refresh, research, promotion, install or uninstall commands, any "
-                           "`optionsbot` command other than `optionsbot status`, or any `stackbot` command other than "
-                           "`stackbot status --line`, and do not touch launchd or any scheduled task.")
-    assert skill[2] == ("Keep the reply under 230 words.", "Keep the reply under 270 words.")
+
+
+# =====================================================================================================================
+# R. the independent review's findings (research/audits/stackbot-review.md), fixed: the builder's own tests, beside
+#    the review's tests in tests/test_stackbot_review.py
+# =====================================================================================================================
+def test_r1_a_tick_typed_by_hand_in_the_quiet_window_does_nothing_and_writes_nothing(tmp_path):
+    root = tmp_path / "var" / "stackbot"
+    called = []
+    noon = lambda: at("2026-12-16", "12:00")  # noqa: E731
+    out = R.run(root=root, clock_fn=noon, hook=lambda **kw: called.append(kw) or {"ran": True})
+    assert "quiet" in out and called == [] and not root.exists()
+    assert B.tick_hook(now=at("2026-12-16", "12:00"), root=root) == {"quiet": clock.may_start(noon())}
+    assert not root.exists()
+    root.mkdir(parents=True)                       # a start just before 07:50 that found 07:50 when it began
+    R._write_json(root / "last_start.json", {"pid": os.getpid(), "at": time.time()})
+    R.run(root=root, clock_fn=lambda: at("2026-12-16", "07:50"), hook=lambda **kw: called.append(kw))
+    assert called == [] and json.loads((root / "last_finish.json").read_text())["quiet"] is True
+    assert sorted(p.name for p in root.iterdir()) == ["last_finish.json", "last_start.json"]
+    (root / "last_finish.json").unlink()           # a tick typed by hand (another process) leaves the run files alone
+    R._write_json(root / "last_start.json", {"pid": os.getpid() + 1, "at": time.time()})
+    R.run(root=root, clock_fn=noon, hook=lambda **kw: called.append(kw))
+    assert called == [] and sorted(p.name for p in root.iterdir()) == ["last_start.json"]
+
+
+def test_r1_the_launcher_fails_closed_when_its_look_raises_outside_the_quiet_window(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    with home(tmp_path):
+        _enabled_config(tmp_path)
+        root = tmp_path / "var" / "stackbot"
+        monkeypatch.setitem(sys.modules, "qlab.stackbot.bot", None)          # the look cannot import the bot
+        spawned = []
+        with pytest.raises(R.LookFailed):
+            R.launch(at("2026-12-16", "16:20"), root=root, spawn=lambda: spawned.append(1) or SimpleNamespace(pid=7))
+        assert spawned == [] and not (root / "last_start.json").exists()
+
+
+def test_r2_a_config_error_is_one_error_line_and_one_tick_log_line_a_day_for_each_error(tmp_path):
+    import io
+    import logging
+    from types import SimpleNamespace
+    from qlab.live import tick as tick_mod
+    buf = io.StringIO()
+    log = logging.getLogger("stackbot.r2")
+    handler = logging.StreamHandler(buf)
+    log.addHandler(handler)
+    log.propagate = False
+    rt = SimpleNamespace(paths=SimpleNamespace(sandbox=False), log=log)
+    try:
+        with home(tmp_path) as lab_config:
+            (tmp_path / "config").mkdir()
+            conf = tmp_path / "config" / "stackbot.yaml"
+            conf.write_text("enabled: true\nstart: 2026-12-15\nenable: yes\n")
+            for hhmm in ("03:00", "03:02", "16:30", "23:58"):
+                out = {}
+                tick_mod._stack_bot(rt, ny(f"2026-12-16 {hhmm}"), out)
+                assert out["stackbot"]["error"].startswith("StackConfigError: unknown keys")
+            assert buf.getvalue().count("\n") == 1
+            conf.write_text("enabled: ture\nstart: 2026-12-15\n")          # another error: its own line
+            tick_mod._stack_bot(rt, ny("2026-12-16 23:59"), {})
+            assert buf.getvalue().count("\n") == 2
+            tick_mod._stack_bot(rt, ny("2026-12-17 00:01"), {})              # a new day: once more
+            assert buf.getvalue().count("\n") == 3 and "Traceback" not in buf.getvalue()
+            st = B.status(ny("2026-12-17 16:25"))
+            line = M.line(st, ny("2026-12-17 16:25"))
+            assert line == ("Stack 2 [SHADOW, UNPROVEN]: ERROR: config/stackbot.yaml could not be read (enabled must be "
+                            "true or false, not 'ture').")
+            assert "config: config/stackbot.yaml, ERROR: config/stackbot.yaml could not be read" in M.status_text(st)
+            assert not (lab_config.VAR / "stackbot").exists()
+    finally:
+        log.removeHandler(handler)
+
+
+def _restating_bot(tmp_path):
+    """A held long that falls by more than half and stops trading after 2026-12-21: the run of 2026-12-29 restates
+    the book (R9). The bot has booked to 2026-12-28."""
+    key = _held_at(tmp_path, "2026-12-21", "long")[0]
+    full = full_copy()
+    sess = pd.DatetimeIndex(full.sessions)
+    k = [str(x) for x in full.keys].index(key)
+    L, a = int(sess.get_loc(pd.Timestamp("2026-12-21"))), int(sess.get_loc(pd.Timestamp("2026-12-16")))
+    for name in ("O", "H", "L", "C"):
+        getattr(full, name)[a:L + 1, k] *= 0.4
+    full.night[a, k] = full.O[a, k] / full.C[a - 1, k] - 1
+    for name in ("O", "H", "L", "C", "V", "night", "day"):
+        getattr(full, name)[L + 1:, k] = np.nan
+    full.has_bar[L + 1:, k] = False
+    b = make_bot(tmp_path / "bot", full=full)
+    for d in days("2026-12-15", "2026-12-28"):
+        b.run(at(d))
+    return b
+
+
+def test_r3_a_pending_restatement_is_applied_once_and_a_lost_one_is_caught(tmp_path, monkeypatch):
+    b = _restating_bot(tmp_path)
+    real = D.write_day_file
+    monkeypatch.setattr(D, "write_day_file", lambda *a, **k: (_ for _ in ()).throw(OSError(28, "disk full")))
+    with pytest.raises(OSError):
+        b.run(at("2026-12-29"))
+    monkeypatch.setattr(D, "write_day_file", real)
+    pend = [r for r in b.led.restatements() if r["book"] == "stack"]
+    assert len(pend) == 1 and pend[0]["applied"] is None and pend[0]["excess_adjustment"] < 0
+    with b.led.tx() as con:                           # simulate a lost adjustment: marked applied, never applied
+        con.execute("UPDATE restatements SET applied='lost' WHERE book='stack'")
+    b.run(at("2026-12-29", "16:40"))
+    row = b.led.session("2026-12-29")
+    assert row["clean"] == 0 and row["why_not_clean"] == "self-check: the card's book's equity does not follow its " \
+                                                        "accepted path"
+    assert any(i["cause"] == "path:stack" for i in b.led.incidents())
+    assert [c["result"] for c in b.led.checks("2026-12-29") if c["kind"] == "path" and
+            json.loads(c["detail"])["book"] == "control"] == ["ok"]
+    b.close()
+
+
+def test_r3_with_nothing_lost_every_session_follows_its_accepted_path(tmp_path, monkeypatch):
+    b = _restating_bot(tmp_path)
+    real = D.write_day_file
+    monkeypatch.setattr(D, "write_day_file", lambda *a, **k: (_ for _ in ()).throw(OSError(28, "disk full")))
+    with pytest.raises(OSError):
+        b.run(at("2026-12-29"))
+    monkeypatch.setattr(D, "write_day_file", real)
+    for when in (at("2026-12-29", "16:40"), at("2026-12-30"), at("2026-12-31")):
+        b.run(when)
+    assert [r["applied"] for r in b.led.restatements()] == ["2026-12-29", "2026-12-29"]
+    paths = [c for c in b.led.checks() if c["kind"] == "path"]
+    assert paths and all(c["result"] == "ok" for c in paths)
+    assert b.led.mark("2026-12-29", "stack")["adjustment"] != 0.0
+    assert b.led.session("2026-12-29")["clean"] == 1 and b.led.session("2026-12-30")["clean"] == 1
+    b.close()
+
+
+def test_r4_the_line_is_one_error_line_with_exit_0_whatever_fails(tmp_path, monkeypatch, capsys):
+    import sys
+    from types import SimpleNamespace
+    from qlab.stackbot import cli as SC
+    with home(tmp_path):
+        _enabled_config(tmp_path)
+        monkeypatch.setitem(sys.modules, "qlab.stackbot.bot", None)
+        assert SC.cmd_status(SimpleNamespace(line=True)) == 0
+        assert capsys.readouterr().out == "Stack 2: ERROR: status unavailable (ModuleNotFoundError).\n"
+        monkeypatch.setitem(sys.modules, "qlab.stackbot.bot", B)                # the module itself again
+        monkeypatch.setattr(B, "status", lambda *a, **k: 1 / 0)
+        assert SC.cmd_status(SimpleNamespace(line=True)) == 0
+        assert capsys.readouterr().out == "Stack 2: ERROR: status unavailable (ZeroDivisionError).\n"
+
+
+def test_r5_a_first_run_that_fails_at_its_cutoff_moves_to_the_next_session_and_passes_over_that_day(tmp_path):
+    b = make_bot(tmp_path, fail={"fund": {"2026-12-18": (["SPY"], 1)}}, conf=cfg(start=pd.Timestamp("2026-12-18")))
+    assert b.run(at("2026-12-18"))["first_run"] == "waiting"
+    out = b.run(at("2026-12-18", "17:05"))                 # SPY is there now, after the cutoff: no decision
+    assert out["first_run"] == "failed" and b.led.decisions("stack") == []
+    assert b.plan(at("2026-12-18", "17:10")) == [] and b.plan(at("2026-12-21", "16:18")) == [("first run", "2026-12-21")]
+    assert line_at(tmp_path, at("2026-12-18", "17:10"), conf=cfg(start=pd.Timestamp("2026-12-18"))).endswith(
+        ": ERROR: no decision: its inputs were still incomplete at 16:55 New York on 2026-12-18; nothing booked yet.")
+    out = b.run(at("2026-12-21"))
+    assert out["first_run"] == "done" and out["in_force"] == ["2026-11-30", "2026-12-11"]
+    assert not any(d["decide"] == "2026-12-18" for d in b.led.decisions("stack"))
+    b.run(at("2026-12-22"))
+    assert b.led.session("2026-12-18")["clean"] is None and b.led.session("2026-12-22")["clean"] == 1
+    b.close()
+
+
+@pytest.mark.parametrize("second,made", [("16:50", True), ("17:05", False)])
+def test_r5_an_ordinary_decision_never_comes_after_its_cutoff_once_its_funds_were_seen_missing(tmp_path, second, made):
+    b = make_bot(tmp_path, fail={"fund": {"2026-12-18": (["SPY"], 1)}})
+    for d in ("2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"):
+        b.run(at(d))
+    assert b.led.session("2026-12-18")["fund_wait"] == 1 and b.led.session("2026-12-18")["decide_status"] == "NONE"
+    b.run(at("2026-12-18", second))                         # SPY is there now
+    row = b.led.session("2026-12-18")
+    assert (row["decide_status"] == "DONE") == made and (b.led.decision("stack", "N2", "2026-12-18") is not None) == made
+    if not made:
+        assert row["decide_error"] == "no decision: its inputs were still incomplete at 16:55 New York on 2026-12-18"
+    b.close()
+
+
+def test_r5_a_decision_waiting_for_its_funds_gets_a_look_every_4_minutes_before_its_cutoff():
+    row = {"session": "2026-12-18", "attempts": 5, "fund_wait": 1, "decide_status": None,
+           "last_attempt": at("2026-12-18", "16:26").isoformat()}
+    assert B._backoff(row, at("2026-12-18", "16:44")) is True                  # 18 minutes: the 20-minute rule
+    assert B._backoff(row, at("2026-12-18", "16:45")) is False                 # in the 10 minutes before 16:55
+    assert B._backoff({**row, "fund_wait": 0}, at("2026-12-18", "16:45")) is True   # without a fund wait: 19 min
+    assert B._backoff({**row, "last_attempt": at("2026-12-18", "16:46").isoformat()}, at("2026-12-18", "16:48"))
+    assert not B._backoff({**row, "last_attempt": at("2026-12-18", "16:46").isoformat()}, at("2026-12-18", "16:50"))
+    assert B._backoff({**row, "last_attempt": at("2026-12-18", "16:50").isoformat()}, at("2026-12-18", "16:56"))
+
+
+def test_r6_the_dry_run_clones_its_copy_beside_the_bot_and_keeps_the_bots_hours(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+    from qlab.stackbot import cli as SC
+    with home(tmp_path) as lab_config:
+        _enabled_config(tmp_path)
+        live = lab_config.VAR / "stackbot"
+        (live / "cache").mkdir(parents=True)
+        (live / "cache" / "x.csv").write_text("a,b\n")
+        (live / "lock").write_text("{}")
+        (live / "state.db.tmp").write_text("scratch")
+        before = {p.relative_to(live): p.read_bytes() for p in live.rglob("*") if p.is_file()}
+        seen = {}
+
+        def fake_run(self, now, deadline=None, started=None):
+            seen["root"] = self.root
+            seen["files"] = sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*") if p.is_file())
+            return {"idle": True}
+        monkeypatch.setattr(B.StackBot, "run", fake_run)
+        args = SimpleNamespace(dry_run=True, as_of="2026-12-16 16:30", no_download=True, positions_only=False,
+                               ledger=None)
+        assert SC.cmd_run(args) == 0
+        assert seen["root"] == lab_config.VAR / f"stackbot-dry-{os.getpid()}" and not seen["root"].exists()
+        assert "cache/x.csv" in seen["files"] and "lock" not in seen["files"] and "state.db.tmp" not in seen["files"]
+        assert {p.relative_to(live): p.read_bytes() for p in live.rglob("*") if p.is_file()} == before
+        capsys.readouterr()
+        monkeypatch.setattr(clock, "may_start", lambda now: "the forbidden interval")
+        assert SC.cmd_run(SimpleNamespace(**{**vars(args), "no_download": False})) == 1     # it would download
+        assert "use --no-download" in capsys.readouterr().out
+        dst = tmp_path / "plain"
+        import shutil as _shutil
+        import subprocess
+        monkeypatch.setattr(subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("no clonefile")))
+        usage = _shutil.disk_usage(tmp_path)
+        monkeypatch.setattr(_shutil, "disk_usage", lambda p: usage._replace(free=SC.MIN_FREE_AFTER_COPY + 2))
+        why = SC._copy_for_dry_run(live, dst)
+        assert why is not None and why.startswith("the dry run's copy of ")
+        monkeypatch.setattr(_shutil, "disk_usage", lambda p: usage._replace(free=SC.MIN_FREE_AFTER_COPY * 5))
+        _shutil.rmtree(dst)
+        assert SC._copy_for_dry_run(live, dst) is None and (dst / "cache" / "x.csv").exists()
+        assert not (dst / "lock").exists()

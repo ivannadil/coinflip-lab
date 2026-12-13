@@ -8,9 +8,11 @@ that the review never asks for a command that is not there yet.
   exactly once in the file (`tests/test_stackbot_build.py::test_k1_the_evening_step_applies_exactly_once` checks
   that every edit applies once and that the result is Part B, and keeps passing once the edits are made).
 - Part B is the whole file after the six edits.
-- Part C gives the three edits of the scheduled task's `SKILL.md`
-  (`/Users/ishanv/.claude/scheduled-tasks/coinflip-evening-review/SKILL.md`), to apply with the app's tool, and one
-  optional fourth edit that BOT-SPEC 15.2 does not name.
+- Part C gives the four edits of the scheduled task's `SKILL.md`
+  (`/Users/ishanv/.claude/scheduled-tasks/coinflip-evening-review/SKILL.md`), to apply with the app's tool, all
+  required at the merge: BOT-SPEC 15.2's three, with the word cap raised to 290 (the review's NOTE 6), and a fourth
+  that 15.2 does not name (the review's SHOULD FIX 4).
+- Since cb59954, `prompts/evening-review.md` on main already carries parts A and B.
 
 Notes on the wording:
 - Section 15.1 gives the new parenthetical of lines 7 and 8 as one line. It is kept on one line, exactly as written, so
@@ -246,7 +248,9 @@ NOTE
 ## C. The scheduled task's SKILL.md (the lead applies these with the app's tool)
 
 Each "replace" text below occurs exactly once in the task file as it stood on 2026-12-12 (read, not changed, by this
-build). The new texts are BOT-SPEC 15.2's.
+build). Apply all four together, at the merge. The new texts of edits 1 and 2 are BOT-SPEC 15.2's; edit 3 raises the
+cap further than 15.2's 270 (the review's NOTE 6: the stack bot's line runs up to about 60 words, so the other
+sentences keep their 230); edit 4 is the review's SHOULD FIX 4.
 
 ### SKILL.md edit 1: In the paragraph that begins "Read /Users/ishanv/coinflip-lab/prompts/evening-review.md"
 
@@ -287,15 +291,16 @@ Keep the reply under 230 words.
 with:
 
 ````text
-Keep the reply under 270 words.
+Keep the reply under 290 words.
 ````
 
-### An optional fourth edit (not in BOT-SPEC 15.2; the lead's call)
+### SKILL.md edit 4: The limit line on a failed command (required; the review's SHOULD FIX 4)
 
 The limit line that begins "- If a command fails" tells the review to stop on a failed command "unless the checklist
 says how to go on (it does for the options bot's status)". The new step 7 also says how to go on (it writes "Stack 2:
 the status command failed." and finishes the note). Without this edit a failed `stackbot status --line` could end the
-whole review early.
+whole review early, and with it the evening's note on D09, the options bot and the fund bots. (`stackbot status
+--line` itself now prints one ERROR line and exits 0 on any error, so this is the second guard.)
 
 Replace exactly:
 

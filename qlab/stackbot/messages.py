@@ -44,9 +44,16 @@ REASONS = {
     "NO_DECISION_SHARE_BASIS": "no decision for N2: the stored volume of {fund} is not shown to be on one share basis "
                                "across its split of {split}",
     "LATE": "{d} was booked after the open of {n}",
+    "CONFIG": "config/stackbot.yaml could not be read ({error})",
+    "PATH": "self-check: the {book} book's equity does not follow its accepted path",
     "RUN_ERROR": "a run for {d} raised {error}",
     "NOT_BOOKED_BUDGET": "not booked (the run's time budget ran out before {d} was booked; the next run continues)",
 }
+
+
+def _short(text) -> str:
+    """At most 160 characters of an error's text, on one line."""
+    return " ".join(str(text).split())[:160]
 
 
 def reason(name: str, **kw) -> str:
@@ -100,6 +107,8 @@ def line(status: dict, now=None) -> str:
     """Exactly one line, ending with a period (13.1); the first case that applies."""
     p = prefix(status)
     cfg = status.get("config") or {}
+    if cfg.get("state") == "error":                     # in place but unreadable (review SHOULD FIX 2)
+        return f"{p}: ERROR: {REASONS['CONFIG'].format(error=_short(status.get('config_error') or 'unknown'))}."
     if cfg.get("state") in ("absent", "off"):
         why = "config/stackbot.yaml is not in place" if cfg.get("state") == "absent" else \
             "switched off in config/stackbot.yaml"
@@ -158,7 +167,9 @@ def status_text(st: dict) -> str:
     research = st.get("research_status") or "not readable"
     lines.append(f"Stack 2 (card H043): PAPER, SHADOW, {st.get('label') or 'UNPROVEN'} (research status {research} in "
                  "var/lab.db, read-only)")
-    state = {"on": "enabled", "off": "switched off", "absent": "not in place"}.get(cfg.get("state"), "not in place")
+    state = {"on": "enabled", "off": "switched off", "absent": "not in place",
+             "error": "ERROR: " + REASONS["CONFIG"].format(error=_short(st.get("config_error") or "unknown"))
+             }.get(cfg.get("state"), "not in place")
     lines.append(f"config: {cfg.get('path', 'config/stackbot.yaml')}, {state}; start {cfg.get('start', '-')}; card sha "
                  f"{cfg.get('card_sha', '-')}; rules {cfg.get('rules', '-')}")
     if st.get("ledger") == "unreadable":

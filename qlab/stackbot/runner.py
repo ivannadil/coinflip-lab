@@ -2,9 +2,12 @@
 notifier removed and incidents written to the stack bot's ledger). PAPER ONLY.
 
 The fund tick (qlab/live/tick.py, the STACK_BOT hook) never runs the stack bot inside its own run. It calls launch(),
-which returns at once: with config/stackbot.yaml not in place or switched off it creates and opens nothing; otherwise it
-looks, read-only, at whether a run is due and, if so, starts `qlab stackbot tick` as a separate process (its own
-session, so it outlives the tick). That process:
+which returns at once: with config/stackbot.yaml not in place or switched off it creates and opens nothing; inside the
+forbidden interval (07:50 to 16:17 New York on a session; clock.may_start) it starts nothing, whatever else is wrong;
+otherwise it looks, read-only, at whether a run is due and, if so, starts `qlab stackbot tick` as a separate process
+(its own session, so it outlives the tick). It fails closed: a look that raises starts no run (the error goes to the
+hook, which logs one line a day). The run checks the forbidden interval again itself, so a `qlab stackbot tick` typed
+by hand at noon does nothing. That process:
   - takes the stack bot's own lock, var/stackbot/lock (another run holding it: exit at once);
   - runs what is due (qlab.stackbot.bot.tick_hook), no step after SOFT_BUDGET seconds;
   - is stopped by an alarm after HARD_BUDGET seconds (an OverBudget BaseException; the next run continues);
@@ -51,6 +54,10 @@ class Busy(RuntimeError):
 
 class OverBudget(BaseException):
     """The run's time is up (a BaseException, so no step's `except Exception` can swallow it)."""
+
+
+class LookFailed(RuntimeError):
+    """The launcher's read-only look raised: no run is started (fail closed); the next tick looks again."""
 
 
 def default_root() -> Path:
@@ -151,7 +158,10 @@ def pending(now, root: Path | None = None) -> list:
 
 def launch(now, root: Path | None = None, spawn=None) -> dict:
     """Called by the fund tick every run: start a stack-bot run when one is due and none is running. Returns at once and
-    creates nothing when the bot is stopped (config/stackbot.yaml not in place, or enabled: false)."""
+    creates nothing when the bot is stopped (config/stackbot.yaml not in place, or enabled: false); a config in place
+    that cannot be read raises (the hook records it). A run stuck past STALE_LOCK is killed at any hour; otherwise,
+    inside the forbidden interval nothing happens, and a look that raises starts nothing (LookFailed)."""
+    from .clock import may_start
     cfg = _config()
     if cfg is None or not cfg.enabled:
         return {"off": True}
@@ -171,15 +181,16 @@ def launch(now, root: Path | None = None, spawn=None) -> dict:
             _write_json(Path(root) / "last_finish.json", {"pid": int(pid), "at": time.time(), "killed": True})
             return {"killed": int(pid), "age_seconds": round(age)}
         return {"busy": True, "age_seconds": round(age)}
+    if may_start(now):
+        return {"idle": True}                   # the forbidden interval: no look, no start, nothing written
     died = _died(root)
     if died is not None:
         _incident(root, "runner:died", died)
         _write_json(Path(root) / "last_finish.json", {"pid": died.get("pid"), "at": time.time(), "died": True})
     try:
         todo = pending(now, root)
-    except Exception as exc:  # noqa: BLE001 - a ledger left mid-commit: the run's own open repairs it
-        log.warning("the read-only look at the stack bot failed (%s); starting a run anyway", exc)
-        todo = [(f"look failed: {type(exc).__name__}", "")]
+    except Exception as exc:  # noqa: BLE001 - fail closed (review SHOULD FIX 1): no run; the next tick looks again
+        raise LookFailed(f"the read-only look failed ({type(exc).__name__}: {str(exc)[:160]}); no run started") from None
     if not todo:
         return {"idle": True}
     proc = (spawn or _spawn)()
@@ -247,9 +258,18 @@ def _on_alarm(signum, frame):  # noqa: ARG001
 
 def run(root: Path | None = None, clock_fn=None, hard_budget: float = HARD_BUDGET, soft_budget: float = SOFT_BUDGET,
         hook=None) -> dict:
-    """One stack-bot run (`qlab stackbot tick`): the lock, the time budget, whatever is due."""
+    """One stack-bot run (`qlab stackbot tick`): the lock, the time budget, whatever is due. Inside the forbidden
+    interval it does nothing (whoever started it); `clock_fn` (the run's clock) is the tests' override."""
+    from .clock import as_ny, may_start
     root = Path(root) if root is not None else default_root()
     started = time.monotonic()
+    quiet = may_start((clock_fn or (lambda: as_ny(None)))())
+    if quiet:
+        _log_line(f"refused: {quiet}")
+        start = _read_json(Path(root) / "last_start.json") or {}
+        if start.get("pid") == os.getpid():     # the launcher's own start, just before 07:50: not a run that died
+            _write_json(Path(root) / "last_finish.json", {"pid": os.getpid(), "at": time.time(), "quiet": True})
+        return {"quiet": quiet}
     try:
         return _run(root, clock_fn, hard_budget, soft_budget, hook, started)
     finally:
