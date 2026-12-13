@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from qlab import cal
+from qlab import cal, config
 from qlab.research import cards
 from qlab.stocks import ls_data
 from qlab.stocks.ls_data import LSData
@@ -1294,31 +1294,225 @@ def test_universe_report_counts_rises_outside_the_universe(data, base):
 
 
 # =====================================================================================================================
-# The B001 volume check and the build
+# The B001 volume check (the lead's form of 2026-12-12) and the build
 # =====================================================================================================================
+EVENT = pd.Timestamp("2016-09-19")
+
+
 def _fund_frame(days, volume, split_day=None, ratio=1.231):
-    f = pd.DataFrame({"volume": volume, "adj_close": 100.0, "split": 0.0}, index=days)
+    f = pd.DataFrame({"volume": np.asarray(volume, dtype=float), "adj_close": 100.0, "split": 0.0}, index=days)
     if split_day is not None:
         f.loc[pd.Timestamp(split_day), "split"] = ratio
     return f
 
 
-def test_b001_passes_one_share_basis_and_fails_a_jump_by_the_ratio():
+def _raw(days, seed=3):
+    """A made-up raw count that moves a lot from day to day, as real trading does."""
+    return pd.Series(np.random.default_rng(seed).uniform(3e7, 9e7, len(days)), index=days)
+
+
+def test_b001_passes_one_share_basis_and_corrects_volume_scaled_by_the_ratio():
     days = cal.sessions("2016-01-04", "2017-06-30")
-    flat_v = np.full(len(days), 5e7)
-    ok = ls_data.b001_volume_check({"XLF": _fund_frame(days, flat_v, "2016-09-19")}, days[0], days[-1])
-    assert ok["ok"] and ok["splits"][0]["jump"] == pytest.approx(1.0)
-    step = np.where(days < pd.Timestamp("2016-09-19"), 5e7 * 1.231, 5e7)
-    bad = ls_data.b001_volume_check({"XLF": _fund_frame(days, step, "2016-09-19")}, days[0], days[-1],
-                                    raw_volume={"XLF": pd.Series(5e7, index=days)})
-    row = bad["splits"][0]
-    assert not bad["ok"] and row["jump"] == pytest.approx(1 / 1.231)
-    assert row["raw_count"]["step"] == pytest.approx(1 / 1.231) and row["raw_count"]["consistent"] is False
-    assert "XLF 2016-09-19" in ls_data._b001_message(bad)
-    none = ls_data.b001_volume_check({"XLK": _fund_frame(days, flat_v)}, days[0], days[-1])
-    assert none["ok"] and none["splits"] == []
-    early = ls_data.b001_volume_check({"XLF": _fund_frame(days, flat_v, "2016-09-19")}, days[0], "2016-10-05")
-    assert not early["ok"]                                  # too few sessions after the split to judge: fail closed
+    raw = _raw(days)
+    # one share basis: stored = 1.05 x raw on every session (two sources need not agree exactly)
+    one = _fund_frame(days, 1.05 * raw, "2016-09-19")
+    rep, out = ls_data.b001_volume_check({"XLK": one}, days[0], days[-1], raw_volume={"XLK": raw})
+    row = rep["checked"][0]
+    assert rep["ok"] and row["how"] == "as stored" and not row["step3"] and row["dated_correction"] is None
+    assert row["checked"]["before"] == pytest.approx(1.05) and row["checked"]["after"] == pytest.approx(1.05)
+    assert out["XLK"] is one
+    # the earlier stored volume scaled by the recorded ratio (no share was split): it fails, step 3 divides the earlier
+    # volume by the ratio, and that passes and is used
+    scaled = np.where(days < EVENT, 1.231, 1.0) * 1.05 * raw.to_numpy()
+    given = _fund_frame(days, scaled, "2016-09-19")
+    kept = given.copy()
+    rep, out = ls_data.b001_volume_check({"XLK": given}, days[0], days[-1], raw_volume={"XLK": raw})
+    row = rep["checked"][0]
+    assert rep["ok"] and row["step3"] and row["how"] == "earlier volume divided by the ratio"
+    assert not row["as_stored"]["ok"] and row["as_stored"]["before"] == pytest.approx(1.05 * 1.231)
+    assert row["checked"] == row["as_stored"] and row["as_stored"]["after"] == pytest.approx(1.05)
+    assert row["rechecked"]["ok"] and row["rechecked"]["before"] == pytest.approx(1.05)
+    np.testing.assert_allclose(out["XLK"]["volume"].to_numpy(), 1.05 * raw.to_numpy(), rtol=1e-12, atol=0)
+    pd.testing.assert_frame_equal(given, kept)                  # the given frame is never changed
+    assert (row["sessions_before"], row["sessions_after"]) == (["2016-08-19", "2016-09-16", 20],
+                                                               ["2016-09-19", "2016-10-14", 20])
+
+
+def test_b001_reads_the_medians_of_the_20_sessions_on_each_side_and_nothing_else():
+    days = cal.sessions("2016-01-04", "2017-06-30")
+    raw = _raw(days, seed=5)
+    pos = days.get_loc(EVENT)
+    q = np.ones(len(days))
+    q[:pos - 20] = 7.0                      # every session before the 20: a different basis, never read
+    q[pos + 20:] = 0.2                      # and every session after the 20 from the split on
+    q[pos - 20:pos - 11] = 10.0             # 9 of the 20 before: the median is still 1
+    q[pos:pos + 9] = 0.1                    # 9 of the 20 from the split on: the median is still 1
+    rep, _ = ls_data.b001_volume_check({"XLV": _fund_frame(days, q * raw.to_numpy(), "2016-09-19")}, days[0],
+                                       days[-1], raw_volume={"XLV": raw})
+    row = rep["checked"][0]
+    assert rep["ok"] and (row["checked"]["before"], row["checked"]["after"]) == (pytest.approx(1.0), pytest.approx(1.0))
+    q[pos - 11] = 10.0                      # 10 of 20: the median moves to 5.5
+    rep, _ = ls_data.b001_volume_check({"XLV": _fund_frame(days, q * raw.to_numpy(), "2016-09-19")}, days[0],
+                                       days[-1], raw_volume={"XLV": raw})
+    row = rep["checked"][0]
+    assert not rep["ok"] and row["checked"]["before"] == pytest.approx(5.5)
+    assert row["rechecked"]["before"] == pytest.approx(5.5 / 1.231) and not row["rechecked"]["ok"]
+
+
+def test_b001_limit_is_15_percent_on_the_log_scale_inclusive():
+    days = cal.sessions("2016-01-04", "2017-06-30")
+    raw = pd.Series(5e7, index=days)
+    for k, ok in ((1.15, True), (1 / 1.15, True), (1.149, True), (1.15 * (1 + 1e-9), False),
+                  (1 / (1.15 * (1 + 1e-9)), False)):
+        stored = np.where(days < EVENT, k, 1.0) * 5e7
+        # a recorded ratio of 3 that step 3 cannot rescue, so the first comparison decides
+        rep, _ = ls_data.b001_volume_check({"XLU": _fund_frame(days, stored, "2016-09-19", ratio=3.0)}, days[0],
+                                           days[-1], raw_volume={"XLU": raw})
+        row = rep["checked"][0]
+        assert rep["ok"] is ok and row["checked"]["ok"] is ok, k
+        assert row["checked"]["ln"] == pytest.approx(abs(math.log(k)), abs=1e-12)
+    assert ls_data.SPLIT_CHECK_LIMIT == math.log(1.15) and ls_data.SPLIT_CHECK_SESSIONS == 20
+
+
+def test_b001_fails_when_the_correction_does_not_fix_it_or_a_split_cannot_be_judged():
+    days = cal.sessions("2016-01-04", "2017-06-30")
+    raw = _raw(days, seed=7)
+    pos = days.get_loc(EVENT)
+    # a step of 2 with a recorded ratio of 1.231: still 1.62 apart after step 3
+    stepped = _fund_frame(days, np.where(days < EVENT, 2.0, 1.0) * raw.to_numpy(), "2016-09-19")
+    rep, out = ls_data.b001_volume_check({"XLI": stepped}, days[0], days[-1], raw_volume={"XLI": raw})
+    row = rep["checked"][0]
+    assert not rep["ok"] and row["step3"] and not row["rechecked"]["ok"] and row["how"] is None
+    assert row["rechecked"]["before"] == pytest.approx(2.0 / 1.231)
+    assert out["XLI"] is stepped                                # a failed step 3 is not kept
+    text = ls_data._b001_message(rep)
+    assert "XLI 2016-09-19 (ratio 1.231)" in text and "2.000" in text and "1.625" in text and "1.000" in text
+    # a session of either side without a raw count, or with no stored volume, cannot be judged: no step 3
+    flat = _fund_frame(days, raw.to_numpy(), "2016-09-19")
+    for gap in (pos - 3, pos + 19):
+        holed = raw.drop(days[gap])
+        rep, _ = ls_data.b001_volume_check({"XLI": flat}, days[0], days[-1], raw_volume={"XLI": holed})
+        row = rep["checked"][0]
+        assert not rep["ok"] and not row["step3"] and "cannot be judged" in row["checked"]["note"]
+        assert ("before" if gap < pos else "after") in row["checked"]["note"]
+    zero = flat.copy()
+    zero.iloc[pos - 1, zero.columns.get_loc("volume")] = 0.0
+    rep, _ = ls_data.b001_volume_check({"XLI": zero}, days[0], days[-1], raw_volume={"XLI": raw})
+    assert not rep["ok"] and "1 of the 20 sessions before" in rep["checked"][0]["checked"]["note"]
+    # no raw count held at all
+    rep, _ = ls_data.b001_volume_check({"XLI": flat}, days[0], days[-1], raw_volume={})
+    assert not rep["ok"] and "cannot be judged" in ls_data._b001_message(rep)
+    # the data ends 19 sessions from the split on: cannot be judged; 20: judged
+    rep, _ = ls_data.b001_volume_check({"XLI": flat}, days[0], days[pos + 18], raw_volume={"XLI": raw})
+    assert not rep["ok"] and "fewer than 20 sessions" in rep["checked"][0]["checked"]["note"]
+    rep, _ = ls_data.b001_volume_check({"XLI": flat}, days[0], days[pos + 19], raw_volume={"XLI": raw})
+    assert rep["ok"]
+
+
+def test_b001_dated_correction_divides_xlf_volume_before_2016_09_19_when_the_split_is_booked():
+    days = cal.sessions("2016-01-04", "2017-06-30")
+    raw = _raw(days, seed=9)
+    early = days < EVENT
+    stored = np.where(early, 1.231, 1.0) * 1.05 * raw.to_numpy()
+    given = _fund_frame(days, stored, "2016-09-19")
+    kept = given.copy()
+    fixed = ls_data.xlf_2016_09_19(given)
+    np.testing.assert_array_equal(fixed["volume"].to_numpy()[early], stored[early] / 1.231)
+    np.testing.assert_array_equal(fixed["volume"].to_numpy()[~early], stored[~early])
+    pd.testing.assert_frame_equal(given, kept)
+    assert fixed.drop(columns="volume").equals(given.drop(columns="volume"))
+    # not booked: no 1.231 split on that day, another ratio, no split column, no row that day
+    assert ls_data.xlf_2016_09_19(_fund_frame(days, stored)) is None
+    assert ls_data.xlf_2016_09_19(_fund_frame(days, stored, "2016-09-19", ratio=2.0)) is None
+    assert ls_data.xlf_2016_09_19(given.drop(columns="split")) is None
+    assert ls_data.xlf_2016_09_19(given.drop(index=EVENT)) is None
+    assert ls_data.DATED_VOLUME_CORRECTIONS == {("XLF", "2016-09-19"): ls_data.xlf_2016_09_19}
+    # in the check it comes first: as stored the split fails, as checked it passes, with no step 3
+    rep, out = ls_data.b001_volume_check({"XLF": given}, days[0], days[-1], raw_volume={"XLF": raw})
+    row = rep["checked"][0]
+    assert rep["ok"] and row["dated_correction"] == "xlf_2016_09_19" and row["how"] == "dated correction"
+    assert not row["step3"] and row["rechecked"] is None
+    assert not row["as_stored"]["ok"] and row["as_stored"]["before"] == pytest.approx(1.05 * 1.231)
+    assert row["checked"]["before"] == pytest.approx(1.05) and row["checked"]["after"] == pytest.approx(1.05)
+    assert rep["dated_corrections"] == ["XLF 2016-09-19: xlf_2016_09_19"]
+    pd.testing.assert_frame_equal(out["XLF"], fixed)
+    # the same split on another fund gets no dated correction (step 3 does the work there)
+    rep, _ = ls_data.b001_volume_check({"XLB": given}, days[0], days[-1], raw_volume={"XLB": raw})
+    assert rep["checked"][0]["dated_correction"] is None and rep["checked"][0]["step3"] and rep["ok"]
+    # booked but not scaled: the correction makes it fail, and it is not divided a second time
+    rep, out = ls_data.b001_volume_check({"XLF": _fund_frame(days, 1.05 * raw, "2016-09-19")}, days[0], days[-1],
+                                         raw_volume={"XLF": raw})
+    row = rep["checked"][0]
+    assert not rep["ok"] and not row["step3"] and row["checked"]["before"] == pytest.approx(1.05 / 1.231)
+    # the correction applies even when the split cannot be judged (the data end 10 sessions after it)
+    pos = days.get_loc(EVENT)
+    rep, out = ls_data.b001_volume_check({"XLF": given.loc[:days[pos + 9]]}, days[0], days[pos + 9],
+                                         raw_volume={"XLF": raw})
+    assert not rep["ok"] and "fewer than 20" in rep["checked"][0]["checked"]["note"]
+    np.testing.assert_array_equal(out["XLF"]["volume"].to_numpy(), fixed["volume"].to_numpy()[:pos + 10])
+
+
+def test_b001_lists_funds_not_read_and_splits_from_2022_and_never_asks_their_raw_count():
+    days = cal.sessions("2016-01-04", "2023-06-30")
+    asked = []
+
+    def raw_of(sym, start, end):
+        asked.append(sym)
+        return pd.Series(5e7, index=days)
+
+    off = lambda day, k: np.where(days < pd.Timestamp(day), k, 1.0) * 5e7      # noqa: E731
+    frames = {"USO": _fund_frame(days, off("2020-04-29", 8.0), "2020-04-29", ratio=0.125),   # volume never read
+              "UUP": _fund_frame(days, off("2019-03-01", 3.0), "2019-03-01", ratio=0.5),
+              "XLK": _fund_frame(days, off("2022-06-06", 9.0), "2022-06-06", ratio=2.0),     # from 2022 on
+              "XLE": _fund_frame(days, off("2016-01-04", 9.0), "2016-01-04", ratio=2.0),     # on the first session
+              "SPY": _fund_frame(days, off("2016-01-04", 1.0))}
+    rep, out = ls_data.b001_volume_check(frames, days[0], days[-1], raw_volume=raw_of)
+    assert rep["ok"] and rep["checked"] == [] and asked == []
+    assert rep["not_read"] == [{"symbol": "USO", "event": "2020-04-29", "ratio": 0.125},
+                               {"symbol": "UUP", "event": "2019-03-01", "ratio": 0.5}]
+    assert rep["from_2022"] == [{"symbol": "XLK", "event": "2022-06-06", "ratio": 2.0}]
+    assert all(out[s] is frames[s] for s in frames) and rep["funds_read"] == SECTORS
+    # a split after `until` is not in the data: not read, not listed
+    rep, out = ls_data.b001_volume_check({"XLF": _fund_frame(days, off("2016-09-19", 1.231), "2016-09-19")},
+                                         days[0], "2016-09-16", raw_volume=raw_of)
+    assert rep["ok"] and rep["checked"] == rep["not_read"] == rep["from_2022"] == [] and asked == []
+    assert rep["dated_corrections"] == []
+
+
+XLF_MINUTES_2016 = config.CACHE / "minute" / "XLF" / "2016.csv.gz"
+FUND_FILES = [config.CACHE / "daily" / f"{s}.csv.gz" for s in FUNDS]
+
+
+@pytest.mark.skipif(not (XLF_MINUTES_2016.exists() and all(f.exists() for f in FUND_FILES)),
+                    reason="no stored fund files or XLF one-minute bars for 2016 on this machine")
+def test_b001_on_the_stored_data_xlf_fails_as_stored_and_passes_with_the_dated_correction(monkeypatch):
+    """A data check on the stored files, read-only, before 2022; no rule is computed. As stored, XLF's median stored /
+    raw volume is about 1.22 in the 20 sessions before 2016-09-19 and 0.99 from it on (0.206 apart on the log scale);
+    with the dated correction about 0.99 and 0.99. USO's split of 2020-04-29 is listed as not read."""
+    from qlab.data import store
+    frames = {s: store.load(s).loc[:"2021-12-31"] for s in FUNDS}
+    kept = {s: f.copy() for s, f in frames.items()}
+    rep, out = ls_data.b001_volume_check(frames, ls_data.HISTORY_FROM, "2021-12-31")
+    row = rep["checked"][0]
+    s, c = row["as_stored"], row["checked"]
+    print(f"\nXLF 2016-09-19: as stored {s['before']:.4f} / {s['after']:.4f} (|ln| {s['ln']:.4f}); "
+          f"with the dated correction {c['before']:.4f} / {c['after']:.4f} (|ln| {c['ln']:.4f})")
+    assert [(r["symbol"], r["event"], r["ratio"]) for r in rep["checked"]] == [("XLF", "2016-09-19", 1.231)]
+    assert rep["not_read"] == [{"symbol": "USO", "event": "2020-04-29", "ratio": 0.125}] and rep["from_2022"] == []
+    assert not s["ok"] and s["ln"] > ls_data.SPLIT_CHECK_LIMIT
+    assert s["before"] == pytest.approx(1.22, abs=0.03) and s["after"] == pytest.approx(0.99, abs=0.03)
+    assert rep["ok"] and c["ok"] and row["how"] == "dated correction" and not row["step3"]
+    assert c["before"] == pytest.approx(s["before"] / 1.231, rel=1e-12) and c["after"] == s["after"]
+    stored, used = frames["XLF"]["volume"], out["XLF"]["volume"]
+    early = stored.index < EVENT
+    np.testing.assert_allclose(used[early].to_numpy(), stored[early].to_numpy() / 1.231, rtol=1e-15, atol=0)
+    assert (used[~early] == stored[~early]).all()
+    assert all(frames[f].equals(kept[f]) for f in FUNDS) and all(out[f] is frames[f] for f in FUNDS if f != "XLF")
+    # without the dated correction, step 3 makes the same division and passes
+    monkeypatch.setattr(ls_data, "DATED_VOLUME_CORRECTIONS", {})
+    rep2, out2 = ls_data.b001_volume_check(frames, ls_data.HISTORY_FROM, "2021-12-31")
+    assert rep2["ok"] and rep2["checked"][0]["how"] == "earlier volume divided by the ratio"
+    np.testing.assert_array_equal(out2["XLF"]["volume"].to_numpy(), used.to_numpy())
 
 
 def test_build_ls_data_assembles_the_panel_and_stops_on_a_failed_check(monkeypatch):
@@ -1348,24 +1542,38 @@ def test_build_ls_data_assembles_the_panel_and_stops_on_a_failed_check(monkeypat
         p.meta = {"conventions": "1.6"}
         return p
 
+    asked = []
+
+    def fake_minutes(sym, start, end):
+        asked.append((sym, str(pd.Timestamp(start).date()), str(pd.Timestamp(end).date())))
+        return pd.Series(5e7 / 1.05, index=days)
+
     volume = {s: np.full(len(days), 5e7) for s in FUNDS}
-    volume["XLF"] = np.where(days < pd.Timestamp("2016-09-19"), 5e7 * 1.231, 5e7)
+    volume["XLF"] = np.where(days < EVENT, 5e7 * 1.231, 5e7)          # as Yahoo stores it
     monkeypatch.setattr(panel_mod, "build_stock_panel", fake_panel)
+    monkeypatch.setattr(ls_data, "minute_daily_volume", fake_minutes)
     monkeypatch.setattr(store, "load", lambda sym: _fund_frame(days, volume[sym], "2016-09-19" if sym == "XLF"
                                                                else None))
     top = pd.DataFrame({"month": ["2017-03", "2017-04", "2017-05"], "rank": [1, 1, 1], "key": ["AA", "AA", "AA"]})
     monkeypatch.setattr(stockdata, "top200", lambda: top)
-    with pytest.raises(ls_data.VolumeScaleError):
-        ls_data.build_ls_data("2017-03-31")
-    d = ls_data.build_ls_data("2017-03-31", volume_check=False)
-    assert d.meta["volume_check"] == "skipped" and not d.meta["b001"]["ok"]
+    d = ls_data.build_ls_data("2017-03-31")
+    assert d.meta["volume_check"] == "passed" and d.meta["b001"]["checked"][0]["how"] == "dated correction"
+    assert asked == [("XLF", "2016-08-19", "2016-10-14")]               # only the split checked asks for a raw count
     assert d.D == D and d.keys == ["AA", "BB", "CC"] and d.has_bar.dtype == bool and d.U.dtype == bool
-    assert sorted(d.funds) == sorted(FUNDS) and d.funds["XLF"]["volume"][0] == pytest.approx(5e7 * 1.231)
+    assert sorted(d.funds) == sorted(FUNDS) and d.meta["fund_source"] == "data/cache/daily"
+    np.testing.assert_allclose(d.funds["XLF"]["volume"], 5e7, rtol=1e-15, atol=0)      # one share basis
+    assert (d.funds["XLK"]["volume"] == 5e7).all()
     assert sorted(d.month_ranks) == ["2017-03", "2017-04"]                # March ends the data: April is known
     assert calls and all(c == {} for c in calls)            # no source given: the call is today's, unchanged
-    volume["XLF"] = np.full(len(days), 5e7)
-    ok = ls_data.build_ls_data("2017-03-31")
-    assert ok.meta["volume_check"] == "passed" and ok.meta["fund_source"] == "data/cache/daily"
+    # a step the correction does not explain: the build stops before the panel is built
+    volume["XLF"] = np.where(days < EVENT, 5e7 * 2.0, 5e7)
+    n = len(calls)
+    with pytest.raises(ls_data.VolumeScaleError, match="XLF 2016-09-19"):
+        ls_data.build_ls_data("2017-03-31")
+    assert len(calls) == n
+    d = ls_data.build_ls_data("2017-03-31", volume_check=False)
+    assert d.meta["volume_check"] == "skipped" and not d.meta["b001"]["ok"]
+    assert d.funds["XLF"]["volume"][0] == pytest.approx(5e7 * 2.0 / 1.231)      # the dated correction still applies
 
     # contract addition A1: a live source goes through to the panel (and gives the month lists); fund frames are used
     # instead of the stored files, which are then never read
@@ -1380,13 +1588,28 @@ def test_build_ls_data_assembles_the_panel_and_stops_on_a_failed_check(monkeypat
     frames = {sym: _fund_frame(days, np.full(len(days), 6e7)).assign(adj_close=np.linspace(10, 11, len(days)))
               for sym in FUNDS}
     src = LiveSource()
+    asked.clear()
     live = ls_data.build_ls_data("2017-03-31", source=src, funds=frames)
-    assert calls[-1] == {"source": src}
+    assert calls[-1] == {"source": src} and asked == []
     assert live.month_ranks == {"2017-03": {"BB": 2}, "2017-04": {"CC": 1}}
     assert live.funds["SPY"]["volume"][0] == 6e7 and live.funds["IEF"]["adj_close"][-1] == pytest.approx(11.0)
     assert live.meta["source"] == "LiveSource" and live.meta["fund_source"] == "frames given"
     with pytest.raises(ValueError):
         ls_data.build_ls_data("2017-03-31", funds={s: f for s, f in frames.items() if s != "UUP"})
+
+
+def test_the_stock_conventions_state_r7_to_r9_in_a_dated_section_and_keep_their_version():
+    """The allowed edit of research/CONVENTIONS-STOCKS.md: one added section; the page's version (the rules of every
+    other stock test) is unchanged."""
+    text = (ROOT / "research" / "CONVENTIONS-STOCKS.md").read_text()
+    head, sep, section = text.partition("\n## Long-short paper research (card H043)\n")
+    assert sep and head.startswith("# Measurement conventions for stock tests (version 1.7, 2026-11-30;")
+    assert "Long-only, no\nleverage, no shorting" in head and "Long-short" not in head
+    for words in ("**R7. The stack: shares, netting, the band, the cap and Rule 201**", "0.0002 (0.02% of capital)",
+                  "**R8. Costs of trading and of shorting**", "max(0.15 bp, the stock's half-spread) + 0.35 bp",
+                  "1% a year on the value sold short", "- 1 <= -0.10", "**R9. Halts, stopped trading and trades**",
+                  "no daily bar on 5 sessions in a row", "Sections 1 to 11 are unchanged"):
+        assert words in section, words
 
 
 # =====================================================================================================================

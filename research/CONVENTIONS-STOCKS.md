@@ -371,3 +371,85 @@ unknown parameters. The rule gets the rules view only.
    stock bot's weekly live test against 500 twins, use 1.7.
 3. **Nothing else changes.** The panel's own rules (sections 1 to 8) are as in 1.6, so a panel still records
    `conventions: 1.6` in its meta and its data fingerprint is unchanged.
+
+## Long-short paper research (card H043)
+
+Added 2026-12-12 with the build of card H043 (Stack 2, `research/hypotheses/H043-long-short-stock-stack.md`), as its
+build contract allows. It applies only to that card's paper research, which runs on the long-short engine
+(`engine: stocks_ls`) and holds short positions on paper. Sections 1 to 11 are unchanged and still govern every other
+stock test, long only. The card is the specification. This section states its rules R7 to R9 in plain words. "S*" is
+the first session of the card's scored window, and a "segment" is a night or a day.
+
+**R7. The stack: shares, netting, the band, the cap and Rule 201**
+
+- **Shares.** Each of the nine sleeves gets 1/9 of capital.
+- **Target.** A stock's target weight for a segment is the sum over the sleeves of 1/9 times the sleeve's weight in
+  it, with its sign. A long in one sleeve and a short in another cancel. A live sleeve's weights add up to 1 in size
+  (0 when it is in T-bills), so the sizes of the targets add up to at most 1.
+- **Held weights.** Nothing is held before the day segment of S*. Then, at each opening auction in time order, starting
+  from the weight held over the night before:
+  1. **Band.** A stock is moved to its target only if the two differ by at least 0.0002 (0.02% of capital). Otherwise
+     it keeps its weight.
+  2. **Cap.** If the sizes of the weights then add up to more than 1, every stock whose weight is larger in size than
+     its target is set to its target.
+  3. **Rule 201.** A stock restricted that morning (R8, item 5) cannot get a new or larger short. If the steps above
+     would leave it below both its previous weight and zero, it is set to the lower of the two. So a short can be
+     reduced but not enlarged, and a long can be sold down to zero but not turned into a short.
+  4. **No daily bar.** A stock without a daily bar that day keeps its weight. Nothing in it is traded that day
+     (section 4).
+- **Nothing is queued.** A change that is blocked or skipped is not saved for later. Each morning the held weight is
+  compared with the target in force then. A short blocked by Rule 201 is placed at the first open without a
+  restriction, if the target still asks for it.
+- **The order of the steps.** The steps run in that order. Steps 3 and 4 can only move a weight toward zero or leave it
+  as it is, so the sizes of the book's weights add up to more than 1 only through stocks without a daily bar.
+- **Universe.** Each sleeve's legs keep the universe rule (card R2). Netting can raise the stack's position in a stock
+  that has left the universe, when another sleeve's offsetting position ends. That is allowed, and the build reports
+  how often it happens.
+- **Cash.** The part of capital the longs do not use, 1 minus the sum of the positive weights, earns the T-bill rate.
+  The proceeds of short sales earn nothing (R8, item 3).
+
+**R8. Costs of trading and of shorting**
+
+1. **Trading.** Every change of weight at an opening auction pays, per side, on the size of the change:
+   max(0.15 bp, the stock's half-spread) + 0.35 bp. This is section 5's charge at the open since version 1.4.
+   - The half-spread is the stock's `rest` value for the year from `data/reference/sp500/half_spread_bps_stocks.json`,
+     cut to the years up to 2021 as the stock runner cuts it. The run keeps the cut table beside it as
+     `half_spread_bps_stocks.to2021.json`, and the model is `StockCostModel.measured(..., open_rule="rest_like_close")`.
+   - A year without a value uses the nearest year sampled, the earlier on a tie. A stock with no value up to 2021 uses
+     half a cent over the day's open price.
+   - Buys, sells, short sales and covers pay the same. For these stocks it comes to about 1 bp a side. The
+     opening-auction table (`open_auction_bps_stocks.json`) is not used.
+2. **Borrow fee.** 1% a year on the value sold short, by calendar days. Each night charges 0.01 x (calendar days since
+   the session before) / 360 x the total size of the short weights. The lab has no borrow data, so the fee is set high
+   on purpose.
+3. **No interest on the proceeds of a short sale**, as in a retail account. Each night also charges the T-bill rate of
+   the session before x (calendar days since it) / 360 x the total size of the short weights.
+   - So, net, a short earns its weight times the night's return, with no cash credit, less the borrow fee.
+   - Cash the longs do not use earns T-bills, as everywhere.
+4. **Dividends and spin-offs** are paid by the shorts. The night returns are total returns, so they include them.
+5. **SEC Rule 201.** A stock is restricted at the opening auction of session t if either:
+   - (A) its low on t-1 was 10% or more below the close before it, that close put on t-1's share basis as the panel's
+     night return does: L[t-1] / ((C[t-2] - dividend[t-1] - spin_value[t-1]) / split[t-1]) - 1 <= -0.10. If t-1 or
+     t-2 has no daily bar, (A) uses the last close before t-1. With no bar on t-1, (A) cannot trigger.
+   - (B) its open on t is 10% or more below the previous close, that is, its night return into t is -10% or worse.
+6. **Easy to borrow.** All 200 stocks are assumed borrowable at 1% on every day, with no recalls and no failed locates.
+   This is a stated limitation of the card.
+7. **Doubled costs (G4)** double the trading cost and the borrow fee. The T-bill charge stays the same.
+8. **First and last sessions.** The first positions pay an entry cost at S*. A position still open on 2021-12-31 pays
+   no exit cost.
+9. **The later looks.** The lockbox look charges by the same rule from the full table (which also holds 2022 to 2026).
+   The look at ranks 201 to 400 uses `half_spread_bps_ranks201-400.json` by the same rule.
+
+**R9. Halts, stopped trading and trades**
+
+- **Halts.** A stock without a daily bar on a session is not traded that day. Its weight is carried, and the move
+  across the gap counts in the first night after it (section 4).
+- **Stopped trading.** Section 4's rule, for longs and shorts alike.
+  - If a held stock has no daily bar on 5 sessions in a row, its holding ends at the close of its last day with a bar.
+  - It ends at that close if the close was at least half of the close 20 sessions earlier.
+  - It ends at zero if the stock had fallen by more than half (a failure). A short in a failed stock is therefore
+    covered at zero and gains its whole value.
+  - From then on the stock's weight is zero in every sleeve until that sleeve's next decision. The freed share earns
+    T-bills.
+- **Trades** are counted for G1 and the trade table. A trade is a run of consecutive segments in which one stock's held
+  weight is not zero and keeps one sign. A switch from long to short ends one trade and starts another.

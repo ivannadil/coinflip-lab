@@ -14,7 +14,8 @@ scramble test reaches every input. Nothing here computes a return of any rule.
     U            D x K bool universe (card R2: the month's top 200 and a running spell)
     rank         D x K float: rank on the session's month list, NaN if not listed
     sector       D x K int: 0..8 for XLB, XLE, XLF, XLI, XLK, XLP, XLU, XLV, XLY; -1 none
-    funds        {symbol: {"adj_close": D, "volume": D}} for SPY, IEF, HYG, GLD, USO, UUP and the nine sector funds
+    funds        {symbol: {"adj_close": D, "volume": D}} for SPY, IEF, HYG, GLD, USO, UUP and the nine sector funds;
+                 the volume as the B001 check leaves it (XLF's before 2016-09-19 divided by 1.231)
     rf           D: ^IRX / 100, forward-filled, floored at 0
     month_ranks  {"YYYY-MM": {key: rank}}: every month of top200.csv up to the last session's month, and the next
                  month's list when the last session is its month's last session (that list is known at its close)
@@ -22,8 +23,10 @@ scramble test reaches every input. Nothing here computes a return of any rule.
 
 build_ls_data() builds it from qlab.stocks.panel.build_stock_panel (read-only use), the stored fund files
 data/cache/daily/<SYMBOL>.csv.gz and data/reference/sp500/top200.csv, and reads nothing dated after `end` except that
-next month's list. It runs the card's B001 volume check (R1) on the sector funds and stops (VolumeScaleError) if the
-stored volume is not on one share basis across a split; the check's report is kept in meta["b001"].
+next month's list. Before the panel it runs the volume check of card R1 (bank B001, as the lead resolved it on
+2026-12-12): one dated correction (XLF's volume before 2016-09-19, xlf_2016_09_19), then a comparison of the stored
+volume with Alpaca's raw one-minute count at every split before 2022 of a fund whose volume a rule reads. It stops
+(VolumeScaleError) if a split still fails; the report is kept in meta["b001"]. The stored files are never changed.
 
 LSData arrays must not be changed in place after a stack method has read them: the stack caches what it derives from
 them on the object. Change a copy (copy() or truncate()) before handing it over.
@@ -50,13 +53,15 @@ FUNDS = N1_FUNDS + SECTOR_FUNDS         # every fund series the stack reads (dat
 FUND_FIELDS = ("adj_close", "volume")
 KEY_ARRAYS = ("O", "H", "L", "C", "V", "night", "day", "split", "dividend", "spin_value", "has_bar", "U", "rank",
               "sector")
-B001_WEEKS = 26                         # the 26-week volume average N2 reads (card R1, bank B001)
-B001_MIN_SESSIONS = 20                  # a side of the check with fewer sessions cannot be judged
+VOLUME_READ = SECTOR_FUNDS              # the funds whose volume a rule reads (N2's volume shock); the check's funds
+SPLIT_CHECK_BEFORE = "2022-01-01"       # the check covers the splits before 2022 (the research data)
+SPLIT_CHECK_SESSIONS = 20               # the 20 sessions before a split and the 20 from it on
+SPLIT_CHECK_LIMIT = math.log(1.15)      # the two median stored / raw ratios agree within 15%: |ln(before / after)|
 
 
 class VolumeScaleError(ValueError):
-    """A sector fund's stored volume is not on one share basis across a split (card R1, bank B001): the build stops
-    and a data fix is needed. No rule changes."""
+    """A sector fund's stored volume is not shown to be on one share basis across a split before 2022, even after the
+    correction (card H043 R1, bank B001): the build stops. No rule changes."""
 
 
 # ====================================================================================================== the dataclass
@@ -208,78 +213,192 @@ def blank_session_after(data: LSData, U=None, rank=None, sector=None, month_rank
 
 
 # ====================================================================================================== the B001 check
-def b001_volume_check(frames: dict, first, until, raw_volume: dict | None = None, weeks: int = B001_WEEKS) -> dict:
-    """Card R1's volume check (bank B001): is each sector fund's stored volume on one share basis across every split in
-    its `split` column? Only splits inside the data, first < split day <= until, matter; nothing after `until` is read.
+def xlf_2016_09_19(frame: pd.DataFrame) -> pd.DataFrame | None:
+    """Dated correction of 2026-12-12 (card H043 R1, bank B001; the lead's resolution): XLF's stored volume on the
+    sessions before 2016-09-19 is divided by 1.231. The stored file is never changed; the build corrects its own copy.
 
-    The card's test (it decides): the 26-week volume average must not jump by about the split ratio there. With the
-    split on day e (ratio r) and its week starting on Monday ws, the stored volume's mean over the sessions of the 26
-    calendar weeks before (ws - 26 weeks <= day < e) and over the 26 weeks from the split (e <= day < ws + 26 weeks)
-    give the jump J = after / before. A jump nearer r or 1/r than 1 on the log scale (|ln J| > |ln r| / 2), as in
-    stack1.xa09_scale_check, fails; so does a side with fewer than B001_MIN_SESSIONS sessions.
+    What happened: on 2016-09-19 XLF's holders received shares of the new real-estate fund XLRE, a distribution. No XLF
+    share was split. Yahoo booked it as a 1.231 split in XLF's `split` column and, as for a split, multiplied every
+    earlier XLF volume by 1.231, so the stored volume before that day counts 1.231 times too many shares.
 
-    `raw_volume` ({symbol: pd.Series of shares by session}, e.g. the panel's one-minute bars added up, Alpaca's raw
-    count) adds a diagnostic that does not decide: the same comparison for stored / raw volume, which removes the change
-    in trading itself. A step there by about r says the stored volume changed share basis at the split.
+    Evidence (builder A, 2026-12-12; Alpaca's raw one-minute volume of XLF, data/cache/minute/XLF, read-only):
+    - stored / raw volume was 1.34 over the 26 weeks before the event and 1.05 over the 26 weeks after it (sums of the
+      sessions; the raw count from the panel's 30-minute fund bars, which leave out the 16:00 closing print);
+    - the medians over the 20 sessions on each side (b001_volume_check, the one-minute bars with the closing print) are
+      1.220 before and 0.993 after, 0.206 apart on the log scale against a limit of ln 1.15 = 0.140; with this
+      correction they are 0.991 and 0.993, 0.002 apart.
+    The stored / raw ratio steps at the event by about 1.231, so it is the stored series that changes share basis.
+    Only N2 reads fund volume; with and without this correction every decision of the card is the same (BUILD-A-NOTES).
 
-    Returns {"ok", "until", "splits": [one row per split], "funds_checked"}."""
-    first, until = pd.Timestamp(first), pd.Timestamp(until)
-    rows = []
-    checked = []
-    for sym in SECTOR_FUNDS:
-        if sym not in frames:
-            continue
-        checked.append(sym)
-        f = frames[sym]
-        f = f.loc[f.index <= until]
-        split = pd.to_numeric(f.get("split", pd.Series(0.0, index=f.index)), errors="coerce").fillna(0.0)
-        vol = pd.to_numeric(f["volume"], errors="coerce")
-        events = split[(split != 0) & (split != 1) & (split.index > first)]
-        raw = None if raw_volume is None or sym not in raw_volume else raw_volume[sym]
-        for day, ratio in events.items():
-            day = pd.Timestamp(day)
-            ws = day - pd.Timedelta(days=day.weekday())
-            b_lo, a_hi = ws - pd.Timedelta(weeks=weeks), ws + pd.Timedelta(weeks=weeks)
-            before = vol[(vol.index >= b_lo) & (vol.index < day)].dropna()
-            after = vol[(vol.index >= day) & (vol.index < a_hi)].dropna()
-            row = {"symbol": sym, "split": str(day.date()), "ratio": float(ratio),
-                   "before": _span(before), "after": _span(after), "limit_ln": abs(math.log(float(ratio))) / 2.0}
-            if len(before) < B001_MIN_SESSIONS or len(after) < B001_MIN_SESSIONS:
-                row.update({"ok": False,
-                            "note": f"fewer than {B001_MIN_SESSIONS} sessions on a side: cannot be judged"})
-                rows.append(row)
-                continue
-            jump = float(after.mean()) / float(before.mean())
-            row.update({"mean_before": float(before.mean()), "mean_after": float(after.mean()), "jump": jump,
-                        "ln_jump": math.log(jump) if jump > 0 else float("nan")})
-            row["ok"] = bool(jump > 0 and abs(math.log(jump)) <= row["limit_ln"])
-            if raw is not None:
-                row["raw_count"] = _raw_diagnostic(vol, raw, b_lo, day, a_hi, row["limit_ln"])
-            rows.append(row)
-    return {"ok": all(r["ok"] for r in rows), "until": str(until.date()), "funds_checked": checked, "splits": rows,
-            "test": "card R1: the 26-week stored volume average must not jump by about the split ratio (|ln jump| <= "
-                    "|ln ratio| / 2); raw_count (stored / raw volume, the same windows) is a diagnostic"}
+    Applied only when the frame's `split` column books 1.231 on 2016-09-19, the booking that scaled the volume (the
+    stored file does). Otherwise it returns None and the frame is used as it is."""
+    event, ratio = pd.Timestamp("2016-09-19"), 1.231
+    if "split" not in frame.columns or event not in frame.index:
+        return None
+    booked = pd.to_numeric(pd.Series([frame.loc[event, "split"]]), errors="coerce").iloc[0]
+    if not (np.isfinite(booked) and abs(float(booked) - ratio) < 1e-9):
+        return None
+    return _divide_before(frame, event, ratio)
 
 
-def _span(s: pd.Series) -> list:
-    return [str(s.index[0].date()), str(s.index[-1].date()), int(len(s))] if len(s) else [None, None, 0]
+DATED_VOLUME_CORRECTIONS = {("XLF", "2016-09-19"): xlf_2016_09_19}
 
 
-def _raw_diagnostic(stored: pd.Series, raw: pd.Series, lo, day, hi, limit: float) -> dict:
-    both = pd.concat({"stored": stored, "raw": pd.Series(raw, dtype=float)}, axis=1).dropna()
-    both = both[(both["stored"] > 0) & (both["raw"] > 0)]
-    b = both[(both.index >= lo) & (both.index < day)]
-    a = both[(both.index >= day) & (both.index < hi)]
-    out = {"sessions_before": int(len(b)), "sessions_after": int(len(a))}
-    if len(b) < B001_MIN_SESSIONS or len(a) < B001_MIN_SESSIONS:
-        out["consistent"] = None
-        return out
-    qb = float(b["stored"].sum() / b["raw"].sum())
-    qa = float(a["stored"].sum() / a["raw"].sum())
-    step = qa / qb
-    out.update({"stored_over_raw_before": qb, "stored_over_raw_after": qa, "step": step,
-                "consistent": bool(abs(math.log(step)) <= limit)})
+def _divide_before(frame: pd.DataFrame, event, ratio: float) -> pd.DataFrame:
+    """A copy of `frame` whose `volume` on every row dated before `event` is divided by `ratio`."""
+    out = frame.copy()
+    vol = pd.to_numeric(out["volume"], errors="coerce").astype(float)
+    early = out.index < pd.Timestamp(event)
+    vol[early] = vol[early] / float(ratio)
+    out["volume"] = vol
     return out
+
+
+def minute_daily_volume(symbol: str, start, end) -> pd.Series:
+    """Alpaca's raw daily volume of `symbol` from `start` to `end` (dates, inclusive): the sum of the held one-minute
+    bars of each session (qlab.data.minute.load: raw shares, the regular session with the 16:00 bar that carries the
+    closing print), indexed by the session's date. Empty when no bars are held."""
+    from ..data import minute
+    try:
+        bars = minute.load(symbol, str(pd.Timestamp(start).date()), str(pd.Timestamp(end).date()))
+    except FileNotFoundError:
+        return pd.Series(dtype=float)
+    if bars.empty:
+        return pd.Series(dtype=float)
+    day = bars.index.tz_localize(None).normalize()
+    return pd.to_numeric(bars["v"], errors="coerce").groupby(day).sum(min_count=1).astype(float)
+
+
+def _split_events(frame: pd.DataFrame, first, until) -> list:
+    """(day, ratio) of the splits in the frame's `split` column inside the data: first < day <= until."""
+    if "split" not in frame.columns:
+        return []
+    split = pd.to_numeric(frame["split"], errors="coerce").fillna(0.0)
+    split = split[(split != 0) & (split != 1) & (split.index > first) & (split.index <= until)]
+    return [(pd.Timestamp(d), float(r)) for d, r in split.items()]
+
+
+def _windows(day: pd.Timestamp):
+    """The SPLIT_CHECK_SESSIONS XNYS sessions before `day` and the SPLIT_CHECK_SESSIONS from `day` on."""
+    from .. import cal
+    n = SPLIT_CHECK_SESSIONS
+    before = cal.sessions(day - pd.Timedelta(days=3 * n), day - pd.Timedelta(days=1))[-n:]
+    after = cal.sessions(day, day + pd.Timedelta(days=3 * n))[:n]
+    return pd.DatetimeIndex(before), pd.DatetimeIndex(after)
+
+
+def _measure(volume: pd.Series, raw: pd.Series, before: pd.DatetimeIndex, after: pd.DatetimeIndex) -> dict:
+    """The median stored / raw ratio on each side and the test. Every session of both sides needs a positive stored
+    volume and a positive raw count; otherwise the split cannot be judged and the test fails."""
+    stored = pd.to_numeric(volume, errors="coerce").astype(float)
+    sides = {}
+    for name, days in (("before", before), ("after", after)):
+        s, r = stored.reindex(days), pd.Series(raw, dtype=float).reindex(days)
+        good = np.isfinite(s) & np.isfinite(r) & (s > 0) & (r > 0)
+        if len(days) < SPLIT_CHECK_SESSIONS or not good.all():
+            return {"before": None, "after": None, "ln": None, "ok": False,
+                    "note": f"{int((~good).sum()) + SPLIT_CHECK_SESSIONS - len(days)} of the {SPLIT_CHECK_SESSIONS} "
+                            f"sessions {name} the split have no stored volume or no raw count: cannot be judged"}
+        sides[name] = float((s / r).median())
+    ln = abs(math.log(sides["before"] / sides["after"]))
+    return {"before": sides["before"], "after": sides["after"], "ln": ln, "ok": bool(ln <= SPLIT_CHECK_LIMIT + 1e-12)}
+
+
+def b001_volume_check(frames: dict, first, until, raw_volume=None) -> tuple[dict, dict]:
+    """Card R1's volume check (bank B001), in the form the lead set on 2026-12-12 in place of the card's 26-week test:
+    is each fund's stored volume on one share basis across every split in its `split` column?
+
+    Splits inside the data count (first < split day <= until; nothing after `until` is read):
+    - a fund whose volume no rule reads (SPY, IEF, HYG, GLD, USO, UUP) is not checked: its splits are listed as not
+      read;
+    - a split from SPLIT_CHECK_BEFORE (2022) on is listed and not checked (the check covers the research data);
+    - every other split of a fund in VOLUME_READ (the nine sector funds, for N2) is checked.
+
+    The check of a split on day e (recorded ratio r):
+    1. Every dated correction in DATED_VOLUME_CORRECTIONS for a split inside the data is applied first (it may decline;
+       see xlf_2016_09_19).
+    2. On the 20 sessions before e and the 20 sessions from e on, the stored daily volume is divided by Alpaca's raw
+       daily volume (raw_volume; by default minute_daily_volume, the sum of the held one-minute bars). It passes if the
+       median ratio before and the median ratio after agree within 15%: |ln(before / after)| <= ln 1.15.
+    3. If it fails, the stored volume before e is divided by r and step 2 is run again. If that passes, the corrected
+       volume is used; if not, the check fails and build_ls_data stops. A dated correction of the split takes the
+       place of this step (XLF's is that same division), so a split that fails after one is not divided again.
+    Both ratios are reported for every checked split: as stored, as checked (after any correction) and, when tried,
+    after step 3. A split that cannot be judged (a session of either side without a stored volume or a raw count, or
+    fewer than 20 sessions from e up to `until`) fails.
+
+    The comparison takes the raw count as being on one share basis across e. That holds when the event changed no share
+    count, as at XLF 2016-09-19. At a real split it does not: Alpaca's raw count changes basis by the ratio (the stored
+    volume, adjusted for splits, keeps one basis), and step 3 would then undo a right adjustment. No fund the check
+    reads has a real split before 2022; the five 2-for-1 splits of 2025-12-05 are after it.
+
+    `raw_volume`: None (the held one-minute bars), {symbol: pd.Series of shares by session} or a function
+    (symbol, start, end) -> that Series. Returns (report, frames): frames are the given frames with the corrections
+    applied (new objects where corrected; the given ones are never changed)."""
+    first, until = pd.Timestamp(first), pd.Timestamp(until)
+    limit_day = pd.Timestamp(SPLIT_CHECK_BEFORE)
+    if raw_volume is None:
+        raw_of = minute_daily_volume
+    elif callable(raw_volume):
+        raw_of = raw_volume
+    else:
+        raw_of = lambda sym, a, b: raw_volume.get(sym, pd.Series(dtype=float))     # noqa: E731
+    events = {sym: _split_events(frame, first, until) for sym, frame in frames.items()}
+    out = dict(frames)
+    dated = {}
+    for sym, found in events.items():
+        for day, _ in found:
+            fix = DATED_VOLUME_CORRECTIONS.get((sym, str(day.date())))
+            fixed = fix(out[sym]) if fix is not None else None
+            if fixed is not None:
+                out[sym] = fixed
+                dated[(sym, str(day.date()))] = fix.__name__
+    checked, not_read, later = [], [], []
+    for sym, found in events.items():
+        for day, ratio in found:
+            item = {"symbol": sym, "event": str(day.date()), "ratio": ratio}
+            if sym not in VOLUME_READ:
+                not_read.append(item)
+                continue
+            if day >= limit_day:
+                later.append(item)
+                continue
+            before, after = _windows(day)
+            name = dated.get((sym, item["event"]))
+            row = dict(item, sessions_before=_span(before), sessions_after=_span(after), dated_correction=name,
+                       step3=False, rechecked=None)
+            if len(after) < SPLIT_CHECK_SESSIONS or after[-1] > until:
+                note = (f"fewer than {SPLIT_CHECK_SESSIONS} sessions from the split up to {until.date()}: "
+                        "cannot be judged")
+                row["as_stored"] = row["checked"] = {"before": None, "after": None, "ln": None, "ok": False,
+                                                     "note": note}
+                row["ok"], row["how"] = False, None
+                checked.append(row)
+                continue
+            raw = raw_of(sym, before[0], after[-1])
+            row["as_stored"] = _measure(frames[sym]["volume"], raw, before, after)
+            row["checked"] = _measure(out[sym]["volume"], raw, before, after)
+            how = ("dated correction" if name else "as stored") if row["checked"]["ok"] else None
+            if not row["checked"]["ok"] and row["checked"]["before"] is not None and name is None:
+                trial = _divide_before(out[sym], day, ratio)
+                row["step3"] = True
+                row["rechecked"] = _measure(trial["volume"], raw, before, after)
+                if row["rechecked"]["ok"]:
+                    out[sym], how = trial, "earlier volume divided by the ratio"
+            row["ok"], row["how"] = how is not None, how
+            checked.append(row)
+    report = {"ok": all(r["ok"] for r in checked), "until": str(until.date()), "funds_read": list(VOLUME_READ),
+              "checked": checked, "not_read": not_read, "from_2022": later,
+              "dated_corrections": [f"{k[0]} {k[1]}: {v}" for k, v in dated.items()],
+              "test": "the lead's form of card R1 (2026-12-12): at each split before 2022 of a fund whose volume a "
+                      "rule reads, the median stored / raw volume (raw: Alpaca's one-minute bars added up) of the "
+                      "20 sessions before and of the 20 from the split on agree within 15% (|ln| <= ln 1.15); on a "
+                      "failure the earlier stored volume is divided by the ratio and checked again"}
+    return report, out
+
+
+def _span(days: pd.DatetimeIndex) -> list:
+    return [str(days[0].date()), str(days[-1].date()), int(len(days))] if len(days) else [None, None, 0]
 
 
 # ====================================================================================================== building
@@ -298,8 +417,9 @@ def build_ls_data(end: str = "2021-12-31", *, volume_check: bool = True, verbose
     """The card's one data panel (R10) from HISTORY_FROM to `end`: the stock panel's daily fields (built by
     qlab.stocks.panel.build_stock_panel from the research caches, conventions 1.6), the fund series and rf.
 
-    Runs b001_volume_check on the nine sector funds (with the panel's one-minute fund volumes as the raw-count
-    diagnostic) and raises VolumeScaleError if it fails: the card says the build stops and reports a data fix.
+    First, before the panel, runs b001_volume_check on the fund frames: the dated correction of XLF's volume before
+    2016-09-19, then the comparison with Alpaca's raw one-minute count at every split before 2022 of a sector fund.
+    The fund series carry the corrected volume. If a split still fails, it raises VolumeScaleError: the build stops.
     volume_check=False builds anyway for diagnostics of positions and data (never for a counted run); meta records it.
 
     `source` (contract addition A1): a qlab.stocks.panel.PanelSource passed through to build_stock_panel (the stock
@@ -315,20 +435,11 @@ def build_ls_data(end: str = "2021-12-31", *, volume_check: bool = True, verbose
     end_ts = pd.Timestamp(end)
     if end_ts < pd.Timestamp(HISTORY_FROM):
         raise ValueError(f"end {end} is before the first stored session {HISTORY_FROM}")
-    extra = {"source": source} if source is not None else {}
-    panel = panel_mod.build_stock_panel(HISTORY_FROM, end_ts, bar_minutes=30, history_from=HISTORY_FROM,
-                                        verbose=verbose, **extra)
-    sessions = pd.DatetimeIndex(panel.days)
-    if len(sessions) == 0 or sessions[-1] > end_ts:
-        raise ValueError(f"the stock panel runs past {end}")
-    D, K = len(sessions), len(panel.keys)
-
     if funds is not None:
         missing = [sym for sym in FUNDS if sym not in funds]
         if missing:
             raise ValueError(f"build_ls_data: the fund frames given lack {missing}")
     frames = {}
-    fund_series = {}
     for sym in FUNDS:
         if funds is None:
             frame = store.load(sym)
@@ -338,17 +449,23 @@ def build_ls_data(end: str = "2021-12-31", *, volume_check: bool = True, verbose
             lack = [c for c in FUND_FIELDS if c not in frame.columns]
             if lack:
                 raise ValueError(f"build_ls_data: the fund frame of {sym} has no {lack}")
-        frame = frame.loc[frame.index <= end_ts]
-        frames[sym] = frame
-        f = frame.reindex(sessions)
-        fund_series[sym] = {"adj_close": f["adj_close"].to_numpy(dtype=float).copy(),
-                            "volume": f["volume"].to_numpy(dtype=float).copy()}
+        frames[sym] = frame.loc[frame.index <= end_ts]
+    report, frames = b001_volume_check(frames, HISTORY_FROM, end_ts)
+    if volume_check and not report["ok"]:
+        raise VolumeScaleError(_b001_message(report))
 
-    raw = {}
-    for sym in SECTOR_FUNDS:
-        if sym in panel.ref:
-            raw[sym] = pd.Series(panel.ref[sym].v.sum(axis=1), index=sessions).where(lambda s: s > 0)
-    report = b001_volume_check({s: frames[s] for s in SECTOR_FUNDS}, sessions[0], sessions[-1], raw_volume=raw)
+    extra = {"source": source} if source is not None else {}
+    panel = panel_mod.build_stock_panel(HISTORY_FROM, end_ts, bar_minutes=30, history_from=HISTORY_FROM,
+                                        verbose=verbose, **extra)
+    sessions = pd.DatetimeIndex(panel.days)
+    if len(sessions) == 0 or sessions[-1] > end_ts:
+        raise ValueError(f"the stock panel runs past {end}")
+    D = len(sessions)
+    fund_series = {}
+    for sym in FUNDS:
+        f = frames[sym].reindex(sessions)
+        fund_series[sym] = {"adj_close": f["adj_close"].to_numpy(dtype=float).copy(),
+                            "volume": pd.to_numeric(f["volume"], errors="coerce").to_numpy(dtype=float).copy()}
 
     top = source.top200() if source is not None else stockdata.top200()
     month_ranks = month_ranks_table(top, sessions[-1])
@@ -377,21 +494,31 @@ def build_ls_data(end: str = "2021-12-31", *, volume_check: bool = True, verbose
     data.validate()
     if D and not cal.is_session(sessions[0]):
         raise ValueError("the first session is not an XNYS session")
-    if volume_check and not report["ok"]:
-        raise VolumeScaleError(_b001_message(report))
     return data
 
 
+def _fmt(x) -> str:
+    return "none" if x is None else f"{x:.3f}"
+
+
 def _b001_message(report: dict) -> str:
-    bad = [r for r in report["splits"] if not r["ok"]]
     parts = []
-    for r in bad:
-        text = (f"{r['symbol']} {r['split']} (ratio {r['ratio']:g}): the 26-week average of the stored volume "
-                f"jumps by {r.get('jump', float('nan')):.3f}, nearer the ratio than 1 (limit |ln| {r['limit_ln']:.3f})")
-        rc = r.get("raw_count") or {}
-        if rc.get("step") is not None:
-            text += (f"; stored / raw volume is {rc['stored_over_raw_before']:.3f} before and "
-                     f"{rc['stored_over_raw_after']:.3f} after (step {rc['step']:.3f})")
+    for r in (r for r in report["checked"] if not r["ok"]):
+        c = r["checked"]
+        text = f"{r['symbol']} {r['event']} (ratio {r['ratio']:g})"
+        if c["before"] is None:
+            text += f": {c.get('note', 'cannot be judged')}"
+        else:
+            text += (f": median stored / raw volume {_fmt(c['before'])} in the {SPLIT_CHECK_SESSIONS} sessions before "
+                     f"and {_fmt(c['after'])} from the split on (|ln| {_fmt(c['ln'])} > ln 1.15 = "
+                     f"{SPLIT_CHECK_LIMIT:.3f})")
+            if r["dated_correction"]:
+                text += f", after the dated correction {r['dated_correction']}"
+        rc = r.get("rechecked")
+        if rc and rc["before"] is not None:
+            text += (f"; with the earlier volume divided by {r['ratio']:g}: {_fmt(rc['before'])} and "
+                     f"{_fmt(rc['after'])} (|ln| {_fmt(rc['ln'])})")
         parts.append(text)
     return ("card H043 R1 (bank B001): a sector fund's stored volume is not shown to be on one share basis across a "
-            "split, so the build stops and a data fix is needed (no rule changes): " + "; ".join(parts) + ".")
+            "split before 2022, even after the correction, so the build stops (no rule changes): " + "; ".join(parts)
+            + ".")

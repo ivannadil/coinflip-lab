@@ -4,53 +4,80 @@ PAPER research only. Written 2026-12-12 with the build of the data panel and the
 2). On real data only positions and data checks were run: no return, cost, twin or gate of H043, its sleeves or its
 neighbours was computed. No `.env` was read and no network was used.
 
-## Needs the lead: the B001 volume check fails, so the build stops
+## B001: the lead's resolution, as built (2026-12-12)
 
-The card (R1) says the build checks that each sector fund's stored volume is on one share basis across every split,
-and stops and reports a data fix if not. Before 2022 the only split is XLF on 2016-09-19 (ratio 1.231).
+The card's R1 check (is each sector fund's stored volume on one share basis across every split?) failed at XLF
+2016-09-19, and its 26-week test could not pass there whatever the data: XLF's real volume rose about 75% across those
+windows. The lead decided before any H043 result, with no return, cost or gate computed, and is amending R1's text on
+main. Built here:
 
-- **The card's test fails.** The mean stored volume over the 26 calendar weeks from the split, divided by the mean
-  over the 26 weeks before it, is 1.369. That is nearer the ratio than 1 (the rule of `stack1.xa09_scale_check`:
-  |ln jump| above |ln ratio| / 2 = 0.104 fails).
-- **But that test is confounded here.** XLF's raw share volume (Alpaca's counts, below) was about 75% higher in the
-  after-window than before it; that window holds the months after the November 2016 election. So even correctly based
-  volume jumps by more than the ratio there (about 1.69 after the fix below), and this test cannot pass at XLF
-  2016-09-19, whatever the data.
-- **A cleaner yardstick says the stored volume really is off.** Compared with Alpaca's raw one-minute volume for the
-  same days (the panel's fund bars, read-only):
-  - stored / raw is 1.340 over the 26 weeks before and 1.051 after, a step of 0.784 (the panel's bars leave out the
-    16:00 closing print);
-  - straight from the one-minute files (closing print included), the median ratio is 1.21 in the 40 sessions before
-    and 1.00 after.
-- **Reading:** Yahoo multiplied XLF's volume before 2016-09-19 by its 1.231 "split" ratio. The event was, to my
-  knowledge, the special distribution of XLRE shares to XLF holders, not a share split (UNVERIFIED: no document was
-  opened here). The data agree as far as they can: the step is in stored / raw volume, so it is the stored series
-  that changes basis at the event. The stored volume before the
-  event is too large by a step of 1.21 to 1.28 (the two measures above), consistent with the 1.231 ratio.
-- **Effect on positions (allowed check):** none. With the candidate fix (the stored XLF volume before 2016-09-19
-  divided by 1.231), no N2 decision changes, from 2016 on. XLF's volume shock in the window's first weeks moves only
-  from 0.81-1.04 to 0.83-1.07, far below 1.25.
-- **What the code does:**
-  - `build_ls_data()` raises `VolumeScaleError` with the numbers.
-  - `build_ls_data(..., volume_check=False)` builds anyway for diagnostics and records `meta["volume_check"] =
-    "skipped"`. Builder B's runner must never pass it.
-- **Two decisions for the lead:**
-  1. The data fix. Proposed: divide the stored XLF volume before 2016-09-19 by 1.231, in a small committed
-     corrections file that the build reads. No such file and no fix were made here.
-  2. The check's form. The card's test cannot pass at this split even after the fix. Proposed: the same 26-week
-     comparison on stored / raw volume (the diagnostic above, now in the report as `raw_count`), expecting no step for
-     a distribution. A true split (for the lockbox: 2025-12-05) changes the raw share count, so there the step is
-     expected to be about the ratio. Not decided here.
+- **The data fix: a dated correction in code.** `ls_data.xlf_2016_09_19` divides XLF's stored volume before 2016-09-19
+  by 1.231.
+  - Yahoo booked the XLRE distribution of that day as a 1.231 split and scaled XLF's earlier volumes by it.
+  - Its docstring carries the evidence (below). The stored file is never changed; the build corrects its own copy.
+  - It applies only when the frame's `split` column books 1.231 on that day, the booking that scaled the volume. The
+    stored file does.
+- **The check: `b001_volume_check`**, in place of the card's 26-week test.
+  - It covers every split before 2022 of a fund whose volume a rule reads: the nine sector funds, for N2.
+  - The splits of SPY, IEF, HYG, GLD, USO and UUP are listed as not read. A split from 2022 on is listed and not
+    checked.
+  - The yardstick is Alpaca's raw daily volume, the sum of the held one-minute bars (`qlab.data.minute.load`, through
+    `ls_data.minute_daily_volume`).
+  - The check uses the 20 sessions before the split and the 20 from it on. It passes if the median stored / raw ratio
+    before and after agree within 15%: |ln(before / after)| <= ln 1.15.
+  - If it fails, the earlier stored volume is divided by the recorded ratio and checked again. If it still fails,
+    `VolumeScaleError` is raised and the build stops.
+  - Both ratios are reported for every split checked, in `meta["b001"]`. The check now runs before the stock panel is
+    built, so a failure stops the build at once.
+- **On the stored data** (a data check, before 2022):
+
+  | Split | Median stored / raw, 20 sessions before | From the split on | \|ln\| (limit 0.140) | Result |
+  |---|---|---|---|---|
+  | XLF 2016-09-19 (1.231), as stored | 1.220 | 0.993 | 0.206 | fails |
+  | XLF 2016-09-19, with the dated correction | 0.991 | 0.993 | 0.002 | passes |
+  | USO 2020-04-29 (0.125) | not read | | | listed |
+
+  - The earlier evidence agrees: stored / raw was 1.34 over the 26 weeks before and 1.05 over the 26 weeks after.
+    Those were sums, with the panel's 30-minute fund bars, which leave out the 16:00 closing print.
+  - All 40 sessions have a full set of one-minute bars (391 each).
+  - Without the dated correction, the check's own step 3 makes the same division and passes (tested).
+  - UUP: the stored file has no split at all. The lead's message said UUP has splits too; none is in the file.
+  - `build_ls_data("2021-12-31")` now builds and the check passes.
+- **Positions: none changes** (an allowed positions-only check; the build with the fix against a copy with XLF's
+  stored volume put back).
+  - Every decision of the nine sleeves is identical: 71 monthly decision points each and 312 N2 weeks, from 2016 on.
+  - So are the card's targets and held weights, and the held weights of neighbours 1 to 4.
+  - XLF's volume shock changes in the 26 weeks whose 26-week reference straddles the event (2016-09-23 to
+    2017-03-17).
+    - In three of them it crosses N2's 1.25: 2016-10-07, 2016-10-14 and 2016-11-04. All are before N2's first live
+      week (2017-01-06, the first with betas), so N2 is in T-bills there either way.
+    - In N2's 11 live weeks among them (2017-01-06 to 2017-03-17) it moves from 0.81-1.18 to 0.83-1.24, under 1.25
+      either way. N2 is in T-bills in each of those weeks with and without the fix.
+- **For the lead: real splits.** The check takes Alpaca's raw count as being on one share basis across the event.
+  - That holds when no share count changed, as at XLF 2016-09-19.
+  - At a real split it does not. Alpaca's bars are fetched with `adjustment=raw`, so the raw count changes basis by
+    the ratio, while the stored volume, adjusted for splits, keeps one basis. That is bank B001's original bug.
+  - There, the check would fail, and its step 3 would then undo a right adjustment and pass.
+  - No fund the check reads has a real split before 2022. The five 2-for-1 splits of 2025-12-05 (XLB, XLE, XLK, XLU,
+    XLY) are after it, so a live build lists them under `from_2022` and does not check them.
+  - If the check is ever extended past 2021, the raw count must first be put on the split-adjusted basis at real
+    splits.
+- **Live builds (contract addition A1).** A live fund frame without a `split` column gets neither the correction nor
+  the check. N2's 26-week windows in live use never reach 2016, so this cannot matter for the bot.
+- `volume_check=False` still builds anyway for diagnostics, with the corrections applied, and records
+  `meta["volume_check"] = "skipped"`. Builder B's runner must never pass it.
 
 ## Files
 
-- `qlab/stocks/ls_data.py` (new): `LSData`, `build_ls_data`, `b001_volume_check`, `blank_session_after`,
-  `month_ranks_table`, `VolumeScaleError`.
+- `qlab/stocks/ls_data.py` (new): `LSData`, `build_ls_data`, `b001_volume_check`, `xlf_2016_09_19`
+  (`DATED_VOLUME_CORRECTIONS`), `minute_daily_volume`, `blank_session_after`, `month_ranks_table`, `VolumeScaleError`.
 - `qlab/strategies/stack2.py` (new): `Decision`, `LSStockStack`, `NotLiveError`, `CARD_PARAMS`.
 - `qlab/strategies/slate4.py`: one import line at its bottom (`from . import stack2`), beside Stack 1's, so
   `ls_stock_stack` is in `incubator.REGISTRY` in every import order. The allowed edit; a test imports in five orders.
 - `tests/test_stack2_build.py` (new).
-- Not done: the dated section of `research/CONVENTIONS-STOCKS.md` (an allowed edit, but not in builder A's brief).
+- `research/CONVENTIONS-STOCKS.md`: the allowed dated section "Long-short paper research (card H043)", appended at
+  the end. It states R7 to R9 in plain words and says that sections 1 to 11 are unchanged. Nothing else in the file
+  changed (82 lines added, none removed; the old text is an exact prefix of the new). The page stays version 1.7.
 
 ## The API as built
 
@@ -69,7 +96,9 @@ class LSData:                                  # exactly the contract's fields, 
 def build_ls_data(end: str = "2021-12-31", *, volume_check: bool = True, verbose: bool = False, source=None,
                   funds: dict | None = None) -> LSData
 def blank_session_after(data, U=None, rank=None, sector=None, month_ranks=None) -> LSData
-def b001_volume_check(frames, first, until, raw_volume=None, weeks=26) -> dict
+def b001_volume_check(frames, first, until, raw_volume=None) -> tuple[dict, dict]   # (report, corrected frames)
+def xlf_2016_09_19(frame) -> pd.DataFrame | None   # the dated correction; None when the split is not booked
+def minute_daily_volume(symbol, start, end) -> pd.Series   # the held one-minute bars added up by session
 
 @dataclass
 class Decision:                                # exactly the contract's
@@ -131,11 +160,16 @@ class LSStockStack(Strategy):
 
 ## Readings of the card (the card wins; these are where it left room)
 
-1. **B001's test form** (above):
-   - xa09's rule: a jump nearer the ratio than 1 on the log scale fails.
-   - The windows are the 26 calendar weeks before the split's week, and the 26 weeks from the split day.
-   - A side with fewer than 20 sessions fails (fail closed).
-   - The raw-count comparison is reported, never deciding.
+1. **B001's check, in the lead's form** (above):
+   - The sessions are XNYS sessions: the 20 before the split, and the split day with the 19 after it.
+   - Every session of both sides needs a positive stored volume and a positive raw count. Otherwise the split cannot
+     be judged, and it fails. So does a split with fewer than 20 sessions from it up to the data's end.
+   - A ratio exactly on the limit passes, within 1e-12 (reading 10 below).
+   - The raw count is every held one-minute bar of the date, the 16:00 closing print included.
+   - A dated correction comes first and takes the place of step 3 for its split. XLF's is the same division, so a
+     split that fails after it is not divided a second time.
+   - "Before 2022" is a split day before 2022-01-01. Only splits inside the data count (after the first session, up to
+     the data's end).
 2. **month_ranks.** The contract says "every month up to end's month + 1". The build keeps the next month only when
    the last session ends its month, as the contract's own reading rule says ("reads nothing after end, except month
    m+1's list when end is a month's last session"). No decision is affected either way.
@@ -203,8 +237,8 @@ class LSStockStack(Strategy):
     with the panel's universe.
   - `funds` replaces the stored fund files; every one of the 15 must be given.
   - With both None the call is exactly as before (tested).
-  - A live fund frame without a `split` column passes B001 trivially. The bot spec should say how live volumes are
-    based.
+  - A live fund frame without a `split` column gets neither B001's correction nor its check. In live use N2's
+    26-week windows never reach 2016, so that cannot matter for the bot.
 - **A2: a trailing blank session** (`blank_session_after(data)` builds one).
   - A decision made at the last real close gets `trade` = the blank session and `until` = D. Every earlier decision and
     every held weight up to the last close are unchanged (tested).
@@ -217,7 +251,7 @@ class LSStockStack(Strategy):
 
 ## Tests
 
-- `tests/test_stack2_build.py`: 75 tests on synthetic LSData (100 made-up keys, 2016-01-04 to 2018-03-29, the real
+- `tests/test_stack2_build.py`: 82 tests on synthetic LSData (100 made-up keys, 2016-01-04 to 2018-03-29, the real
   XNYS calendar), about 20 s.
   - Every sleeve's decision at every decision point (choice set, legs, cash) equals a slow copy written from the
     card's words: dates, loops, dictionaries, `np.linalg.lstsq`. This holds at fifths and, for SP06, SP19 and N2, at
@@ -235,13 +269,27 @@ class LSStockStack(Strategy):
     - a stop of a long and of a short, with a monthly and a weekly sleeve, one of them deciding at the close of the
       last bar.
   - A look-ahead scramble at six points.
-  - The B001 check, the build's assembly (monkeypatched sources), contract additions A1 and A2, registration in five
-    import orders, and the params the class refuses.
+  - The B001 check on made-up volumes:
+    - one share basis;
+    - an earlier volume scaled by the ratio, corrected by step 3;
+    - medians of exactly the 20 sessions on each side;
+    - the 15% limit, inclusive;
+    - a step the correction does not explain;
+    - sides that cannot be judged;
+    - the dated correction, booked or not, never applied twice;
+    - funds not read and splits from 2022, listed and never asked for a raw count.
+  - The B001 check on the stored XLF and fund files (skipped where they are not held): fails as stored, passes with
+    the dated correction, and step 3 alone gives the same volume.
+  - The build's assembly (monkeypatched sources, failing before the panel is built), contract additions A1 and A2,
+    registration in five import orders, the params the class refuses, and the conventions' dated section.
   - A speed bound on real-sized synthetic data.
 - **Planted bugs:** 24, one at a time, each run against the file. 23 were caught; one only after a test was added
   (a sleeve deciding at the close of the stopped stock's last bar). The other one ("the night carries the same day")
   is equivalent: held weights change only at processed sessions, where the night is written explicitly, so the
   output is identical.
+  - For B001's new check, 20 more, all caught. Among them: a mean for the median, shifted or longer windows, step 3
+    multiplying, step 3 after a dated correction, a failed step 3 kept, missing sessions dropped, other limits, the
+    build using uncorrected frames or stopping only after the panel.
 - **A pre-existing failure, not from this build:**
   `tests/test_h042_review.py::test_no_other_card_or_listed_bot_trades_the_six_added_funds` fails.
   - That test (H042's) forbids any card but H042 to name USO or UUP, because the fund engine charges them 10 bp.
@@ -265,9 +313,8 @@ class LSStockStack(Strategy):
 
 | Check | Result |
 |---|---|
-| `build_ls_data("2021-12-31")` | stops: `VolumeScaleError` (B001, above) |
-| Diagnostic build (`volume_check=False`) | 1,511 sessions x 370 keys, 15 funds, about 9 s |
-| Diagnostic build, data facts | no bar day lacks an open or a close; panel conventions 1.6; month lists 2016-04 to 2022-01 |
+| `build_ls_data("2021-12-31")` | builds; B001 passes with the dated correction (above). 1,511 sessions x 370 keys, 15 funds; 9 s on a quiet machine, 19 s at a load average near 170 |
+| Data facts | no bar day lacks an open or a close; panel conventions 1.6; month lists 2016-04 to 2022-01 |
 | D* and S* | 2017-01-31 and 2017-02-01, as the card expects; 1,239 window sessions |
 | First live decisions | every monthly sleeve 2017-01-31; N2 2017-01-06 |
 | Decisions in the window | 59 a monthly sleeve (no cash month); N2 257 weeks |
@@ -277,4 +324,7 @@ class LSStockStack(Strategy):
 | Netting raises a position outside the universe | 4 times in 8,157 rises (3 sessions, 4 keys); never a new position |
 | Stopped trading in the window | 31 stop events; 17 of the keys were held, all delisted stocks |
 | Rule 201 | 1,452 universe key-days restricted at an open |
-| B001 at XLF 2016-09-19 | fails, as above; the candidate fix changes no position |
+| B001 at XLF 2016-09-19 | as stored 1.220 / 0.993 (fails); corrected 0.991 / 0.993 (passes). No position changes |
+
+The rows above the last were measured on the diagnostic build before the fix. The fix changes no decision, target or
+held weight, so they stand.
