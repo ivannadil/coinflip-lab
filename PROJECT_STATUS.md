@@ -1,6 +1,9 @@
 # Project status
 
-Last updated: 2026-12-12, about 14:00 Pacific, by the parent session. **Gates v2 is in force: the owner's yes,
+Last updated: 2026-12-12, about 20:45 Pacific, by the parent session. **Stack 2 (H043, long-short stocks) was
+built, tested blind, reviewed and run once: REJECTED.** It made -0.49% a year after costs, no better than random
+stocks (twins p 0.363). Its shadow bot is being built, to start after the close of Tuesday 12-15, UNPROVEN. See
+"2026-12-12 (evening)" below. Before that: **Gates v2 is in force: the owner's yes,
 plus three noise tests at 1.5%, 3.0% and 1.0% against a 5% limit. Stack 1 (H042) was built, tested blind, reviewed
 and run once: REJECTED.** It made +4.70% a year over cash, but no more than the same holdings shifted in time (twins
 p 0.416), and it lagged a plain SPY and IEF mix (alpha -1.6% a year). Stack 1 stops; there is no stack bot. The
@@ -553,6 +556,38 @@ in `research/drafts/stack-1/APPROVED.md`) and his "work now and finish by monday
 - **Left from the review for any later card on the new funds** (moot for H042):
   - `qlab data refresh` does not update the six ETFs or T10Y3M;
   - the monitor and the promotion fingerprint use `panel_for`, which a history-reading strategy cannot use.
+
+## 2026-12-12 (evening): Stack 2 (H043, long-short stocks) rejected; its shadow bot is being built
+
+On the owner's two pasted requests and his answers (`research/drafts/stack-2/APPROVED.md`).
+- **Long-short paper research is approved (00g).** Shorts exist in backtests and paper books only.
+- **H043.** Nine sleeves on the monthly top 200:
+  - six published: SP06, SP11, SP12, SP19, SP27, SE05;
+  - three new: N1 cross-asset catch-up, N2 sector-ETF flow reversal, N3 attention fade.
+  - Each sleeve is long its top fifth and short its bottom fifth, beta-neutral.
+  - Costs: conventions 1.4, plus a borrow fee of 1% a year and no interest on short proceeds.
+  - It took one of next week's card slots on his yes, so the 12-19 sprint may start at most five cards.
+- **Build and checks.**
+  - A build contract, two builders, 125 blind tests and an independent review (`research/audits/h043-build-review.md`):
+    one blocker found and fixed before any run.
+  - Full suite 3,966 passed. Merged at 19:36:08.
+  - Long-short noise test: 0 of 200 chance stacks passed.
+- **The counted run: REJECTED (G2, G3, G4, G5, G6, G7, G9).**
+  - -0.49% a year after costs (+0.15% before), Sharpe -0.26, beta 0.01.
+  - Twins p 0.363: it beat 64% of random-stock twins.
+  - The three new ideas were the weakest sleeves.
+  - Stack 2 stops: no second long-short stock stack, no lockbox look.
+- **The shadow bot (his request, whatever the test said).** It is being built (`research/drafts/stack-2/BOT-SPEC.md` and
+  `BOT-SPEC-DECISIONS.md`), with blind tests written.
+  - It merges only after D09's first paper CHECK on Monday 12-14 (after 14:30 Pacific), or on Tuesday 12-15 between
+    06:45 and 12:00, with no tick running.
+  - Its first run is after the close of Tuesday 12-15, labelled UNPROVEN.
+  - One plain line will appear in the evening note.
+- **D09's year-end fault**, found by the bot spec's reader and confirmed by a separate session: D09 could not decide on
+  12-24 to 01-04. The fix is on branch `d09-year-end`, and the owner said yes to merging it. It was held until this
+  run finished.
+- **Disk.** The Mac's disk filled twice this evening, mostly with other sessions' scratch files. The owner freed about
+  4 GB. The bots were unaffected.
 
 ## Needs you
 

@@ -1043,3 +1043,47 @@ ledger stays at 236 counted trials, 8 looks).
   - D09's paper stage starts Monday 2026-12-14;
   - the options bot and the fund bots stay in shadow.
   - Lesson recorded (`research/memory/lessons.yaml`, H042).
+
+## 2026-12-12 (evening): Stack 2 (H043, long-short stocks) built, tested and rejected; its shadow bot is being built
+
+- **What the owner asked.** His words are in `research/drafts/stack-2/APPROVED.md`:
+  - long-short paper research (Needs you 00g), approved;
+  - Stack 2: long the top picks, short the bottom, mixing published signals with new ideas, by Stack 1's process;
+  - a shadow bot of it, whatever the test says.
+- **His answers:**
+  - Stack 2 takes one of next week's six card slots;
+  - the two SEC signals are dropped, so the bot needs no new daily download.
+- **The card, H043**, committed before any data run (23ce770). Two amendments came later, also before any result:
+  - 953c224: the volume check; Yahoo's XLRE-distribution scaling of XLF corrected;
+  - Amendment 2: neighbour 1's reading.
+- **The stack.** Nine sleeves at 1/9 on the monthly top 200: SP06, SP11, SP12, SP19, SP27 and SE05, plus three new ones,
+  N1 cross-asset catch-up, N2 sector-ETF flow reversal and N3 attention fade.
+  - Each sleeve is long its top fifth and short its bottom fifth, beta-neutral.
+  - Costs: conventions 1.4, plus a borrow fee of 1% a year and no interest on short proceeds.
+  - 200 spell-preserving random-stock twins; scored 2017-02-01 to 2021-12-31.
+- **The build.**
+  - Two builders working to a written contract.
+  - 125 blind tests from the card, which caught all 102 misreadings planted to check them.
+  - An independent review found one blocker: G0's blanking of `split`. It was fixed before any run.
+  - Full suite: 3,966 passed. Merged at 19:36:08 Pacific.
+- **The long-short noise test passed: 0 of 200 chance stacks** (60f8763). G3 alone passed 5.5% of them, as built.
+- **H043, the one counted run** (code 60f8763, data 667abe41b64a): **REJECTED, failing G2, G3, G4, G5, G6, G7 and G9;
+  G10 fails too.**
+
+  | | Result |
+  |---|---|
+  | Before costs | +0.15% a year |
+  | After costs | -0.49% a year (trading 0.22%, borrow 0.20%, no rebate 0.22%) |
+  | Sharpe | -0.26 (t -0.63) |
+  | Beta | 0.01 |
+  | Twins | p 0.363: the stack beat 64% of them; the average twin made -0.62% |
+  | Halves | +0.34% (2017-2019), -1.69% (2020-2021) |
+
+  - Neighbours ranged from -0.93% to +0.32%; the six published sleeves alone made +0.32%.
+  - Sleeves alone (reported only): SE05 +1.74%, SP11 +0.56%, the new ideas worst (N2 -5.51%, N1 -2.90%, N3
+    -0.68%).
+  - Trials 245 to 249; the ledger now holds 246 counted trials and 8 looks. Lesson recorded.
+- **What it means.** With the market taken out, the signals showed no information in large caps after costs. Stack 2
+  stops by its Tombstone: no second long-short stock stack, no lockbox look.
+- **The shadow bot** is being built and reviewed. As the owner asked, it will run the card's frozen rules in shadow,
+  labelled UNPROVEN. It merges only after D09's first paper CHECK on Monday, or on Tuesday morning.

@@ -94,3 +94,13 @@ lessons:
       (4.5% to 6.0%). With H041 and the reel check, the third time a diversified fund mix looked steady because it
       was invested, not because its timing knew anything: public fund-timing signals add nothing a fixed mix lacks
       after 2007.'
+  - id: H043
+    date: '2026-12-12'
+    source: research/reports/H043/prelock.json
+    text: 'A fixed long-short, beta-neutral stack of six published large-cap stock signals and three new ones (cross-asset
+      catch-up, sector-ETF flow reversal, attention fade) on the monthly top 200, 2017-02 to 2021-12, made +0.15%
+      a year before costs and -0.49% after (trading 0.22%, borrow 0.20%, no interest on short proceeds 0.22%), Sharpe
+      -0.26, and beat only 64% of the same trades on random stocks (twins p 0.36). With market exposure removed (beta
+      0.01), the signals showed no information in large caps; the three new ideas were the weakest sleeves (N2 -5.5%,
+      N1 -2.9% a year alone). With H041 and H042: neither the long-only nor the long-short form of public signals
+      beat chance in the lab''s data.'
