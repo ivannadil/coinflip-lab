@@ -51,3 +51,9 @@ Quoted exactly, in the order given. Everything in Stack 3 rests on these lines.
 - **The card slot:** H044 takes one of the six card slots of the sprint of 12-19. With H043's slot (his yes of
   12-12), that sprint may start at most four new cards.
 - **Stack 3 stops if H044 fails** (its Tombstone). No second Stack 3 card is written to find one that passes.
+
+## Later answers
+
+- **"Yes, push"** (2026-12-13, about 10:14 Pacific, in the parent session). It answered the question "Push the 36 lab
+  commits to GitHub?", asked after H044's write-up. It covers main from b803e40 to b28f799 and this note. It is a
+  fast-forward with no other branch: the stack bot's branch `stack-2-bot-int` is not on main and is not pushed.
