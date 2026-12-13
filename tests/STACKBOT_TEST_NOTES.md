@@ -4,8 +4,9 @@
 from `research/drafts/stack-2/BOT-SPEC.md` (aba09bc), `BOT-SPEC-DECISIONS.md` (616dfd9, which wins over the spec) and
 the card (which wins over both), plus the research code the bot calls at 616dfd9. The builder's branch was never read.
 
-- **103 tests.** On a branch without `qlab/stackbot` every one fails with an ImportError naming the missing module
-  (the module-scoped base run raises it at setup) and with nothing else.
+- **103 tests** in the blind phase, 104 since the reconciliation (one test of the build's fund reading added). On a
+  branch without `qlab/stackbot` every one of the 103 failed with an ImportError naming the missing module (the
+  module-scoped base run raises it at setup) and with nothing else.
 - **Made-up data only.** Worlds of 60 to 160 stocks on the real XNYS calendar from 2025 to 2027, so every booked
   session is after 2026-11-27. No network (a tripwire also covers `qlab.data.minute._get`), no `.env` (reads of the
   real one fail the test), no live folder (every bot runs in a throwaway `QLAB_HOME`).
@@ -17,21 +18,113 @@ the card (which wins over both), plus the research code the bot calls at 616dfd9
   is checked against a reference draw written from 9.3 and the lead's decision 3. The equity follows 10.2, and the
   line 13.1.
 
+## Reconciliation with the build (2026-12-12, branch `stack-2-bot-int`)
+
+The tests now run against the build (`qlab/stackbot/` of e9f47d2, the config re-sealed in b5b2f88, the evening step
+of cb59954). Only the three test files changed; no rule check was loosened. Where the build and the spec's text
+differ on a rule, the test is left failing and the difference is listed below for the lead. The disputed assertions
+were moved to the end of their tests, so every undisputed check in them still runs first.
+
+**Result** (`pytest tests/test_stackbot_spec.py tests/test_stackbot_build.py tests/test_stackbot_parity.py`, 12
+minutes): 206 tests, 201 pass, 5 fail, no errors. This file: 104 tests, 100 pass; the 4 that fail are the two
+disagreements below (`test_D2_...` and `test_H4_...`; `test_D9_...` and `test_early_close_and_holiday_runs`). Run
+alone it gives the same (2 minutes). The builder's files: 102 tests, 101 pass; the one that fails is item 4 below.
+`test_K1_...` passes since the lead applied EVENING-STEP.md (cb59954).
+
+### Adapter changes (the interfaces the spec left open, now the build's)
+
+| What | The blind guess | Now |
+|---|---|---|
+| The status `messages.line(status, now)` reads | `StackBot(..., readonly=True).status()` | `qlab.stackbot.bot.status(now=..., root=..., cfg=...)`, a module function that reads the ledger read-only (`Sim.status`, `bot_status`); `status_of` removed |
+| The lab's stored files on the synthetic path (ambiguity 11) | written in the home and read by the bot | the build's `SyntheticProvider` reads no stored file (only `AlpacaProvider` does, on the live path). The harness still writes them, and now hands the provider one world (`served_world`): the feed's stocks, USO and UUP, and the 13 stored-file funds from the files' world, a missing row as no value and a scaled price scaled. In the scenario tests the routing of decision 2 is then the harness's, so a new test checks it where the build does it: `test_the_bots_fund_frames_read_the_stored_files_but_USO_and_UUP_from_its_own_alpaca_files` (`data.signal_fund_frames` on made-up stored files and made-up `var/stackbot/funds` files, `write_alpaca_fund_files`); the build's all-stored mode (`stored_only=True`) fails its three USO and UUP checks |
+| The vendor check's two sides | the stored files and the bot's own Alpaca fund files | `SyntheticProvider(frames=(alpaca, yahoo))`, built from the feed (USO, UUP) and the files' world, cut at the run's session (`vendor_frames`) |
+| ^IRX's retrieval time | the manifest's `retrieved_at` | also `SyntheticProvider(irx_retrieved=...)`, when a test sets one (`provider_hooks`) |
+| `book.dollars(...)` | not called | called with the build's arguments (`call_dollars`), in `test_F10` |
+| Appendix B's `{book}` for the stack book | "stack" | "stack" or the build's "card's" (`STACK_BOOK_WORDS`), in `test_G1_an_unexplained_restatement...` |
+| How a `StackBot` runs at a time | `run_due`, else `run`, `tick`, `run_once` | unchanged: it finds the build's `run(now)` |
+| The costs of `test_R5`'s positions-only bot | none given | `made_up_costs(w)`. The build loads its costs on the position path too (`_paths` calls `costs()`, so `book.lab_costs()` reads the measured table), and `qlab.data.stocks.SPREAD_SUMMARY` is fixed when the module is first imported: run alone, this file first imports it inside `test_A9`'s throwaway home, and R5 then failed with FileNotFoundError (with the builder's files collected first it read the repo's real table and passed). Its rule checks are unchanged: `run_ls` and `dollars` still raise if called |
+
+### Item 2: the start refusal is the spec's rule
+
+Section 4: "With `positions_only=True` ... the config's start check is then skipped" (so without it the check
+applies); section 5: "`start` must be 2026-11-30 or later (rule R5), or the config is refused"; F10: "A config with
+`start: 2026-11-27` is refused." The build's `StackBot` raises `StackConfigError` for a start before 2026-11-30
+unless `positions_only`. So `test_F10` no longer expects a bot to run from 2026-11-20. It now checks that
+`NO_BOOK_ON_OR_BEFORE` is 2026-11-27; that `book.dollars` raises `NoLookError` for 2026-11-27, 2026-11-20 and
+2021-06-30 and not for 2026-11-30; that a config forced to start on 2026-11-20 is refused (no decision, booking, fill
+or holding recorded); and that a world started on the earliest allowed day, 2026-11-30, makes its first run that
+evening (the decisions of 2026-11-30 and of the week-end 2026-11-27 in force) and books 2026-12-01 and 2026-12-02
+only.
+
+### Rule disagreements for the lead (the tests are left failing)
+
+**1. What the queue holds, and so the first-run line's HOLDS** (`test_D2_...`, `test_H4_...`).
+- The spec: 6.3 step 7, "Record the targets in force at t+1 against `H(t)` for both books"; 10.3, "The queue at t.
+  For each book, the target in force at t+1 against `H(t)`. The target comes from `LSStockStack.targets` if it
+  exists (A4)"; D2, "the queue covers the targets at t+1"; 13.1, "at the open of <d+1> it buys <HOLDS of the
+  queue>, its control <HOLDS of the control's queue>".
+- The tests' reading (ambiguity 1): the queue lists every key whose target at t+1 is not zero, netting residuals
+  below the band included, and the first-run line counts them. In the base world: "it buys 77 long / 72 short
+  (gross 45%), its control 85 long / 64 short (gross 39%)".
+- The build's reading (BOT-BUILD-NOTES reading 9, and the builder's
+  `test_d10_the_queue_lists_only_changes_of_at_least_the_band`): only changes with |target - H(t)| at least the band
+  are queued. Its line: "it buys 69 long / 62 short (gross 45%), its control 67 long / 49 short (gross 39%)".
+- Measured on the base world: the build's queue is exactly the targets with |T| at least 0.0002; the keys it leaves
+  out (18 in the card's book, 33 in the control) all have |T| under the band (largest 0.000191); every target it
+  records equals `LSStockStack.targets`. What the first open actually buys (the engine's held weights at
+  2026-12-16) is 69 long / 62 short in the card's book and 67 long / 49 short in the control: the band keeps the
+  residuals out. So the build's line says what the open buys; the spec's words say "the targets in force".
+- If the lead rules for the build: `Oracle.first_run_line` takes `queue_holds_banded` (already in the support
+  module) and D2's last check becomes "the queue is the targets with |T - H(t)| at least the band". Both then pass.
+
+**2. A repeated run of a session already done changes the ledger** (`test_D9_...`,
+`test_early_close_and_holiday_runs`).
+- The spec: 6.3, "Every step is idempotent: a step already done is skipped"; D9, "The same run twice gives the same
+  `Ledger.dump()`"; 6.6, "A run that ends with incomplete inputs or an error records the cause on t's session row.
+  `pending` then starts another run at each tick for the first five attempts on that session"; 6.4, "Holidays and
+  weekends have no session and no run".
+- The tests' reading (ambiguities 25 and 26): `attempts` counts the runs that end with the session incomplete (6.6's
+  retry budget), so the same run again changes no table but `runs`; so does a run started at noon on Christmas Day
+  when 2026-12-24 is done.
+- The build's reading: every run of t adds one to `sessions.attempts` (and sets `last_attempt`) and writes t's data
+  report again (`data_days.detail` holds the run's time). The build's own `Ledger.dump()` keeps both columns; the
+  builder's `test_d9_the_same_run_gives_the_same_ledger_and_a_second_run_changes_nothing_booked` drops `attempts`
+  and `last_attempt` from the sessions rows before comparing a second run.
+- Measured: the same run twice changes only `sessions.attempts` of 2026-12-21 (1 to 2); the Christmas-noon run
+  changes `sessions.attempts` of 2026-12-24 and its `data_days.detail` (its "at"). No decision, book, check or line
+  changes. Through the tick nothing runs on Christmas anyway (`pending` finds nothing due).
+- If the lead rules for the build: compare the sessions rows without `attempts` and `last_attempt`, and the data
+  report without its time.
+
+### Item 4: the builder's failing test
+
+`test_h11_h12_status_writes_nothing_makes_no_request_and_has_every_prefix` fails on its second half, not on the seal.
+Its assertion is `"rules unchanged since sealed (fingerprint " in text and "kill levels: not set (no counted run
+yet)" in text`; pytest prints the whole expression, which starts with the seal. The status it reads says
+`rules unchanged since sealed (fingerprint 8b8a12fbec213b0b)` (that half passes, and
+`test_the_shipped_config_is_switched_off_and_sealed_to_this_code_and_card` passes: card sha256 1024699a... and the
+fingerprint agree with the code). The other half fails because the status now says `kill levels: drawdown 0.3% (95%
+level 4.4%, 99% level 5.5%; from prelock.json)`: main's `research/reports/H043/prelock.json` (8198599) is on this
+branch, with `evidence.drawdown_1y` p95 0.0442 and p99 0.0547, and the test's bot reads the repo's own research
+folder. BOT-BUILD-NOTES ("The label and the kill levels") expected exactly this once that file is on the branch. It
+fails the same way run alone, so it is not an effect of the other files.
+
 ## Where the tests guess, and where to adjust at integration
 
 The spec fixes module and class names (section 4), table names (section 12), the line's text (13.1, Appendix B) and
 the command names (16). It leaves several interfaces open. Every guess sits in `tests/_stackbot_spec_support.py`, and
-each one fails with a message starting `[adapter]`, so a mismatch shows as an adapter fix, not a rule failure.
+each one fails with a message starting `[adapter]`, so a mismatch shows as an adapter fix, not a rule failure. The
+table is the blind phase's; what changed at the reconciliation is in "Adapter changes" above.
 
 | What is open | How the tests read it |
 |---|---|
 | How a `StackBot` is told to run at a given time | `bot.run_due(now)` (as D09 and the options bot), else `run`, `tick`, `run_once` |
-| What `messages.line(status, now)` is given | `StackBot(cfg, root, provider, readonly=True).status()`; the three cases with no bot (config not in place, no ledger, ledger unreadable) go through `qlab stackbot status --line` |
+| What `messages.line(status, now)` is given | blind: `StackBot(cfg, root, provider, readonly=True).status()`; now the build's `qlab.stackbot.bot.status(now=..., root=..., cfg=...)`. The three cases with no bot (config not in place, no ledger, ledger unreadable) go through `qlab stackbot status --line` |
 | The ledger's column names (section 12 describes them in words) | tolerant lookup by likely spellings (`night_weight`/`night`, `e_open`/`equity_open`, ...); books `stack` and `control`; sides `long` and `short` |
-| `dollars(...)`, `fills(...)`, `draw(...)`, `Spell` | not called: the worked example is checked through the booked `marks`, `fills` and `positions` |
+| `dollars(...)`, `fills(...)`, `draw(...)`, `Spell` | not called: the worked example is checked through the booked `marks`, `fills` and `positions`. Since the reconciliation `test_F10` calls `dollars` with the build's arguments (`call_dollars`) |
 | `window(data, end, n=...)` against its calls `window(as_of(...), INPUT_SESSIONS)` | the adapter reads the signature |
 | `decide_at`'s answer | a dict by sleeve or a sequence of Decisions, indices into the window |
-| `SyntheticProvider(full, fail=...)` | `fail` is never used: failures are made in the world (the feed) or in the lab's stored files |
+| `SyntheticProvider(full, fail=...)` | `fail` is never used: failures are made in the world (the feed) or in the lab's stored files. Since the reconciliation the provider is given `frames` and `irx_retrieved`, and the 13 stored-file funds are served from the files' world |
 | The fingerprint for a test config | `qlab.stackbot.fingerprint.behaviour_sha(params)` (named in 8.5), cached for the session |
 | `runner.run`'s keywords | `run(root=..., hook=..., hard_budget=...)`, as the options bot's |
 | The lock file and `last_start.json` | written by the bot's own `bot_lock` and `launch`; only `runner.holder(root)["started"]` is read back |
@@ -41,7 +134,8 @@ each one fails with a message starting `[adapter]`, so a mismatch shows as an ad
 1. **All 15 signal funds from Alpaca**, the spec's design before the lead's decision 2 (SPY, IEF, HYG, GLD and the
    nine sector funds come from the stored files; only USO and UUP from the feed).
    Caught by `test_the_funds_come_from_the_stored_files_but_USO_and_UUP_from_the_feed` (three variants) and
-   `test_C2_a_signal_fund_without_todays_bar...`.
+   `test_C2_a_signal_fund_without_todays_bar...`; since the reconciliation, in the build's own fund reading, by
+   `test_the_bots_fund_frames_read_the_stored_files_but_USO_and_UUP_from_its_own_alpaca_files`.
 2. **A missing fund input waits until the morning deadline** (spec 7.6, C4) instead of the lead's cutoff before
    17:00 New York, or a decision made late once the fund arrives.
    Caught by `test_C2_...after_the_cutoff_and_never_late`, `test_C4_month_end_sector_files...` and the funds test
@@ -88,7 +182,8 @@ Close behind:
 1. *HOLDS of the queue* (first-run line). The queue is "the target in force at t+1 against H(t)". With contract
    addition A4 (`LSStockStack.targets`, which exists) the target is T, so HOLDS counts T's non-zero weights,
    including netting residuals below the band. Every world tried had 13 to 23 such residuals, so the other reading
-   (only what the band lets the open buy) gives different counts. `test_H4` pins the targets reading.
+   (only what the band lets the open buy) gives different counts. `test_H4` pins the targets reading. The build
+   took the other reading: disagreement 1 above, for the lead.
 2. *"rebalances at the open of <d+1>"*. A decision day whose queue has a change of at least the band rebalances
    under every reading. The spec's 2026-12-31 example (a month-end without a decision) shows that residuals below
    the band do not count. Decision days whose only differences are such residuals are skipped in `test_H5`; the
@@ -117,7 +212,8 @@ Close behind:
 11. *Whether a synthetic run reads the lab's stored files* (^IRX and its manifest, the 13 funds, the sector files).
     Read as yes: they are the lab's files, not the provider's. The harness writes them in the home before each run,
     ending at the run's session, with ^IRX "retrieved" 10 minutes after that close (as the fund tick leaves them).
-    Rows after the session would make the blank next session's fund values finite.
+    Rows after the session would make the blank next session's fund values finite. The build reads them only on the
+    live path; the harness now also hands them to its `SyntheticProvider` (adapter changes above).
 12. *(g) "t+1's month list exists with 200 keys"* against the spec's own 120-key fixture. Read as "the list exists";
     the made-up lists have 150 stocks.
 13. *C1's "150 wanted keys"* against the 120-key fixture. The worlds have 160 stocks with 150 on each list, and the
@@ -149,16 +245,18 @@ Close behind:
     one). Not asserted; its held weights are zero either way.
 24. *An `events` row's weight* (H- or H): tested on a stock not traded that day, where they are equal.
 25. *`attempts`*: counted for runs that end with the session incomplete, so that a repeated complete run changes
-    nothing (D9). I5 needs five failing attempts.
+    nothing (D9). I5 needs five failing attempts. The build counts every run: disagreement 2 above.
 26. *D9, "the same run twice gives the same Ledger.dump()"*: read as idempotency (a repeated run changes no table
     but `runs`) and reproducibility (a second home ends with the same ledger). Compared without the `runs` table,
     the home's path, wall-clock stamps, process ids and the npz sha256s (a zip stores its members' times, so two
-    saves of the same window differ by a few bytes).
+    saves of the same window differ by a few bytes). The build's rerun changes `attempts` (and, when run later, the
+    data report's time): disagreement 2 above.
 27. *The clean verdict of a decision day* needs `replay_stored`, made by the next run. While pending, the decision
     day's line shows no ERROR.
 28. *A config forced to start before 2026-11-30*: `load` (or `problems`) refuses it, so a build may never try to
-    book a session on or before 2026-11-27. `test_F10` asserts only that no such session is ever booked, and that
-    `NO_BOOK_ON_OR_BEFORE` is 2026-11-27. `dollars(...)` raising is not checked: its signature is open.
+    book a session on or before 2026-11-27. The blind `test_F10` asserted only that no such session is ever booked.
+    The build's `StackBot` refuses such a config itself (section 4's start check), so `test_F10` now checks the
+    refusal, `dollars` raising `NoLookError`, and a world started on 2026-11-30 (item 2 above).
 29. *A positions-only bot's start* on 2021 data: the config refuses it, so the test sets `start` on the config object
     itself; the spec says the start check is then skipped.
 30. *Whether `run_due` itself refuses inside the forbidden interval* (the runner never starts one there). Only

@@ -71,6 +71,7 @@ SECTORS = ("XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY")
 SIGNAL_FUNDS = ("SPY", "IEF", "HYG", "GLD", "USO", "UUP") + SECTORS             # spec Appendix A
 ALPACA_FUNDS = ("USO", "UUP")                                                     # decisions item 2: from the feed
 STORED_FUNDS = tuple(f for f in SIGNAL_FUNDS if f not in ALPACA_FUNDS)           # decisions item 2: stored files
+STACK_BOOK_WORDS = ("stack", "card's")        # Appendix B's {book} for the stack book (open in the spec; the build's)
 START = "2026-12-15"                                                              # spec section 5
 CAPITAL = 10_000.0
 BAND = 0.0002
@@ -687,6 +688,26 @@ def write_stored_files(home: Home, w: World, *, until=None, irx_retrieved: str |
     (home.root / "data" / "cache" / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True))
 
 
+def write_alpaca_fund_files(root, w: World, *, until, skip=None) -> None:
+    """The bot's own daily bars of USO and UUP (var/stackbot/funds/<SYM>.csv.gz) from the world's series up to
+    `until`, without the sessions in skip[sym]. Adapter: the layout the build writes and reads (data.funds_path,
+    read_alpaca_fund: t, o, h, l, c, v, c_split, v_split, c_all, v_all; t is Alpaca's bar time, UTC)."""
+    funds_path = new("qlab.stackbot.data", "funds_path")
+    idx = pd.DatetimeIndex(w.sessions)
+    for f in ALPACA_FUNDS:
+        p = np.asarray(w.funds[f]["adj_close"], dtype=float)
+        v = np.asarray(w.funds[f]["volume"], dtype=float)
+        keep = (idx <= S(until)) & np.isfinite(p)
+        for s in (skip or {}).get(f, ()):
+            keep &= idx != S(s)
+        t = [f"{pd.Timestamp(s).tz_localize(NY).tz_convert('UTC'):%Y-%m-%dT%H:%M:%SZ}" for s in idx[keep]]
+        df = pd.DataFrame({"t": t, "o": p[keep], "h": p[keep], "l": p[keep], "c": p[keep], "v": v[keep],
+                           "c_split": p[keep], "v_split": v[keep], "c_all": p[keep], "v_all": v[keep]})
+        path = Path(funds_path(Path(root), f))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        df.to_csv(path, index=False, compression="gzip", float_format="%.10f")
+
+
 def set_irx_retrieved(home: Home, when: str) -> None:
     path = home.root / "data" / "cache" / "manifest.json"
     m = json.loads(path.read_text())
@@ -906,12 +927,100 @@ def made_up_costs(w: World, seed: int = 3, share: float = 0.5):
     return LSCosts(half_spread_table=table)
 
 
-def make_bot(cfg, root, world, *, costs=None, readonly=False, positions_only=False):
-    """StackBot(cfg, root, SyntheticProvider(full), costs=..., readonly=..., positions_only=...) (spec section 4)."""
+def make_bot(cfg, root, world, *, costs=None, readonly=False, positions_only=False, provider_kw=None):
+    """StackBot(cfg, root, SyntheticProvider(full, ...), costs=..., readonly=..., positions_only=...) (spec section 4).
+    `provider_kw`: the build's SyntheticProvider hooks for what the synthetic path cannot read from files (adapter, see
+    `provider_hooks`); a keyword the provider does not take is left out."""
     StackBot = new("qlab.stackbot.bot", "StackBot")
     Provider = new("qlab.stackbot.data", "SyntheticProvider")
     full = world.data() if isinstance(world, World) else world
-    return StackBot(cfg, Path(root), Provider(full), costs=costs, readonly=readonly, positions_only=positions_only)
+    kw = dict(provider_kw or {})
+    accepted = set(inspect.signature(Provider).parameters)
+    kw = {k: v for k, v in kw.items() if k in accepted}
+    return StackBot(cfg, Path(root), Provider(full, **kw), costs=costs, readonly=readonly,
+                    positions_only=positions_only)
+
+
+def vendor_frames(files: World, feed: World, until=None):
+    """The vendor check's two sides for the build's SyntheticProvider(frames=(alpaca, yahoo)), through `until`:
+    Alpaca's USO and UUP (c_split, c_all) from the feed's world, the stored Yahoo files' (close, adj_close) from the
+    files' world, with its stored_scale and stored_skip applied (as write_stored_files writes them)."""
+    alpaca, yahoo = {}, {}
+    idx = pd.DatetimeIndex(feed.sessions)
+    for f in ALPACA_FUNDS:
+        a = np.asarray(feed.funds[f]["adj_close"], dtype=float)
+        df = pd.DataFrame({"c_split": a, "c_all": a, "v_all": np.asarray(feed.funds[f]["volume"], dtype=float)},
+                          index=idx)
+        alpaca[f] = df[np.isfinite(df["c_all"].to_numpy())]
+        p = np.asarray(files.funds[f]["adj_close"], dtype=float).copy()
+        y = pd.DataFrame({"close": p, "adj_close": p.copy()}, index=pd.DatetimeIndex(files.sessions))
+        for (fund, s), factor in files.stored_scale.items():
+            if fund == f and S(s) in y.index:
+                y.loc[S(s), ["close", "adj_close"]] *= factor
+        skip = [S(s) for s in files.stored_skip.get(f, ())]
+        y = y.drop(index=[s for s in skip if s in y.index])
+        yahoo[f] = y[np.isfinite(y["adj_close"].to_numpy())]
+        if until is not None:
+            alpaca[f] = alpaca[f][alpaca[f].index <= S(until)]
+            yahoo[f] = yahoo[f][yahoo[f].index <= S(until)]
+    return alpaca, yahoo
+
+
+def served_world(feed: World, files: World) -> World:
+    """The one world the build's SyntheticProvider serves (its synthetic path reads no stored file): the feed's
+    stocks, USO and UUP (Alpaca's), and for the 13 other signal funds the lab's stored files as the files' world holds
+    them (decisions item 2): its stored_scale on their prices and no value on its stored_skip sessions. The feed itself
+    when the files' world holds the feed's series of those 13."""
+    touched = any(f in STORED_FUNDS and files.stored_skip.get(f) for f in files.stored_skip) or \
+        any(f in STORED_FUNDS for f, _ in files.stored_scale)
+    if not touched and (files is feed or all(
+            np.array_equal(np.asarray(files.funds[f][n], dtype=float), np.asarray(feed.funds[f][n], dtype=float),
+                           equal_nan=True) for f in STORED_FUNDS for n in ("adj_close", "volume"))):
+        return feed
+    out = dataclasses.replace(feed, funds=dict(feed.funds), _data=None)
+    for f in STORED_FUNDS:
+        a = np.asarray(files.funds[f]["adj_close"], dtype=float).copy()
+        v = np.asarray(files.funds[f]["volume"], dtype=float).copy()
+        for (g, s), factor in files.stored_scale.items():
+            if g == f:
+                a[files.i(s)] *= factor
+        for s in files.stored_skip.get(f, ()):
+            a[files.i(s)] = np.nan
+            v[files.i(s)] = np.nan
+        out.funds[f] = {"adj_close": a, "volume": v}
+    return out
+
+
+def provider_hooks(home: "Home", files: World, feed: World, until=None) -> dict:
+    """What the build's synthetic path takes from its SyntheticProvider instead of the lab's files (it reads the stored
+    fund files, ^IRX's manifest and its own Alpaca fund files only on the live path, data.AlpacaProvider): ^IRX's
+    retrieval time (irx_retrieved, when the test set one) and the vendor check's frames."""
+    kw: dict = {"frames": vendor_frames(files, feed, until)}
+    if home.irx_retrieved is not None:
+        kw["irx_retrieved"] = pd.Timestamp(home.irx_retrieved)
+    return kw
+
+
+def call_dollars(session, **over):
+    """book.dollars(...) (10.2) for one session of an empty book (adapter: the spec names dollars(...) without its
+    arguments; the build's are (session, e_prev, held_night, held_day, night_ret, day_ret, rfn, cdays, rate_bps, *,
+    ...)). An argument without a default that this table cannot fill is an adapter failure."""
+    dollars = new("qlab.stackbot.book", "dollars")
+    values = {"session": S(session), "s": S(session), "e_prev": 10000.0, "held_night": {}, "held_day": {},
+              "night_ret": {}, "day_ret": {}, "rfn": 0.0, "cdays": 1.0, "rate_bps": {}, **over}
+    kw = {}
+    for name, prm in inspect.signature(dollars).parameters.items():
+        if name in values:
+            kw[name] = values[name]
+        elif prm.default is inspect.Parameter.empty and prm.kind not in (prm.VAR_POSITIONAL, prm.VAR_KEYWORD):
+            raise AssertionError(f"[adapter] book.dollars has an argument {name!r} the test cannot fill")
+    return dollars(**kw)
+
+
+def bot_status(cfg, root, now):
+    """The build's status: qlab.stackbot.bot.status(now=..., root=..., cfg=...), the dict messages.line reads."""
+    status = new("qlab.stackbot.bot", "status")
+    return status(now=now, root=Path(root), cfg=cfg)
 
 
 def run_at(bot, now) -> dict:
@@ -928,13 +1037,6 @@ def close(bot) -> None:
     fn = getattr(bot, "close", None)
     if callable(fn):
         fn()
-
-
-def status_of(bot):
-    fn = getattr(bot, "status", None)
-    if not callable(fn):
-        raise AssertionError("[adapter] StackBot has no status() (messages.line(status, now) needs one)")
-    return fn()
 
 
 class Sim:
@@ -958,9 +1060,12 @@ class Sim:
         files come from (default: the Sim's world)."""
         if refresh:
             self.refresh(now, files)
+        feed = world or self.world
+        stored = files or self.world
+        hooks = provider_hooks(self.home, stored, feed, latest_due(now))
         with self.home.activate(), fast_fingerprint():
-            bot = make_bot(cfg if cfg is not None else self.cfg, self.home.bot_root, world or self.world,
-                           costs=self.costs)
+            bot = make_bot(cfg if cfg is not None else self.cfg, self.home.bot_root, served_world(feed, stored),
+                           costs=self.costs, provider_kw=hooks)
             try:
                 res = run_at(bot, now)
             finally:
@@ -977,17 +1082,13 @@ class Sim:
             if day(s) not in skip:
                 self.session(s, minute, world, cfg)
 
-    def status(self, world: World | None = None):
+    def status(self, now):
         with self.home.activate(), fast_fingerprint():
-            bot = make_bot(self.cfg, self.home.bot_root, world or self.world, costs=self.costs, readonly=True)
-            try:
-                return status_of(bot)
-            finally:
-                close(bot)
+            return bot_status(self.cfg, self.home.bot_root, now)
 
     def line(self, now, world: World | None = None) -> str:
         line = new("qlab.stackbot.messages", "line")
-        st = self.status(world)
+        st = self.status(now)
         with self.home.activate():
             out = line(st, now)
         assert isinstance(out, str) and "\n" not in out.strip(), f"the line is not one line: {out!r}"

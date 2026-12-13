@@ -550,17 +550,18 @@ def test_D2_the_first_run_makes_the_decisions_in_force_buys_nothing_and_queues_t
             assert d["trade"] == ("2026-12-01" if d["sleeve"] != "N2" else "2026-12-14")
     for table in ("marks", "fills", "positions", "held"):
         assert lv.rows(table) == [], table
-    for book in ("stack", "control"):
-        q = sp.per_session(lv, "queued", book).get("2026-12-15", {})
-        T = base.oracle.T(book, "2026-12-16")
-        assert set(T) <= set(q), book
-        for key, row in q.items():
-            assert abs(sp.num(row, "target", "target_w", "t", "target_weight") - T.get(key, 0.0)) < 1e-12
-            assert abs(sp.num(row, "held", "held_w", "h", "held_weight", "h_t")) < 1e-12
     m = sp.meta(lv)
     vals = {str(v)[:10] for v in m.values()}
     hist = day(base.world.sessions[base.world.i("2026-11-30") - 320])
     assert {"2026-12-15", "2026-12-16", hist} <= vals, m
+    for book in ("stack", "control"):
+        q = sp.per_session(lv, "queued", book).get("2026-12-15", {})
+        T = base.oracle.T(book, "2026-12-16")
+        for key, row in q.items():
+            assert abs(sp.num(row, "target", "target_w", "t", "target_weight") - T.get(key, 0.0)) < 1e-12
+            assert abs(sp.num(row, "held", "held_w", "h", "held_weight", "h_t")) < 1e-12
+        assert set(T) <= set(q), (book, "the queue leaves out targets below the band: tests/STACKBOT_TEST_NOTES.md, "
+                                        "for the lead")
 
 
 def test_H4_the_line_after_the_first_run_says_what_the_open_buys(base):
@@ -669,8 +670,6 @@ def test_D9_the_same_run_twice_changes_nothing_and_a_second_home_ends_with_the_s
     sim.session(sp.START)
     sim.through("2026-12-16", "2026-12-21")
     once = sim.ledger().dump(root=home.root)
-    sim.session("2026-12-21")
-    assert sim.ledger().dump(root=home.root) == once
     b = sp.LedgerView(base.snaps["first"])
     home2 = sp.Home(tmp_path / "b", W0)
     sim2 = sp.Sim(home2, W0, costs=base.sim.costs)
@@ -678,6 +677,8 @@ def test_D9_the_same_run_twice_changes_nothing_and_a_second_home_ends_with_the_s
     assert sim2.ledger().dump(root=home2.root) == b.dump(root=base.home.root)
     sim2.through("2026-12-16", "2026-12-21")
     assert sim2.ledger().dump(root=home2.root) == once
+    sim.session("2026-12-21")
+    assert sim.ledger().dump(root=home.root) == once
 
 
 # =====================================================================================================================
@@ -1168,6 +1169,37 @@ def test_the_funds_come_from_the_stored_files_but_USO_and_UUP_from_the_feed(base
         assert sp.decide_status(sp.sessions(lv)["2026-12-18"]) == "DONE"
 
 
+def test_the_bots_fund_frames_read_the_stored_files_but_USO_and_UUP_from_its_own_alpaca_files(tmp_path, W0):
+    """Decisions item 2 where the build does it, on its live path (data.signal_fund_frames, which AlpacaProvider uses;
+    its SyntheticProvider serves every fund from one world, so the scenario tests above get the stored-file funds
+    from the harness). SPY, IEF, HYG, GLD and the nine sector funds come from the lab's stored files, USO and UUP from
+    the bot's own Alpaca daily bars (var/stackbot/funds). Here the stored files lack XLK and USO on 2026-12-18 and hold
+    USO 1% high on 2026-12-17; the bot's Alpaca files lack UUP on 2026-12-17."""
+    signal_fund_frames = sp.new("qlab.stackbot.data", "signal_fund_frames")
+    home = sp.Home(tmp_path / "h", W0)
+    files = W0.copy()
+    files.stored_skip = {"XLK": ["2026-12-18"], "USO": ["2026-12-18"]}
+    files.stored_scale = {("USO", "2026-12-17"): 1.01}
+    sp.write_stored_files(home, files, until="2026-12-18")
+    sp.write_alpaca_fund_files(home.bot_root, W0, until="2026-12-18", skip={"UUP": ["2026-12-17"]})
+    with home.activate():
+        fr = signal_fund_frames(home.bot_root, S("2026-12-18"))
+    assert set(fr) == set(sp.SIGNAL_FUNDS)
+
+    def value(f, s):
+        return float(np.asarray(fr[f]["adj_close"].loc[S(s)], dtype=float))
+    for f in sp.SIGNAL_FUNDS:
+        assert fr[f].index.max() <= S("2026-12-18"), f
+    for f in sp.STORED_FUNDS:
+        for s in ("2026-12-16", "2026-12-17") + (("2026-12-18",) if f != "XLK" else ()):
+            assert abs(value(f, s) / W0.funds[f]["adj_close"][W0.i(s)] - 1.0) < 1e-9, (f, s)
+    assert S("2026-12-18") not in fr["XLK"].index                     # the stored file lacks it
+    assert abs(value("USO", "2026-12-18") / W0.funds["USO"]["adj_close"][W0.i("2026-12-18")] - 1.0) < 1e-9
+    assert abs(value("USO", "2026-12-17") / W0.funds["USO"]["adj_close"][W0.i("2026-12-17")] - 1.0) < 1e-9
+    assert S("2026-12-17") not in fr["UUP"].index                     # the bot's Alpaca file lacks it
+    assert abs(value("UUP", "2026-12-18") / W0.funds["UUP"]["adj_close"][W0.i("2026-12-18")] - 1.0) < 1e-9
+
+
 def test_C3_an_irx_file_not_refreshed_since_the_last_close_holds_the_booking(base, tmp_path):
     """C3, 7.5 (c), Appendix B: the manifest says ^IRX was retrieved before the close of 2027-01-08, so 2027-01-11
     cannot be booked: ERROR: not booked (the stored ^IRX file was last refreshed before the close of 2027-01-08; the
@@ -1408,8 +1440,8 @@ def test_G1_a_session_booked_after_the_next_open_is_not_clean_and_the_line_says_
 def test_G1_an_unexplained_restatement_makes_the_session_not_clean(base, tmp_path):
     """G1, 10.6: the cost table of a key the book traded before 2027-01-11 (and the control never did) changes
     between runs. The recomputed path differs with no stop and no revision to explain it: a restatement of cause
-    "unexplained", the session not clean, ERROR: a restatement of the stack book could not be explained, and the
-    equity is then the recomputed one."""
+    "unexplained", the session not clean, ERROR: a restatement of the card's book could not be explained (Appendix B's
+    {book}: the build's word for the stack book), and the equity is then the recomputed one."""
     from qlab.stocks.ls_engine import LSCosts
     o0 = base.oracle
     traded = set()
@@ -1432,8 +1464,10 @@ def test_G1_an_unexplained_restatement_makes_the_session_not_clean(base, tmp_pat
     o = sp.Oracle(base.world, sp.START, "2027-01-11", costs_b)
     assert abs(sp.num(sp.marks(lv)["2027-01-11"], *E_CLOSE) - o.E("stack", "2027-01-11")[1]) < 5e-3
     line = sim.line(run_time("2027-01-11") + pd.Timedelta(minutes=2))
-    assert line.startswith("Stack 2 [SHADOW, UNPROVEN] 2027-01-11: ERROR: a restatement of the stack book could not "
-                           "be explained; ") and "; restated (see status)" in line
+    m = re.match(r"Stack 2 \[SHADOW, UNPROVEN\] 2027-01-11: ERROR: a restatement of the (.+?) book could not be "
+                 r"explained; ", line)
+    assert m and m.group(1) in sp.STACK_BOOK_WORDS, line
+    assert "; restated (see status)" in line
 
 
 def test_early_close_and_holiday_runs(base, tmp_path):
@@ -1450,10 +1484,11 @@ def test_early_close_and_holiday_runs(base, tmp_path):
     assert ("N2", "2026-12-24") in {(d["sleeve"], d["decide"]) for d in sp.decisions(lv, "stack")}
     before = lv.dump()
     sim.run(NY_("2026-12-25 12:00"))
-    assert sim.ledger().dump() == before
+    christmas = sim.ledger().dump()
     sim.session("2026-12-28")
     m = sp.marks(sim.ledger())["2026-12-28"]
     assert abs(sp.num(m, "rfn") - base.world.rf[base.world.i("2026-12-24")] * 4 / 360.0) < 1e-15
+    assert christmas == before
 
 
 # =====================================================================================================================
@@ -1658,23 +1693,41 @@ def test_F7_a_split_and_a_dividend_on_one_ex_date_are_inside_a_shorts_night(base
 
 
 def test_F10_nothing_on_or_before_2026_11_27_is_ever_booked(tmp_path, W0):
-    """F10 and R5: book.NO_BOOK_ON_OR_BEFORE is 2026-11-27 and the money path raises book.NoLookError for any session
-    on or before it: a config forced to start on 2026-11-20 (load refuses it) books nothing up to 2026-11-27."""
+    """F10 and R5 (4, 5, 10.2): book.NO_BOOK_ON_OR_BEFORE is 2026-11-27 and book.dollars raises book.NoLookError for
+    a session on or before it (not for 2026-11-30). A config forced to start on 2026-11-20 is refused by the bot
+    itself (section 4: "the config's start check" is skipped only with positions_only; section 5: "or the config is
+    refused"): it decides and books nothing. A config on the earliest start allowed, 2026-11-30, makes its first run
+    that evening (the decisions of 2026-11-30 and of the week-end 2026-11-27 in force) and books from 2026-12-01 on:
+    nothing on or before 2026-11-27."""
     NO_BOOK, NoLookError = sp.new("qlab.stackbot.book", "NO_BOOK_ON_OR_BEFORE", "NoLookError")
     assert day(NO_BOOK) == "2026-11-27"
     assert issubclass(NoLookError, BaseException)
+    for s in ("2026-11-27", "2026-11-20", "2021-06-30"):
+        with pytest.raises(NoLookError):
+            sp.call_dollars(s)
+    sp.call_dollars("2026-11-30")
     home = sp.Home(tmp_path / "h", W0)
-    cfg = sp.force_start(home.cfg(start="2026-11-30"), "2026-11-20")
-    sim = sp.Sim(home, W0, cfg=cfg)
+    early = sp.force_start(home.cfg(start="2026-11-30"), "2026-11-20")
+    sim = sp.Sim(home, W0, cfg=early)
     for t_ in ("2026-11-20 16:30", "2026-11-23 16:30", "2026-11-24 16:30", "2026-11-25 16:30"):
+        sim.refresh(NY_(t_))
         try:
-            sim.run(NY_(t_))
-        except NoLookError:
+            sim.run(NY_(t_), refresh=False)
+        except Exception:  # noqa: BLE001 - the bot's refusal (its form is the build's)
             pass
     if (home.bot_root / "state.db").exists():
         lv = sim.ledger()
-        if "marks" in lv.tables():
-            assert not {s for s in sp.marks(lv, None) if s <= "2026-11-27"}
+        for table in ("marks", "fills", "decisions", "held"):
+            if table in lv.tables():
+                assert lv.rows(table) == [], table
+    home2 = sp.Home(tmp_path / "h2", W0)
+    sim2 = sp.Sim(home2, W0, cfg=home2.cfg(start="2026-11-30"))
+    for s in ("2026-11-30", "2026-12-01", "2026-12-02"):
+        sim2.session(s)
+    lv = sim2.ledger()
+    decs = {(d["sleeve"], d["decide"]) for d in sp.decisions(lv, "stack")}
+    assert decs == {(s, "2026-11-30") for s in sp.MONTHLY} | {("N2", "2026-11-27")}
+    assert sorted(sp.marks(lv, None)) == ["2026-12-01", "2026-12-02"]
 
 
 def test_R5_positions_only_runs_never_compute_a_return(tmp_path, monkeypatch):
@@ -1694,10 +1747,11 @@ def test_R5_positions_only_runs_never_compute_a_return(tmp_path, monkeypatch):
     book = sp.new("qlab.stackbot.book")
     if hasattr(book, "dollars"):
         sp.patch_everywhere(monkeypatch, "qlab.stackbot.book", "dollars", never)
+    costs = sp.made_up_costs(w)      # the build loads its costs even on the position path; never the lab's table here
     for t in ("2021-03-16 16:30", "2021-03-17 16:30", "2021-03-18 16:30", "2021-03-19 16:30"):
         sp.write_stored_files(home, w, until=sp.latest_due(NY_(t)))
         with home.activate(), sp.fast_fingerprint():
-            bot = sp.make_bot(cfg, home.bot_root, w, positions_only=True)
+            bot = sp.make_bot(cfg, home.bot_root, w, positions_only=True, costs=costs)
             try:
                 sp.run_at(bot, NY_(t))
             finally:
