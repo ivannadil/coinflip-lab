@@ -1196,8 +1196,16 @@ class Oracle:
                 held[s][i].add(pick)
         out = {}
         for s in sleeves:
-            out[s] = [ODec(d.sleeve, d.decide, d.trade, d.until, d.choice, tuple(sorted(legs[s][i]["long"])),
-                           tuple(sorted(legs[s][i]["short"])), d.cash) for i, d in enumerate(decisions[s])]
+            rows = []
+            for i, d in enumerate(decisions[s]):
+                lo, sh = tuple(sorted(legs[s][i]["long"])), tuple(sorted(legs[s][i]["short"]))
+                # The lead's reading (2026-12-12, integration): a leg that drops empty a real leg makes the twin's
+                # decision T-bills (R3: no legs, no position), since R5 cannot size a one-legged sleeve.
+                if not d.cash and ((d.long and not lo) or (d.short and not sh)):
+                    rows.append(ODec(d.sleeve, d.decide, d.trade, d.until, d.choice, (), (), True))
+                else:
+                    rows.append(ODec(d.sleeve, d.decide, d.trade, d.until, d.choice, lo, sh, d.cash))
+            out[s] = rows
         return out, dropped
 
 

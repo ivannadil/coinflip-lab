@@ -1627,7 +1627,9 @@ def test_R9_stopped_trading_ends_longs_and_shorts_at_the_close_a_failure_at_zero
         d_net = -h if kinds[name] == "failed" else h * w.day[L, kk]
         want = (1 + n_net) * (1 + d_net) - 1
         assert net[L - start] == pytest.approx(want, abs=1e-12), (name, kinds[name])
-        assert abs(net[L + 1 - start]) <= abs(h) * 1e-4, f"{name}: nothing is held after the ending"
+        # the sale at the ending pays its cost where the new weight (zero) starts, night[L+1] (CONVENTIONS, Costs):
+        # about 1.25 bp of |h| here; nothing else may move the day after the ending
+        assert abs(net[L + 1 - start]) <= abs(h) * 3e-4, f"{name}: nothing is held after the ending"
     eng = o.engine(exp["night"], exp["day"], start, len(w.sessions) - 2, {}, endings=exp["endings"])
     res = S.run_engine(night, day, data, S.make_costs({}), start, len(w.sessions) - 2)
     net = S.on_days(S.series_of(res, "net"), w.sessions, start, len(w.sessions) - 2)
@@ -1752,13 +1754,15 @@ def test_twin_falls_back_to_the_choice_set_at_the_start_and_drops_and_counts_a_s
     o = S.Oracle(w)
     decs, (a, b, c, h) = fallback_decisions(w)
     exp, dropped = o.twin(decs, np.random.default_rng([43, 0, j]))
-    assert dropped == 1 and exp["SP11"][1].long == (a,) and exp["SP11"][1].short == ()
+    # M1: the long spell falls back to a, the short spell is dropped; a leg emptied by drops makes the decision
+    # T-bills (the lead's reading at integration, 2026-12-12), while a stays drawn and is held at M2.
+    assert dropped == 1 and exp["SP11"][1].long == () and exp["SP11"][1].short == () and exp["SP11"][1].cash
     got = S.twin_decisions_of(S.to_decisions(decs), S.lsdata(w), np.random.default_rng([43, 0, j]))
     g = [S.from_decision(x) for x in got["SP11"]]
     assert set(g[0].long + g[0].short) == {c, h}
-    assert g[1].long == (a,), "no key fits the whole spell: the choice set at its start only (never merging)"
-    assert g[1].short == (), "nothing left at the start either: the spell is dropped"
-    assert g[2].long == (a,), "the fallback key is held for the whole spell"
+    assert g[1].long == () and g[1].short == (), "the short spell is dropped, so M1 is T-bills for the twin"
+    assert g[2].long == (a,), "no key fit the whole spell: the fallback key a (the choice set at its start only, never \
+merging) is held for the rest of its spell"
     assert [(x.long, x.short) for x in g] == [(x.long, x.short) for x in exp["SP11"]]
     assert S.dropped_count(S.to_decisions(decs), S.lsdata(w), np.random.default_rng([43, 0, j])) == 1
 

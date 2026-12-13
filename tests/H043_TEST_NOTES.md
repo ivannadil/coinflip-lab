@@ -411,3 +411,19 @@ Each misreading was planted alone in the throwaway build and the whole file run.
 | `lookahead_sp19` | look-ahead: SP19 adds the next session's return | 20 | `test_G0_corrupting_everything_after_a_decision_leaves_its_decisions_betas_and_held_weights`, `test_R2_N2s_position_decided_before_S_star_is_bought_at_S_star` and 7 more |
 | `lookahead_n2_volume` | look-ahead: N2's week adds the next session's volume | 8 | `test_G0_corrupting_everything_after_a_decision_leaves_its_decisions_betas_and_held_weights`, `test_R4_R6_each_sleeves_choice_sets_and_legs_match_the_card` and 5 more |
 | `lookahead_sp27` | look-ahead: SP27's formation runs d-3 .. d+1 | 20 | `test_G0_corrupting_everything_after_a_decision_leaves_its_decisions_betas_and_held_weights`, `test_R2_N2s_position_decided_before_S_star_is_bought_at_S_star` and 7 more |
+
+## Readings decided by the lead at integration (2026-12-12, before any data run)
+
+Against the combined build, the blind tests failed in two places. Both are readings the card leaves open, and the
+tests now follow the build. No rule changed.
+1. **A leg emptied by dropped twin spells.**
+   - The build makes that twin decision T-bills, with both legs empty.
+     - R3: a sleeve with no legs holds T-bills.
+     - R5 cannot size a one-legged sleeve beta-neutral.
+   - The oracle had kept the other leg; it now follows the build.
+   - The fallback key keeps its spell. On the real data, with choice sets of about 197, a drop is not expected.
+2. **The sale of a stopped holding.**
+   - It pays its cost where the new weight (zero) starts: night[L+1], the lab's cost convention (CONVENTIONS,
+     Costs).
+   - The per-key check of the day after the ending allowed 1e-4 of |h|. It now allows 3e-4, which covers the
+     roughly 1.25 bp of that sale and nothing else.
