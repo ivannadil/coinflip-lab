@@ -190,6 +190,27 @@ def cmd_noise_ls_stacks(args) -> int:
     return 0 if out["ok"] else 1
 
 
+def cmd_noise_h044(args) -> int:
+    """The noise test of card H044 (qlab/research/h044_noise.py): 200 chance rules in the card's shape (its five funds for
+    six calendar months a year, at random phases), 2,000 twins each, through gates v2 (always), one progress line a
+    rule; the card's counted run waits for it. `--h044` sets this handler itself (see main), so cmd_noise is
+    unchanged."""
+    from .research import h044_noise
+    from .research.runner import PipelineError
+    if getattr(args, "stocks", False) or getattr(args, "twins", None) is not None:
+        print("  --h044 takes only --n (--stocks and --twins are for the stock noise test)")
+        return 2
+    try:
+        out = h044_noise.run(n=args.n)
+    except PipelineError as exc:
+        print(f"  refused: {exc}")
+        return 1
+    print(json.dumps({k: v for k, v in out.items() if k != "rows"}, indent=1, default=str))
+    print(f"  report: research/reports/{out.get('name', h044_noise.NAME)}.md"
+          + ("" if out.get("official", True) else " (a trial setting: not the official run, nothing in the ledger)"))
+    return 0 if out["ok"] else 1
+
+
 def cmd_promote(args) -> int:
     from .research import promote, runner
     if args.seal:
@@ -432,6 +453,9 @@ def main(argv: list[str] | None = None) -> int:
                    help="gates v2 on no-edge stacks built as Stack 1, card H042 (research/drafts/stack-1/RULES-V2.md)")
     n.add_argument("--ls-stacks", action="store_const", dest="fn", const=cmd_noise_ls_stacks,
                    help="gates v2 on chance stacks built as Stack 2, card H043 (its long-short twin generator)")
+    n.add_argument("--h044", action="store_const", dest="fn", const=cmd_noise_h044,
+                   help="gates v2 on chance rules in card H044's shape (its funds for six months a year, at random "
+                        "phases); its counted run waits for this")
     n.add_argument("--stocks", action="store_true",
                    help="the stock gates instead: no-edge top-200 stock rules (research/drafts/stock-gates/SPEC.md)")
     n.add_argument("--twins", type=int, default=None, help="stock-swap twins a rule, with --stocks (default 100)")
