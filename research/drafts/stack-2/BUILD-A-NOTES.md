@@ -215,6 +215,52 @@ class LSStockStack(Strategy):
 - **A4:** `targets(data, decisions=None) -> (night, day)`, signed, before the band, cap, Rule 201, days without a bar
   and R9.
 
+## Tests
+
+- `tests/test_stack2_build.py`: 75 tests on synthetic LSData (100 made-up keys, 2016-01-04 to 2018-03-29, the real
+  XNYS calendar), about 20 s.
+  - Every sleeve's decision at every decision point (choice set, legs, cash) equals a slow copy written from the
+    card's words: dates, loops, dictionaries, `np.linalg.lstsq`. This holds at fifths and, for SP06, SP19 and N2, at
+    terciles.
+  - Held weights equal a naive session-by-session loop for:
+    - the card;
+    - two twin-like decision sets (random keys in the real pattern);
+    - neighbours 1 to 4 (neighbour 1 with its shares recomputed slowly).
+  - R7 and R9 are checked by hand on tiny data:
+    - the band at exactly 0.0002 and at 0.00019;
+    - the cap;
+    - Rule 201 (A) and (B) at exactly 10%, across a gap with a split, with covering allowed and a blocked short placed
+      at the first open without a restriction;
+    - days without a bar;
+    - a stop of a long and of a short, with a monthly and a weekly sleeve, one of them deciding at the close of the
+      last bar.
+  - A look-ahead scramble at six points.
+  - The B001 check, the build's assembly (monkeypatched sources), contract additions A1 and A2, registration in five
+    import orders, and the params the class refuses.
+  - A speed bound on real-sized synthetic data.
+- **Planted bugs:** 24, one at a time, each run against the file. 23 were caught; one only after a test was added
+  (a sleeve deciding at the close of the stopped stock's last bar). The other one ("the night carries the same day")
+  is equivalent: held weights change only at processed sessions, where the night is written explicitly, so the
+  output is identical.
+- **A pre-existing failure, not from this build:**
+  `tests/test_h042_review.py::test_no_other_card_or_listed_bot_trades_the_six_added_funds` fails.
+  - That test (H042's) forbids any card but H042 to name USO or UUP, because the fund engine charges them 10 bp.
+  - The H043 card names both as N1's regressors (data only; this stack never holds a fund).
+  - It fails the same way on the base commit 72c2472, before this build. It is another builder's test, so it was not
+    edited.
+  - Needs the lead: let H043 through, or have the test look only at fund-engine cards.
+- **The strategy, registry and tick tests** (the files that reach `incubator.REGISTRY`: slate 2 to 4, Stack 1, H042,
+  the frozen-bots fingerprint, the tick, the pipeline and the registry check of the stock-gates spec, with this file):
+  1,010 tests, 1,009 passed, the one failure above.
+- **The full suite (3,757 tests): not completed.** Two attempts were stopped.
+  - The first stopped when the disk filled (no space left). Several agents' suites ran at once and swap reached about
+    8 GB, which uses the same disk.
+  - The second stopped because the machine's load average was about 190 on 8 cores. It ran under a guard that would
+    stop it below 700 MB of free disk.
+  - Before the stops, the first 185 tests (backup to the D09 paper book) passed, with only the suite's own expected
+    failures and skips.
+  - Run the full suite on the merged branch when the machine is quiet.
+
 ## Real-data checks (positions and data only)
 
 | Check | Result |
