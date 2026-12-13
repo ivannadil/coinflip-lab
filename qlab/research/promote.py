@@ -147,7 +147,7 @@ def _refuse_stock_card(hyp_id: str) -> None:
         card = cards.find(hyp_id)
     except Exception:  # noqa: BLE001 - no card, or one that does not parse: the steps below refuse it as before
         return
-    if card.meta.get("engine") != "stocks":
+    if card.meta.get("engine") not in ("stocks", "stocks_ls"):     # stocks_ls: card H043's long-short stack
         return
     con = ledger.connect()
     try:

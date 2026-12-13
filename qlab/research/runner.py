@@ -449,7 +449,7 @@ def refresh_derived(hyp_id: str, note: str) -> dict:
     Same card, same data, same rules: no decision is revisited, so this is not a new
     trial. The report records that it was refreshed and why."""
     card = cards.find(hyp_id)
-    if _is_stock_card(card):
+    if _is_stock_card(card) or card.meta.get("engine") == "stocks_ls":
         raise PipelineError(f"{hyp_id} is a stock card: refresh-derived recomputes fund reports only")
     _refuse_stock_twin_on_a_fund_card(card)
     rep = _read_report(hyp_id, "prelock")

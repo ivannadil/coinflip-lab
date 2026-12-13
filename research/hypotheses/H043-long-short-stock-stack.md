@@ -967,6 +967,8 @@ All four are scored on the baseline's window. Each changes one thing.
      segments of the session, at gross 1. It is before costs, the borrow fee and the T-bill charge, and before
      netting.
    - Until every sleeve has an estimate, the shares are 1/9.
+   - Read as a standing condition (Amendment 2): at any month-end at which some sleeve has no estimate (fewer than
+     63 held sessions among the 252), every sleeve's share for the next month is 1/9.
 2. **Terciles instead of quintiles.**
    - Legs are ceil(N/3) a side.
    - SP06's first stage is q = min(2 x ceil(N/3), floor(N/2)), which is floor(N/2).
@@ -1208,5 +1210,16 @@ Choices 1, 14, 20, 23 and 34 were then updated for the lead's decisions, and 35 
     1.05 after. Yahoo had scaled earlier volumes by the 1.231 it booked for the XLRE distribution.
   - The check now compares the stored volume with that independent count, and the correction is written in R1.
 - **What was seen first:** only data checks (volumes and their ratios), as R1 asks. No return, cost, twin or gate
+  of this card, its sleeves or neighbours had been computed.
+
+## Amendment 2 (2026-12-12, before any data run of this card)
+
+- **What changed:** one sentence under neighbour 1. "Until every sleeve has an estimate, the shares are 1/9" is read
+  as a standing condition: at any month-end at which some sleeve has no estimate, every share for the next month is
+  1/9. Nothing else changed.
+- **Why:** the build review found that the card was silent once the start had passed. N2, often in T-bills, can fall
+  under 63 held sessions in a trailing year: on the stored positions, at six month-ends (2019-07, 2019-11 to
+  2020-02, 2021-04). The build already read it this way. The lead confirmed the reading before any result.
+- **What was seen first:** positions and held-session counts only. No return, volatility, share, cost, twin or gate
   of this card, its sleeves or neighbours had been computed.
 

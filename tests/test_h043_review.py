@@ -57,9 +57,7 @@ def _finite_split(orig):
 
 
 # ====================================================================================================== BLOCKER 1: G0
-@pytest.mark.xfail(strict=True, reason="BLOCKER 1: ls_runner.corrupt blanks `split` to NaN (blank and thin), and "
-                                       "LSData.validate() refuses a non-finite split, so the real stack raises on every "
-                                       "blank and thin corruption and G0 records a failure: the counted run fails G0")
+# Fixed at integration (2026-12-12); was a strict xfail of the build review.
 def test_g0_blank_and_thin_corruptions_run_on_the_real_stack(short):
     data, st, dec, s0, end, d = short
     res = ls_runner.look_ahead(st, data, dec, s0, end, points=[d], modes=("blank", "thin"))
@@ -161,8 +159,7 @@ def test_the_counted_run_completes_end_to_end_with_the_real_stack(counted_run):
         assert (tmp / "research" / "reports" / "H951" / name).exists()
 
 
-@pytest.mark.xfail(strict=True, reason="BLOCKER 1, through the counted runner: G0 fails on an honest stack (the "
-                                       "corrupted split is NaN and LSData.validate() refuses it)")
+# Fixed at integration (2026-12-12); was a strict xfail of the build review.
 def test_the_counted_runs_g0_passes_on_the_honest_real_stack(counted_run):
     report = counted_run[0]
     leak = report["evidence"]["leak"]
@@ -291,8 +288,7 @@ class _Reached(Exception):
     """refresh_derived went past the point where a long-short card should have been refused."""
 
 
-@pytest.mark.xfail(strict=True, reason="NOTE 5: runner.refresh_derived refuses `engine: stocks` cards but not "
-                                       "`stocks_ls`; it goes on to build a fund strategy and panel for H043")
+# Fixed at integration (2026-12-12); was a strict xfail of the build review.
 def test_refresh_derived_refuses_a_long_short_card_before_it_builds_anything(tmp_path, monkeypatch):
     path = tmp_path / "T043.md"
     path.write_text("---\nid: T043\n---\nbody\n")

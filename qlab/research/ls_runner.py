@@ -344,7 +344,9 @@ def _spoil(a: np.ndarray, start: int, name: str, mode: str, rng: np.random.Gener
         return out
     if kind != "f":                                      # whole numbers other than the known ones: left as they are
         return out
-    blank = 0.0 if name in VOLUME_FIELDS else np.nan
+    # A blanked value is "no data": NaN for prices and returns, no volume, and for the event fields their no-event
+    # values (split 1.0, dividend and spin-off 0.0), which LSData.validate() requires (the H043 build review's BLOCKER 1).
+    blank = 1.0 if name == "split" else 0.0 if (name in VOLUME_FIELDS or name in EVENT_FIELDS) else np.nan
     if mode == "blank":
         part[...] = blank
         return out

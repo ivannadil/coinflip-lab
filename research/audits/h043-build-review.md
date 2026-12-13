@@ -409,3 +409,20 @@ The file takes about 30 s. It uses builder A's made-up generator and writes only
   prices. Only the timing checks' result and the largest gross were printed, never a share, a volatility or a return.
 - No value dated 2022 or later was used in any computation. The loaders read whole files and cut them at 2021-12-31.
   LSData's `month_ranks` holds the 2022-01 list (known at the close of 2021-12-31); no decision in the window reads it.
+
+## Resolution (the lead, 2026-12-12, before the stack noise test and the counted run)
+
+- **BLOCKER 1: fixed.** `ls_runner._spoil` blanks each event field to its no-event value: split 1.0, dividend and
+  spin-off 0.0. Prices and returns still blank to NaN, and volumes to 0.
+  - The review's two strict xfails for it now pass, with their marks removed.
+  - The G0 tests that catch a peeking sleeve still pass.
+- **SHOULD FIX (neighbour 1): ruled.** The build's reading stands, written into the card as Amendment 2 before any
+  result: at any month-end at which some sleeve has no estimate, every share is 1/9.
+- **NOTE 5: fixed.** `runner.refresh_derived` refuses `engine: stocks_ls` too, before it builds anything; its xfail
+  mark is removed. `promote._refuse_stock_card` now refuses `stocks_ls` like `stocks`: no promotion path exists for
+  either.
+- **NOTE 4 (workers > 1 cannot pickle): kept as a strict xfail.** The CLI runs one worker, so it is a limit of the
+  tool, not of the result.
+- **Other notes: no change.** The twins' turnover leans slightly against the stack. The guard does not bind a noise
+  report to its code or data, so the noise test and the counted run are run in one sitting, on a weekend, with the
+  same code and data.
