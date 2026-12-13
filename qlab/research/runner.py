@@ -263,6 +263,9 @@ def ledger_gates(gate_list: list[dict], gates_version: str) -> list[dict]:
 # ------------------------------------------------------------------ stage 1: pre-lockbox
 def run_prelock(hyp_id: str, rerun: bool = False) -> dict:
     card = cards.find(hyp_id)
+    if card.meta.get("engine") == "stocks_ls":   # the long-short stock stack (card H043): its own counted runner
+        from . import ls_runner
+        return ls_runner.run_prelock(hyp_id, rerun=rerun)
     if _is_stock_card(card):                     # stock cards: their own counted runner (stock-gates SPEC.md section 4)
         from . import stock_runner
         return stock_runner.run_prelock(hyp_id, rerun=rerun)
