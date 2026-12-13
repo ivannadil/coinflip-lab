@@ -175,6 +175,10 @@ def test_no_other_card_or_listed_bot_trades_the_six_added_funds():
     for card in cards.all_cards():
         if card.id == "H042":
             continue
+        if card.meta.get("engine") in ("stocks", "stocks_ls"):
+            # A stock card holds stocks only and charges the stock cost model; a fund it names is data, never held
+            # (H043's N1 reads USO and UUP as regressors). The default CostModel's 10 bp cannot reach it.
+            continue
         named = six & set(_strings({"params": card.meta.get("params"), "neighbors": card.meta.get("neighbors"),
                                     "benchmarks": card.meta.get("benchmarks")}))
         assert not named, (card.id, sorted(named))
