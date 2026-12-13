@@ -41,8 +41,11 @@ Readings where the spec is open (each is named again at its test as "Reading n")
   Reading 1. The season, for a panel that starts inside it (the SPY-only neighbour's window from 1993-01-29, the EEM
      neighbour's from 2003-04-14): every in-season session is held from the first session on, its night included
      (contract section 1 and card R3 hold by month). Card R2's "Nothing is held before the first November session in
-     the window" is read as a fact about the baseline window, which starts in August. Only the tests named reading1
-     depend on this; every other made-up calendar starts outside its season, where the readings agree.
+     the window" is read as a fact about the baseline window, which starts in August, not as a rule for every
+     parameter set. The tests named reading1 depend on this. Every other calendar here starts outside its season,
+     where holding by month and "nothing before the first first_month session" agree. R2's sentence taken word for
+     word (November whatever the season) is not taken: it would start neighbour 3 (October to April) in November 2001,
+     against its label ("bought at the close of the last session of September") and the contract's month rule.
   Reading 2. Parameter validation happens when the class is built (incubator.make), as the base class refuses unknown
      parameters there.
   Reading 3. A chance rule draws one offset for every block with a session (contract), counted from the first
@@ -220,6 +223,12 @@ def _world_panel(kind: str, symbols: tuple[str, ...]):
         return spec.planted_panel(win, list(symbols), spec.chance_mask(win, 0), seed=5)
     if kind == "lone":          # ... and every other session costs four times as much: every other rule loses
         return spec.planted_panel(win, list(symbols), spec.chance_mask(win, 0), seed=5, penalty=0.006)
+    if kind == "inverse":       # rule 0 earns, but every other session earns three times as much: it fails only G3
+        return spec.planted_panel(win, list(symbols), spec.chance_mask(win, 0), edge=0.001, penalty=-0.003,
+                                  noise=0.0005, seed=5)
+    if kind == "years":         # set by calendar year: three losing years before 2016, most years up
+        return spec.year_mean_panel(win, list(symbols), losers=(2003, 2008, 2012), up=0.0004, down=0.002,
+                                    val_up=0.001)
     if kind == "falling":       # every fund falls in every segment: every chance rule fails G2
         return spec.falling_panel(win, list(symbols))
     if kind == "months9":       # month-by-month means: chance rules differ (G2, G4, G5, G9 vary)
@@ -249,6 +258,26 @@ def test_B_oracle_in_the_lone_world_only_chance_rule_0_of_the_first_twenty_earns
     assert spec.made_up_gates(panel, F5, 0, n_family, fam) == {g: True for g in ("G1", "G2", "G4", "G5", "G9")}
     assert spec.best_shift_margin(panel, F5, 0) > 0
     assert all(not spec.made_up_gates(panel, F5, c, n_family, fam)["G2"] for c in range(1, 20))
+
+
+def test_B_oracle_in_the_inverse_world_chance_rule_0_fails_G3_alone_whatever_the_twin_seed():
+    panel = world("inverse")(F5)
+    fam, n_family = list(spec.FAMILY_SHARPES), len(spec.FAMILY_SHARPES) + spec.OWN_TRIALS
+    assert spec.made_up_gates(panel, F5, 0, n_family, fam) == {g: True for g in ("G1", "G2", "G4", "G5", "G9")}
+    assert spec.worst_shift_margin(panel, F5, 0) < 0          # every shift of 5 .. T-5 sessions beats it
+
+
+def test_B_oracle_in_the_years_world_rules_lose_only_in_the_development_half():
+    """A G5 that read the whole window, or the wrong half, would pass these rules; the fund G5 fails them."""
+    panel = world("years")(F5)
+    fam, n_family = list(spec.FAMILY_SHARPES), len(spec.FAMILY_SHARPES) + spec.OWN_TRIALS
+    g5 = [spec.made_up_gates(panel, F5, c, n_family, fam)["G5"] for c in range(6)]
+    assert set(g5) == {True, False}
+    tricky = [c for c in range(6) if not g5[c]]
+    for c in tricky:
+        p = spec.g5_parts(panel, F5, c)
+        assert p["development"] < 0 < p["validation"] and p["whole"] > 0, (c, p)
+        assert p["share_positive_years"] >= 0.55 and p["top_year_share_of_pnl"] <= 0.40, (c, p)
 
 
 def test_B_oracle_the_falling_world_fails_G2_for_every_chance_rule_and_the_short_world_G1():
@@ -586,7 +615,7 @@ def test_H_real_the_cards_facts_from_the_builds_weights(real_baseline):
 
 def test_H_real_neighbours_3_and_4_on_the_baselines_window(real_baseline):
     """October to April is bought at the close of the last September session; November to March sold at the close of
-    the last March session. Their window starts in August, outside both seasons."""
+    the last March session. Their window starts in August, outside both seasons. (Reading 1: October 2001 is held.)"""
     c, st, panel = real_baseline
     for nb, (first, last) in zip(c.meta["neighbors"][2:], ((10, 4), (11, 3))):
         s2, p2 = runner.neighbour_panel(st, panel, runner.make_strategy(c, nb["params"]), list(c.meta["benchmarks"]),
@@ -908,7 +937,17 @@ def test_K_ok_at_exactly_5_percent_and_not_ok_just_above(noise_lab):
     assert out["passed_all"] == 1 and out["share_all"] == pytest.approx(1 / 19) and out["ok"] is False
 
 
-@pytest.mark.parametrize("kind,n", [("months9", 8), ("months2", 8), ("short", 4)])
+def test_K_a_rule_that_fails_only_G3_does_not_pass(noise_lab):
+    """The inverse world: chance rule 0 passes G1, G2, G4, G5 and G9 and loses to every possible twin, so G3 fails
+    whatever the twins' seed, and the rule does not pass."""
+    noise_lab.world = world("inverse")
+    out = noise_lab.h.run(n=1, n_twins=40, record=False, out_dir=noise_lab.out)
+    check_output(out, 1, 40, noise_lab)
+    assert spec.row_passes(out["rows"][0]) == {g: g != "G3" for g in spec.SIX}
+    assert out["passed_all"] == 0 and out["share_all"] == 0 and out["ok"] is True
+
+
+@pytest.mark.parametrize("kind,n", [("months9", 8), ("months2", 8), ("years", 6), ("short", 4)])
 def test_K_each_chance_rule_is_judged_on_the_cards_setup_by_the_lab_gate_code(noise_lab, kind, n):
     """G1, G2 (v2: mean after costs above 0), G4 (doubled costs), G5 (the fund G5) and G9 (stats.dsr with the
     family's trials plus 5) of each chance rule equal the oracle's: the oracle's chance weights on the same made-up
@@ -1115,7 +1154,8 @@ def test_L_the_wait_runs_after_check_v2_in_force(guard_lab):
 
 
 BAD_REPORTS = {"ok false": {"ok": False, "official": True}, "official false": {"ok": True, "official": False},
-               "no ok": {"official": True}, "ok null": {"ok": None, "official": True}, "not json": "not json {"}
+               "no ok": {"official": True}, "ok null": {"ok": None, "official": True}, "not json": "not json {",
+               "ok written as text": {"ok": "false", "official": True}}      # "ok true" is the JSON true, as check_v2
 
 
 @pytest.mark.parametrize("content", list(BAD_REPORTS.values()), ids=list(BAD_REPORTS))

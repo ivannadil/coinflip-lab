@@ -307,6 +307,22 @@ def month_mean_panel(sessions, symbols, seed: int, scale: float = 0.001, noise: 
     return panel_from_prices(sessions, opens, closes, rf=0.0)
 
 
+def year_mean_panel(sessions, symbols, losers, up: float, down: float, val_up: float, val_from: int = 2016,
+                    noise: float = 0.0005, seed: int = 3) -> Panel:
+    """Made-up prices whose mean segment return is set by calendar year (the same in every fund): -down in the years
+    `losers`, val_up from val_from on, up in every other year; plus noise. Most years gain, yet the development half
+    (to 2015) can lose: a G5 that read the wrong slice would pass rules the fund G5 fails."""
+    sessions = pd.DatetimeIndex(sessions)
+    rng = np.random.default_rng(seed)
+    yrs = np.asarray(sessions.year)
+    mu = np.where(np.isin(yrs, list(losers)), -down, np.where(yrs >= val_from, val_up, up))
+    opens, closes = {}, {}
+    for s in symbols:
+        opens[s], closes[s] = _compound(mu + rng.normal(0.0, noise, len(sessions)),
+                                        mu + rng.normal(0.0, noise, len(sessions)))
+    return panel_from_prices(sessions, opens, closes, rf=0.0)
+
+
 def _compound(rn: np.ndarray, rd: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     o = np.empty(len(rn))
     c = np.empty(len(rn))
@@ -391,17 +407,38 @@ def made_up_gates(panel: Panel, funds, c: int, n_family: int, fam: list[float], 
     return {code: bool(g[code]) for code in ("G1", "G2", "G4", "G5", "G9")}
 
 
-def best_shift_margin(panel: Panel, funds, c: int, min_shift: int = 5) -> float:
-    """Chance rule c's mean gross segment return minus the best of its time-shifted copies over EVERY allowed shift
-    (5 .. T-5 sessions, as stats.shift_twins draws them). Positive means it beats every possible twin, whatever the
-    twins' seed. Made-up panels only."""
+def shift_margins(panel: Panel, funds, c: int, min_shift: int = 5) -> tuple[float, float]:
+    """Chance rule c's mean gross segment return minus (the best, the worst) of its time-shifted copies over EVERY
+    allowed shift (5 .. T-5 sessions, as stats.shift_twins draws them). The first positive: it beats every possible
+    twin (G3 passes whatever the twins' seed); the second negative: every possible twin beats it (G3 fails whatever
+    the seed). Made-up panels only."""
     wn, wd = expected_chance_weights(panel.sessions, funds, c)
     res = run_backtest(wn, wd, panel, CostModel())
     W, X = res.W, res.X
     T = W.shape[0] // 2
     actual = float((W * X).sum(axis=1).mean())
-    best = max(float((np.roll(W, 2 * k, axis=0) * X).sum(axis=1).mean()) for k in range(min_shift, T - min_shift))
-    return actual - best
+    twins = [float((np.roll(W, 2 * k, axis=0) * X).sum(axis=1).mean()) for k in range(min_shift, T - min_shift)]
+    return actual - max(twins), actual - min(twins)
+
+
+def best_shift_margin(panel: Panel, funds, c: int) -> float:
+    return shift_margins(panel, funds, c)[0]
+
+
+def worst_shift_margin(panel: Panel, funds, c: int) -> float:
+    return shift_margins(panel, funds, c)[1]
+
+
+def g5_parts(panel: Panel, funds, c: int) -> dict:
+    """The inputs of chance rule c's fund G5 on a MADE-UP panel, and the whole window's mean beside them."""
+    wn, wd = expected_chance_weights(panel.sessions, funds, c)
+    costs = CostModel()
+    res = run_backtest(wn, wd, panel, costs)
+    m = metrics.summarize(res, costs)
+    part = lambda a, b: runner._slice_metrics(res, costs, a, b)["mean_excess_annual"]     # noqa: E731
+    return {"development": part(None, config.DISCOVERY_END), "validation": part("2016-01-01", config.VALIDATION_END),
+            "whole": m["mean_excess_annual"], "share_positive_years": m["share_positive_years"],
+            "top_year_share_of_pnl": m["top_year_share_of_pnl"]}
 
 
 # =========================================================================================== reading the build's output
