@@ -237,3 +237,5 @@ _inc.REGISTRY.update({cls.name: cls for cls in SLATE4})
 from . import stack1  # noqa: E402,F401
 # Stack 2 (card H043) registers ls_stock_stack the same way.
 from . import stack2  # noqa: E402,F401
+# Stack 3 (card H044) registers halloween_funds the same way.
+from . import stack3  # noqa: E402,F401
