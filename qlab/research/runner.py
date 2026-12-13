@@ -386,6 +386,9 @@ def run_lockbox(hyp_id: str) -> dict:
     if _is_stock_card(card):
         raise PipelineError(f"{hyp_id} is a stock card: no stock lockbox path exists yet (it waits for the owner's yes "
                             "to a lockbox look)")
+    if card.meta.get("engine") == "stocks_ls":   # refused before the look is recorded (H043's build, builder B's note)
+        raise PipelineError(f"{hyp_id} is a long-short stock card: no long-short lockbox path exists yet (it is built "
+                            "only after an audit and the owner's yes to a lockbox look)")
     _refuse_stock_twin_on_a_fund_card(card)
     con = ledger.connect()
     if ledger.get_status(con, hyp_id) != "PASSED_PRE_LOCKBOX":
@@ -658,6 +661,9 @@ def render_markdown(r: dict) -> str:
     if r.get("engine") == "stocks":              # a stock card's report: its own plain-words page (stock_runner.py)
         from .stock_runner import render_markdown as stock_markdown
         return stock_markdown(r)
+    if r.get("engine") == "stocks_ls":           # the long-short stock stack's report (card H043; ls_runner.py)
+        from .ls_runner import render_markdown as ls_markdown
+        return ls_markdown(r)
     ev, m = r["evidence"], r["evidence"]["metrics"]
     L = [f"# {r['id']}: {r['title']}", "",
          f"**Stage:** {r['stage'].replace('_', ' ')}  |  **Verdict:** {r['verdict']}"
