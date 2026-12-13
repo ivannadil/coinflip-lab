@@ -1,0 +1,11 @@
+family                   n_before  stocks 2017-01..2021-1  funds 2002-07..2021-12  funds 1999-01..2021-12  funds 1993-02..2021-12
+NEW (no earlier trials)        0       1.27 (luck 0.53)        0.64 (luck 0.27)        0.59 (luck 0.25)        0.53 (luck 0.22) 
+trend_following               13       1.57 (luck 0.83)        0.79 (luck 0.42)        0.73 (luck 0.39)        0.65 (luck 0.35) 
+forecast_combination          19       1.62 (luck 0.89)        1.15 (luck 0.77)*       1.12 (luck 0.77)*       1.08 (luck 0.77)*
+event_risk_premium            32       1.70 (luck 0.97)        0.91 (luck 0.53)*       0.88 (luck 0.53)*       0.84 (luck 0.53)*
+calendar_behavioural           6       1.46 (luck 0.73)        0.74 (luck 0.37)        0.68 (luck 0.34)        0.61 (luck 0.30) 
+dividend_demand                5       1.44 (luck 0.70)        0.90 (luck 0.53)*       0.87 (luck 0.53)*       0.83 (luck 0.53)*
+liquidity_provision           67       2.67 (luck 1.93)*       2.31 (luck 1.93)*       2.28 (luck 1.93)*       2.24 (luck 1.93)*
+carry                          8       1.50 (luck 0.76)        0.78 (luck 0.41)*       0.75 (luck 0.41)*       0.71 (luck 0.41)*
+bond_index_flows               4       1.42 (luck 0.68)        0.72 (luck 0.35)        0.66 (luck 0.32)        0.59 (luck 0.28) 
+* = the family's own spread of trial Sharpes is wider than chance alone, so it sets the bar

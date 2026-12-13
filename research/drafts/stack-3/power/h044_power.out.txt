@@ -1,0 +1,7 @@
+G9 bar for 5,120 sessions, calendar_behavioural (6 earlier + 5 = 11 trials): Sharpe 0.72 a year
+gap    0 pts/yr: held-half excess   3.2%/yr, vol 11.9%, Sharpe 0.27 | G3  7.7%  G9  2.0%  both  0.7%
+gap    5 pts/yr: held-half excess   4.4%/yr, vol 11.9%, Sharpe 0.37 | G3 14.0%  G9  5.7%  both  2.3%
+gap   10 pts/yr: held-half excess   5.7%/yr, vol 11.9%, Sharpe 0.48 | G3 30.0%  G9 13.0%  both  8.0%
+gap   15 pts/yr: held-half excess   6.9%/yr, vol 11.9%, Sharpe 0.58 | G3 45.7%  G9 25.7%  both 19.7%
+gap   20 pts/yr: held-half excess   8.2%/yr, vol 11.9%, Sharpe 0.69 | G3 62.3%  G9 44.0%  both 34.7%
+gap   30 pts/yr: held-half excess  10.7%/yr, vol 11.9%, Sharpe 0.89 | G3 83.0%  G9 74.7%  both 65.0%
