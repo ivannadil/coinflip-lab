@@ -535,9 +535,10 @@ def _odec_key(o):
 def test_D2_the_first_run_makes_the_decisions_in_force_buys_nothing_and_queues_the_open(base):
     """D2 (6.5): a first run after the close of Tuesday 2026-12-15 stores the month-end decisions of 2026-11-30 (the
     eight monthly sleeves) and the week-end decision of 2026-12-11 (N2), with first_run = 1, each equal to the
-    research stack's decision on the whole history; the control drew for every spell; nothing is booked; the queue at
-    2026-12-15 holds the targets in force at the open of 2026-12-16 for both books; the meta records the first run,
-    the first trade (2026-12-16) and history_from, 320 sessions before 2026-11-30 (7.4)."""
+    research stack's decision on the whole history; the control drew for every spell; nothing is booked; the meta
+    records the first run, the first trade (2026-12-16) and history_from, 320 sessions before 2026-11-30 (7.4); the
+    queue at 2026-12-15 holds, for both books, the changes the open of 2026-12-16 makes: every target in force with |T|
+    at least the band, against a held weight of zero (the lead's ruling of 2026-12-12 on 10.3)."""
     lv = sp.LedgerView(base.snaps["first"])
     want = {(s, "2026-11-30") for s in sp.MONTHLY} | {("N2", "2026-12-11")}
     for book, oracle_decs in (("stack", base.oracle.real), ("control", base.oracle.control)):
@@ -557,18 +558,21 @@ def test_D2_the_first_run_makes_the_decisions_in_force_buys_nothing_and_queues_t
     for book in ("stack", "control"):
         q = sp.per_session(lv, "queued", book).get("2026-12-15", {})
         T = base.oracle.T(book, "2026-12-16")
+        assert set(q) == {k for k, v in T.items() if abs(v) >= sp.BAND - 1e-12}, book
+        assert len(q) < len(T), book            # the world has netting residuals under the band: they are not queued
         for key, row in q.items():
-            assert abs(sp.num(row, "target", "target_w", "t", "target_weight") - T.get(key, 0.0)) < 1e-12
+            assert abs(sp.num(row, "target", "target_w", "t", "target_weight") - T[key]) < 1e-12
             assert abs(sp.num(row, "held", "held_w", "h", "held_weight", "h_t")) < 1e-12
-        assert set(T) <= set(q), (book, "the queue leaves out targets below the band: tests/STACKBOT_TEST_NOTES.md, "
-                                        "for the lead")
 
 
 def test_H4_the_line_after_the_first_run_says_what_the_open_buys(base):
     """H4 (13.1, case "the first run is done and nothing is booked yet"): "Stack 2 [SHADOW, UNPROVEN] 2026-12-15:
     holds nothing yet; at the open of 2026-12-16 it buys <HOLDS of the queue>, its control <HOLDS of the control's
-    queue>." HOLDS of the queue is read from the queued targets (10.3 with A4)."""
+    queue>." HOLDS of the queue is what the open buys: the targets in force (10.3 with A4) at or above the band (the
+    lead's ruling of 2026-12-12), which is also what each book holds at the close of 2026-12-16."""
     assert base.lines[sp.START] == base.oracle.first_run_line(LABEL)
+    for book in ("stack", "control"):
+        assert base.oracle.queue_holds_banded(book, sp.START) == base.oracle.holds(book, "2026-12-16"), book
 
 
 def test_D1_every_stored_decision_is_the_research_decision_at_its_session(base, led):
@@ -959,8 +963,9 @@ def test_H5_the_line_of_each_booked_session_has_the_exact_numbers(base):
     """H5 (13.1, the booked case): a minute after each run the line is "Stack 2 [SHADOW, UNPROVEN] <d>: <HOLDS>;
     today <r>% (control <rc>%); since start <R>% vs control <RC>% (since 2026-12-16)[; rebalances at the open of
     <d+1>]." with the engine's numbers: HOLDS from the held day weights, gross rounded to a percent, today to two
-    decimals and since start to one, signed, never -0.00%. Lines whose rebalance clause is open to two readings are
-    skipped (the oracle says Ambiguous); most are checked."""
+    decimals and since start to one, signed, never -0.00%. The rebalance clause follows the queue of changes at or
+    above the band (the lead's ruling of 2026-12-12). Lines whose numbers sit on a rounding boundary are skipped (the
+    oracle says Ambiguous)."""
     checked = 0
     for s in booked_sessions():
         try:
@@ -969,8 +974,9 @@ def test_H5_the_line_of_each_booked_session_has_the_exact_numbers(base):
             continue
         assert base.lines[s] == want, s
         checked += 1
-    assert checked >= 60, checked
+    assert checked == len(booked_sessions()), checked
     assert any("; rebalances at the open of " in base.lines[s] for s in booked_sessions())
+    assert any(base.oracle.residual_only(s) for s in booked_sessions())     # decision days with an empty queue
     assert base.lines["2026-12-24"].startswith("Stack 2 [SHADOW, UNPROVEN] 2026-12-24: ")
 
 

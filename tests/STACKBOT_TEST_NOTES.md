@@ -22,14 +22,16 @@ the card (which wins over both), plus the research code the bot calls at 616dfd9
 
 The tests now run against the build (`qlab/stackbot/` of e9f47d2, the config re-sealed in b5b2f88, the evening step
 of cb59954). Only the three test files changed; no rule check was loosened. Where the build and the spec's text
-differ on a rule, the test is left failing and the difference is listed below for the lead. The disputed assertions
-were moved to the end of their tests, so every undisputed check in them still runs first.
+differed on a rule, the test was left failing and the difference listed for the lead; the lead's rulings of
+2026-12-12 are recorded with each below. The assertions that were in dispute sit at the end of their tests, so
+every other check in them runs first.
 
-**Result** (`pytest tests/test_stackbot_spec.py tests/test_stackbot_build.py tests/test_stackbot_parity.py`, 12
-minutes): 206 tests, 201 pass, 5 fail, no errors. This file: 104 tests, 100 pass; the 4 that fail are the two
-disagreements below (`test_D2_...` and `test_H4_...`; `test_D9_...` and `test_early_close_and_holiday_runs`). Run
-alone it gives the same (2 minutes). The builder's files: 102 tests, 101 pass; the one that fails is item 4 below.
-`test_K1_...` passes since the lead applied EVENING-STEP.md (cb59954).
+**Result** after the rulings (`pytest tests/test_stackbot_spec.py tests/test_stackbot_build.py
+tests/test_stackbot_parity.py`, 16 minutes): 206 tests, 203 pass, 3 fail, no errors. This file: 104 tests, 102
+pass; the 2 that fail are `test_D9_...` and `test_early_close_and_holiday_runs`, kept as they are for the build's fix
+(ruling 2). The builder's files: 102 tests, 101 pass; the one that fails is item 4 below. `test_K1_...` passes since
+the lead applied EVENING-STEP.md (cb59954). Before the rulings (ae6cd8e): 201 pass, 5 fail (`test_D2_...` and
+`test_H4_...` too).
 
 ### Adapter changes (the interfaces the spec left open, now the build's)
 
@@ -56,7 +58,7 @@ or holding recorded); and that a world started on the earliest allowed day, 2026
 evening (the decisions of 2026-11-30 and of the week-end 2026-11-27 in force) and books 2026-12-01 and 2026-12-02
 only.
 
-### Rule disagreements for the lead (the tests are left failing)
+### Rule disagreements, and the lead's rulings of 2026-12-12
 
 **1. What the queue holds, and so the first-run line's HOLDS** (`test_D2_...`, `test_H4_...`).
 - The spec: 6.3 step 7, "Record the targets in force at t+1 against `H(t)` for both books"; 10.3, "The queue at t.
@@ -74,8 +76,17 @@ only.
   records equals `LSStockStack.targets`. What the first open actually buys (the engine's held weights at
   2026-12-16) is 69 long / 62 short in the card's book and 67 long / 49 short in the control: the band keeps the
   residuals out. So the build's line says what the open buys; the spec's words say "the targets in force".
-- If the lead rules for the build: `Oracle.first_run_line` takes `queue_holds_banded` (already in the support
-  module) and D2's last check becomes "the queue is the targets with |T - H(t)| at least the band". Both then pass.
+- **Ruled: the build's reading stands.** The queue holds the changes at or above the band, and the line counts
+  what the next open actually buys (69/62, control 67/49): the line is true to what happens, and keys under the
+  band are never traded. The tests follow it:
+  - `Oracle.first_run_line` reads HOLDS with `queue_holds_banded`; the targets reading (`queue_holds`) is gone.
+  - `test_D2` requires the queue at 2026-12-15 to be exactly the targets with |T| at least the band (each target
+    equal to `LSStockStack.targets`, held zero), and that the world has residuals under the band that are left out.
+  - `test_H4` also checks that this HOLDS is what each book holds at the close of 2026-12-16.
+  - The rebalance clause follows the same queue: the oracle's `rebalances` no longer calls a decision day whose only
+    differences are residuals under the band ambiguous; such a day has an empty queue and no clause. `test_H5` now
+    checks all 113 booked lines of the base run (before, it skipped the seven N2 week-ends of that kind) and
+    requires at least one such day among them.
 
 **2. A repeated run of a session already done changes the ledger** (`test_D9_...`,
 `test_early_close_and_holiday_runs`).
@@ -93,8 +104,10 @@ only.
 - Measured: the same run twice changes only `sessions.attempts` of 2026-12-21 (1 to 2); the Christmas-noon run
   changes `sessions.attempts` of 2026-12-24 and its `data_days.detail` (its "at"). No decision, book, check or line
   changes. Through the tick nothing runs on Christmas anyway (`pending` finds nothing due).
-- If the lead rules for the build: compare the sessions rows without `attempts` and `last_attempt`, and the data
-  report without its time.
+- **Ruled: the tests' reading stands.** "A step already done is skipped" and "the same run twice gives the same
+  `Ledger.dump()`": the build will be fixed, on another branch, so that a run for a session that is already
+  complete is a true no-op (`attempts` unchanged, the data report untouched). `test_D9_...` and
+  `test_early_close_and_holiday_runs` are kept exactly as they are, and fail until that fix lands.
 
 ### Item 4: the builder's failing test
 
@@ -182,12 +195,14 @@ Close behind:
 1. *HOLDS of the queue* (first-run line). The queue is "the target in force at t+1 against H(t)". With contract
    addition A4 (`LSStockStack.targets`, which exists) the target is T, so HOLDS counts T's non-zero weights,
    including netting residuals below the band. Every world tried had 13 to 23 such residuals, so the other reading
-   (only what the band lets the open buy) gives different counts. `test_H4` pins the targets reading. The build
-   took the other reading: disagreement 1 above, for the lead.
+   (only what the band lets the open buy) gives different counts. The blind `test_H4` pinned the targets reading;
+   the build took the other one, and the lead ruled for it (disagreement 1 above): HOLDS is now what the open buys,
+   the targets at or above the band.
 2. *"rebalances at the open of <d+1>"*. A decision day whose queue has a change of at least the band rebalances
    under every reading. The spec's 2026-12-31 example (a month-end without a decision) shows that residuals below
-   the band do not count. Decision days whose only differences are such residuals are skipped in `test_H5`; the
-   tests that assert the clause's absence are those where no decision was made (C4, D7).
+   the band do not count. The blind `test_H5` skipped decision days whose only differences are such residuals.
+   Since the ruling on disagreement 1 (the queue holds the changes at or above the band) such a day has no clause,
+   and `test_H5` checks every booked line; C4 and D7 assert the clause's absence where no decision was made.
 3. *ERROR on a decision day still waiting* for an input. The 13.1 example shows `ERROR: no decision (...)` with the
    waiting reason; `test_C2` and `test_C4` assert it.
 4. *MISSED and FAILED texts*: `{d}` can be read as the deadline's date (2026-12-21) or the session's (2026-12-18).
@@ -245,12 +260,13 @@ Close behind:
     one). Not asserted; its held weights are zero either way.
 24. *An `events` row's weight* (H- or H): tested on a stock not traded that day, where they are equal.
 25. *`attempts`*: counted for runs that end with the session incomplete, so that a repeated complete run changes
-    nothing (D9). I5 needs five failing attempts. The build counts every run: disagreement 2 above.
+    nothing (D9). I5 needs five failing attempts. The build counts every run: disagreement 2 above, where the lead
+    ruled for this reading.
 26. *D9, "the same run twice gives the same Ledger.dump()"*: read as idempotency (a repeated run changes no table
     but `runs`) and reproducibility (a second home ends with the same ledger). Compared without the `runs` table,
     the home's path, wall-clock stamps, process ids and the npz sha256s (a zip stores its members' times, so two
     saves of the same window differ by a few bytes). The build's rerun changes `attempts` (and, when run later, the
-    data report's time): disagreement 2 above.
+    data report's time): disagreement 2 above, where the lead ruled for this reading.
 27. *The clean verdict of a decision day* needs `replay_stored`, made by the next run. While pending, the decision
     day's line shows no ERROR.
 28. *A config forced to start before 2026-11-30*: `load` (or `problems`) refuses it, so a build may never try to

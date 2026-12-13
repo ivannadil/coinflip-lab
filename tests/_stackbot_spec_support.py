@@ -1403,15 +1403,11 @@ class Oracle:
     def holds(self, book, s) -> str:
         return holds_text(self.books[book].dayw[self.i(s)])
 
-    def queue_holds(self, book, t) -> str:
-        """HOLDS of the queue on the first run's evening. The queue is "the target in force at t+1 against H(t)"
-        and, with contract addition A4 (LSStockStack.targets, which the research build has), the target is T
-        (spec 10.3). So HOLDS is read from T's non-zero weights, residuals of netting below the band included
-        (the other reading, what the band lets the open buy, is listed in tests/STACKBOT_TEST_NOTES.md)."""
-        return holds_text(self.books[book].targets[self.i(t) + 1])
-
     def queue_holds_banded(self, book, t) -> str:
-        """The other reading of HOLDS of the queue: only what the open of t+1 would buy from nothing (|T| >= band)."""
+        """HOLDS of the queue on the first run's evening: what the open of t+1 buys from nothing, the targets in force
+        (A4, LSStockStack.targets) with |T| at least the band. The lead's ruling of 2026-12-12: the queue holds the
+        changes at or above the band, and the line counts what the next open actually buys; netting residuals under
+        the band are never traded (tests/STACKBOT_TEST_NOTES.md)."""
         T = self.books[book].targets[self.i(t) + 1].copy()
         T[np.abs(T) < BAND - 1e-12] = 0.0
         return holds_text(T)
@@ -1427,19 +1423,24 @@ class Oracle:
                 f"(since {self.first_trade})")
 
     def rebalances(self, s) -> bool:
-        """`rebalances at the open of <d+1>` on a decision day whose queue changes a weight. A change of at least
-        the band is one under every reading (and the spec's 2026-12-31 example, a month-end without a decision,
-        shows that residuals of netting below the band are not); a decision day whose only differences between
-        target and held weight are such residuals is ambiguous (a build may count them): Ambiguous."""
+        """`rebalances at the open of <d+1>` on a decision day whose queue changes a weight. The queue holds the
+        changes of at least the band (the lead's ruling of 2026-12-12; the spec's 2026-12-31 example, a month-end
+        without a decision, agrees), so a decision day whose only differences between target and held weight are
+        netting residuals under the band has an empty queue and does not rebalance."""
         if not sleeves_of(s):
             return False
         i = self.i(s)
         diff = np.abs(self.books["stack"].targets[i + 1] - self.books["stack"].dayw[i])
-        if (diff >= BAND - 1e-12).any():
-            return True
-        if (diff > 1e-9).any():
-            raise Ambiguous(f"{day(s)}: the queue differs from the held weights only below the band")
-        return False
+        return bool((diff >= BAND - 1e-12).any())
+
+    def residual_only(self, s) -> bool:
+        """A decision day whose targets differ from the held weights only by netting residuals under the band: its
+        queue is empty, so its line has no rebalance clause."""
+        if not sleeves_of(s):
+            return False
+        i = self.i(s)
+        diff = np.abs(self.books["stack"].targets[i + 1] - self.books["stack"].dayw[i])
+        return bool((diff > 1e-9).any() and not (diff >= BAND - 1e-12).any())
 
     def booked_line(self, s, label="UNPROVEN", error=None, restated=False, warnings=(), rebalances=None) -> str:
         parts = []
@@ -1459,7 +1460,7 @@ class Oracle:
     def first_run_line(self, label="UNPROVEN") -> str:
         t = self.first
         return (f"Stack 2 [SHADOW, {label}] {day(t)}: holds nothing yet; at the open of {day(nxt(t))} it buys "
-                f"{self.queue_holds('stack', t)}, its control {self.queue_holds('control', t)}.")
+                f"{self.queue_holds_banded('stack', t)}, its control {self.queue_holds_banded('control', t)}.")
 
     def last_booked_tail(self, b) -> str:
         return f"last booked {day(b)}: {self.holds('stack', b)}; {self.total_text(b)}."
