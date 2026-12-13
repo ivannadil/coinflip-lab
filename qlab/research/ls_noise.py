@@ -188,7 +188,7 @@ def build_context(n_twins: int, parts: Path, code_sha: str) -> Context:
     s_star = int(stack.score_start(data))
     if s_star != start:
         raise PipelineError(f"the stack's S* is session {s_star}, but the card's scored_pre_lockbox starts {first}")
-    decisions = stack.decisions(data)
+    decisions = ls_runner.stack_decisions(stack, data, start)
     pl = ls_twins.plan(decisions, data, start, end)
     fp = ls_runner.data_fingerprint(data, parts / stock_runner.SPREADS_SNAPSHOT)
     return Context(stack, data, decisions, pl, start, end, first, costs, t_hurdle, int(n_twins), code_sha, fp)

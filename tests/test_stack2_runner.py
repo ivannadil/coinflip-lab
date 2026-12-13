@@ -7,8 +7,9 @@ Covered: the guard refuses, before anything is recorded, without each of gates v
 the long-short noise report (missing, not official, not ok); a v1 card and a card of the wrong kind are refused; S*
 must be the card's; the counted run records the baseline and each neighbour as trials as soon as their numbers exist,
 one verdict row marked v2, and writes the report, its page and the daily csv; runner.run_fdr works on the report; a
-second run needs --rerun; G0 catches stacks that peek (at the next close, at the next T-bill rate, at the next day's
-bar) and does not fail an honest stack on the stopped-trading rule's own look ahead; the twins are the card's seeds;
+second run needs --rerun; G0 compares decisions() and targets() up to each point and never held_weights (the lead's
+ruling: R9 reads up to 5 sessions ahead by design), so it catches stacks that peek (at the next close, at the next T-bill
+rate, inside targets()) and is not fooled by the stopped-trading rule's own look ahead; the twins are the card's seeds;
 and the dispatch sends only `engine: stocks_ls` cards to the long-short runner.
 """
 from __future__ import annotations
@@ -222,15 +223,14 @@ def _g0(data, peek=None, points=None, every=30):
     dec = st.decisions(data)
     s = st.score_start(data)
     e = len(data.sessions) - 1
-    nw, dw = ls_runner.held(st, data, dec, s)
     pts = points if points is not None else ls_runner.g0_points(dec, data.sessions, s, e)[::every]
-    return ls_runner.look_ahead(st, data, dec, nw, dw, s, e, points=pts), st, dec, s
+    return ls_runner.look_ahead(st, data, dec, s, e, points=pts), st, dec, s
 
 
 def test_g0_passes_an_honest_stack(g0_case):
     out, *_ = _g0(g0_case)
-    assert out["ok"] is True and out["failures"] == [] and out["dates_tested"] >= 10 and out["modes"] == list(
-        ls_runner.G0_MODES)
+    assert out["ok"] is True and out["failures"] == [] and out["dates_tested"] >= 10
+    assert out["modes"] == list(ls_runner.G0_MODES) and out["targets_compared"] is True
 
 
 @pytest.mark.parametrize("peek", ["decisions", "rf"])
@@ -240,20 +240,42 @@ def test_g0_catches_a_stack_that_reads_the_next_close_or_the_next_bill_rate(g0_c
     assert any(w in out["failures"][0] for w in ("decision", "betas", "target"))
 
 
-def test_g0_catches_held_weights_that_read_the_next_days_bar(g0_case):
-    data = g0_case
+def test_g0_catches_targets_that_read_the_next_close(g0_case):
+    out, *_ = _g0(g0_case, peek="targets")
+    assert out["ok"] is False and "targets()" in out["failures"][0]
+
+
+def trade_points(data, n=4):
     st = StubStack(sleeves=["SP06", "SP11", "N2"])
     dec = st.decisions(data)
-    trades = sorted({d.trade for decs in dec.values() for d in decs if not d.cash})
     s = st.score_start(data)
-    points = [t for t in trades if t > s + 30][:4]        # trade sessions: the held weight changes at that open
-    honest, *_ = _g0(data, points=points)
-    cheat, *_ = _g0(data, peek="held", points=points)
-    assert honest["ok"] is True
-    assert cheat["ok"] is False and "held" in cheat["failures"][0]
+    return [t for t in sorted({d.trade for decs in dec.values() for d in decs if not d.cash}) if t > s + 30][:n]
 
 
-def test_g0_leaves_out_what_the_stopped_trading_rule_itself_reads_ahead():
+def test_g0_never_reads_held_weights(g0_case, monkeypatch):
+    data = g0_case
+    points = trade_points(data)                 # trade sessions: a held weight changes at that open
+    out, *_ = _g0(data, peek="held", points=points)
+    assert out["ok"] is True                    # execution at the opens (and R9) is outside G0 by design
+    calls = []
+    real = StubStack.held_weights
+    monkeypatch.setattr(StubStack, "held_weights", lambda self, *a, **k: calls.append(1) or real(self, *a, **k))
+    out, *_ = _g0(data, points=points[:2])
+    assert out["ok"] is True and calls == []
+
+
+def test_g0_asks_for_the_baseline_window(g0_case, monkeypatch):
+    seen = []
+    real = StubStack.decisions
+    monkeypatch.setattr(StubStack, "decisions", lambda self, data, start=None: seen.append(start) or
+                        real(self, data, start=start))
+    out, st, dec, s = _g0(g0_case, points=[400])
+    assert out["ok"] is True and seen[-3:] == [s, s, s]           # three corruptions, each asked from S*
+    assert ls_runner.stack_decisions(type("Old", (), {"decisions": lambda self, data: "no start"})(), None, 5) == \
+        "no start"                                                  # a stack without `start` is asked without it
+
+
+def test_g0_is_not_fooled_by_the_stopped_trading_rule_reading_ahead():
     data = make_data(n_keys=22, seed=4, halts=0, stops=False)
     st = StubStack(sleeves=["SP06", "SP11", "N2"])
     dec = st.decisions(data)
@@ -267,11 +289,13 @@ def test_g0_leaves_out_what_the_stopped_trading_rule_itself_reads_ahead():
     refresh(data)
     out, st, dec, s = _g0(data, points=[d])
     assert out["ok"] is True, out["failures"]
-    # blanking after d reveals a "stop" at d - 2, which ends the holding at its last close: the rule's own look ahead
+    # blanking after d reveals a "stop" at d - 2, which ends the holding at its last close: R9's own look ahead, which
+    # is why G0 compares decisions() and targets() and never the held weights
     nw, _ = ls_runner.held(st, data, dec, s)
     blank = ls_runner.corrupt(data, d, "blank", np.random.default_rng(0))
-    nw2, _ = ls_runner.held(st, blank, st.decisions(blank), s)
+    nw2, _ = ls_runner.held(st, blank, st.decisions(blank, start=s), s)
     assert nw[d - 1, k] != 0 and nw2[d - 1, k] == 0
+    assert np.array_equal(st.targets(data, dec)[:d + 2], st.targets(blank, st.decisions(blank, start=s))[:d + 2])
 
 
 def test_corrupt_spoils_every_later_value_but_the_known_ones(g0_case):

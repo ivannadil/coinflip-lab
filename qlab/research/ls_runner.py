@@ -25,30 +25,29 @@ sends `engine: stocks` to the stock runner. The order is enforced in code:
      the status; research/reports/<id>/prelock.json, prelock.md and prelock_daily.csv. The report keeps the fund
      report's top-level keys (and every key the fund page reads), so runner.run_fdr (G10) works on it unchanged.
 
-G0 (look_ahead; the card's "When each input is known" and Choice 33; the contract's G0). Points: the close of every
-decision session whose position is held in the window (every month-end and week-end of the sleeves), 12 random
-sessions of the window (numpy.random.default_rng(5)) and the window's last session. At each point d, every value dated
-after d is corrupted three ways, as CONVENTIONS-STOCKS section 3 (corrupt): random factors (returns by factors of the
-opposite sign, corporate actions flipped), blanking (NaN, volumes 0, no daily bar), thinning (a random half of the later
-sessions blanked for every key and fund together, the rest as random factors). That covers the stock fields, corporate
-actions, has_bar, the fund series and rf; U, rank, sector and month_ranks are never corrupted (known in advance). What
-must not change:
-  - every decision made at or before d (session, trade, until, choice set, legs, cash), and every beta at a decision
-    session at or before d;
-  - each sleeve's target weights in force from the next open (R5 sizing of those legs and betas), and their netted sum
-    (the card's check);
-  - the held weights up to and including day[d] (the contract's check). One exception, which is the stopped-trading
-    rule itself and not a peek: a key without a daily bar on d may have its holding ended at its last close by a stop
-    that only the later sessions reveal (conventions 4), so for such a key the weights from the night after its last
-    bar are left out.
-The execution constraints at the next open (whether a key has a bar there, Rule 201's test (B)) are outside G0 by the
-card's design; held weights are compared only up to d.
+G0 (look_ahead; the card's "When each input is known" and Choice 33; the lead's ruling of 2026-12-12). Points: the
+close of every decision session whose position is held in the window (every month-end and week-end of the sleeves),
+12 random sessions of the window (numpy.random.default_rng(5)) and the window's last session. At each point d, every
+value dated after d is corrupted three ways, as CONVENTIONS-STOCKS section 3 (corrupt): random factors (returns by
+factors of the opposite sign, corporate actions flipped), blanking (NaN, volumes 0, no daily bar), thinning (a random
+half of the later sessions blanked for every key and fund together, the rest as random factors). That covers the stock
+fields, corporate actions, has_bar, the fund series and rf; U, rank, sector, month_ranks and meta are never corrupted
+(known in advance, or not data). What must not change, up to each tested point:
+  - the stack's decisions() (asked for the baseline's window, start=S*): every decision made at or before d, its legs
+    and choice set (and its sessions and cash flag), and every beta at a decision session at or before d;
+  - its targets(): the pre-band signed targets in force at every open up to and including d+1, the next open; and each
+    sleeve's own R5 targets in force from the next open (the card's check).
+G0 never compares held_weights. R9 (stopped trading) ends a holding at its last close once the key has had no daily
+bar for 5 sessions in a row, so the held weights read up to 5 sessions ahead by the conventions' own design (as the
+long-only stock engine does); and the execution constraints at the next open (whether a key has a bar there, Rule
+201's test (B)) are outside G0 by the card's design.
 """
 from __future__ import annotations
 
 import copy
 import dataclasses
 import hashlib
+import inspect
 import json
 import math
 from collections.abc import Mapping
@@ -88,7 +87,8 @@ G0_MAX_FAILURES = 10                            # stop testing after this many: 
 TIER = "T2/T3 backtest, pre-lockbox data only"
 SPREADS_SNAPSHOT = stock_runner.SPREADS_SNAPSHOT
 TRIAL_KEYS = ("mean_excess_annual", "sharpe", "t_hac", "sr_daily", "trades", "first", "last")
-EXEMPT = ("sessions", "keys", "U", "rank", "sector", "month_ranks")     # known in advance: never corrupted by G0
+EXEMPT = ("sessions", "keys", "U", "rank", "sector", "month_ranks", "meta")   # never corrupted by G0 (known in
+#                                                                                advance, or not data)
 EVENT_FIELDS = ("split", "dividend", "spin_value")
 RETURN_FIELDS = ("night", "day")
 VOLUME_FIELDS = ("V", "volume")
@@ -439,16 +439,34 @@ def _decision_change(base: dict, got: dict, d: int, sessions) -> str | None:
     return None
 
 
-def look_ahead(stack, data, decisions: dict, night: np.ndarray, day: np.ndarray, start: int, end: int,
-               points: list[int] | None = None, modes=G0_MODES, seed: int = G0_SEED) -> dict:
-    """G0, the scramble test on the daily path (module docstring). Returns {ok, dates_tested, failures, ...}."""
+def stack_decisions(stack, data, start: int | None = None) -> dict:
+    """stack.decisions(data), asked for the window from `start` (S*) when the stack takes it (builder A's
+    decisions(data, start=None) returns exactly the decisions held in the window); on corrupted data this keeps the
+    window the baseline's even where the corruption would move the stack's own S*."""
+    try:
+        takes_start = "start" in inspect.signature(stack.decisions).parameters
+    except (TypeError, ValueError):
+        takes_start = False
+    if takes_start and start is not None:
+        return stack.decisions(data, start=int(start))
+    return stack.decisions(data)
+
+
+def _arrays(x) -> list:
+    return [np.asarray(v, dtype=float) for v in x] if isinstance(x, (tuple, list)) else [np.asarray(x, dtype=float)]
+
+
+def look_ahead(stack, data, decisions: dict, start: int, end: int, points: list[int] | None = None, modes=G0_MODES,
+               seed: int = G0_SEED) -> dict:
+    """G0, the scramble test on the daily path (module docstring): decisions() and targets() up to each tested point,
+    never held_weights. Returns {ok, dates_tested, failures, ...}."""
     sessions = pd.DatetimeIndex(data.sessions)
     D, K = len(sessions), len(data.keys)
     pts = g0_points(decisions, sessions, start, end, seed=seed) if points is None else sorted(set(points))
     sleeves = list(stack.sleeve_ids)
     betas = stack.betas(data)
-    has = np.asarray(data.has_bar, dtype=bool)
-    last_bar = np.maximum.accumulate(np.where(has, np.arange(D)[:, None], -1), axis=0)
+    has_targets = callable(getattr(stack, "targets", None))
+    base_targets = _arrays(stack.targets(data, decisions)) if has_targets else []
     rng = np.random.default_rng(seed)
     failures: list[str] = []
     tested = 0
@@ -456,16 +474,15 @@ def look_ahead(stack, data, decisions: dict, night: np.ndarray, day: np.ndarray,
         if len(failures) >= G0_MAX_FAILURES:
             break
         tested += 1
+        upto = min(d + 1, D - 1)                         # the next open is the last whose target the point decides
         base_t = sleeve_targets(decisions, betas, sleeves, d + 1, K)
-        cut = np.where(has[d], d, last_bar[d])          # compare a key's weights up to here (module docstring)
-        keep = np.arange(d + 1)[:, None] <= cut[None, :]
         for mode in modes:
             where = f"{mode} after the close of {sessions[d].date()}"
             spoiled = corrupt(data, d, mode, rng)
             try:
-                dec2 = stack.decisions(spoiled)
+                dec2 = stack_decisions(stack, spoiled, start)
                 betas2 = stack.betas(spoiled)
-                n2, d2 = held(stack, spoiled, dec2, start)
+                targets2 = _arrays(stack.targets(spoiled, dec2)) if has_targets else []
             except Exception as exc:  # noqa: BLE001 - what stops the stack here would stop it live
                 failures.append(f"{where}: the stack failed with {type(exc).__name__}: {exc}"[:300])
                 continue
@@ -481,21 +498,27 @@ def look_ahead(stack, data, decisions: dict, night: np.ndarray, day: np.ndarray,
                     if not _same(w, got[s]):
                         problem = f"the target weights in force from the next open changed ({s})"
                         break
-            if problem is None:
-                for name, a0, a1 in (("night", night, n2), ("day", day, d2)):
-                    x0, x1 = a0[:d + 1], a1[:d + 1]
-                    bad = keep & ~np.isclose(x0, x1, rtol=0.0, atol=1e-12, equal_nan=True)
-                    if bad.any():
-                        t, k = (int(v[0]) for v in np.nonzero(bad))
-                        problem = (f"the held {name} weight of {data.keys[k]} on {sessions[t].date()} changed "
-                                   f"({x0[t, k]:.6g} to {x1[t, k]:.6g})")
+            if problem is None and has_targets:
+                if len(targets2) != len(base_targets):
+                    problem = "targets() changed shape"
+                for x0, x1 in zip(base_targets, targets2):
+                    if problem is not None:
                         break
+                    if x0.shape != x1.shape:
+                        problem = f"targets() changed shape from {x0.shape} to {x1.shape}"
+                        break
+                    bad = ~np.isclose(x0[:upto + 1], x1[:upto + 1], rtol=0.0, atol=1e-12, equal_nan=True)
+                    if bad.any():
+                        t, k = (int(v[0]) for v in np.nonzero(bad.reshape(bad.shape[0], -1)))
+                        problem = (f"targets() at the open of {sessions[t].date()} changed "
+                                   f"(key {data.keys[k] if bad.ndim == 2 else k})")
             if problem is not None:
                 failures.append(f"{where}: {problem}")
     return {"ok": not failures, "dates_tested": int(tested), "points": int(len(pts)), "modes": list(modes),
-            "failures": failures, "seed": int(seed),
-            "checks": "decisions and betas to the point; each sleeve's targets in force from the next open and their "
-                      "netted sum; held weights to the point (a key without a bar at the point: to its last bar)"}
+            "failures": failures, "seed": int(seed), "targets_compared": bool(has_targets),
+            "checks": "decisions() (legs, choice sets, sessions, cash) and betas up to the point; targets() up to the "
+                      "next open; each sleeve's R5 targets in force from the next open; never held_weights (R9 reads "
+                      "ahead by design)"}
 
 
 # ====================================================================================================== the sleeves
@@ -565,10 +588,10 @@ def run_prelock(hyp_id: str, rerun: bool = False) -> dict:
                       data_fingerprint=fp, code_sha=code_sha, card_sha=card.sha())
 
         # the baseline: held weights, R8's costs, G0, the twins, doubled costs; a trial as soon as they exist
-        decisions = stack.decisions(data)
+        decisions = stack_decisions(stack, data, start)
         nw, dw = held(stack, data, decisions, start)
         res = run_ls(nw, dw, data, costs, start, end)
-        leak = look_ahead(stack, data, decisions, nw, dw, start, end)
+        leak = look_ahead(stack, data, decisions, start, end)
         twins = twin_test(stack, data, decisions, start, end, costs, res.mean, n=tw["n"], seed=tw["seed"])
         stress = run_ls(nw, dw, data, costs.scaled(gates.COST_STRESS), start, end)
         m = metrics(res)
@@ -591,7 +614,7 @@ def run_prelock(hyp_id: str, rerun: bool = False) -> dict:
         # the neighbours, on the same data and window; each a trial as soon as its numbers exist
         ev["neighbours"] = []
         for nb, st in neighbours:
-            nd = st.decisions(data)
+            nd = stack_decisions(st, data, start)
             n_nw, n_dw = held(st, data, nd, start)
             r2 = run_ls(n_nw, n_dw, data, costs, start, end)
             x2 = r2.daily_excess.to_numpy(dtype=float)

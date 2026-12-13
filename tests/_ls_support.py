@@ -310,7 +310,15 @@ class StubStack:
             return -np.asarray(data.rank[d], dtype=float)
         return past
 
-    def decisions(self, data) -> dict:
+    def decisions(self, data, start=None) -> dict:
+        """The decisions held in the window from `start` (default S*): until after it, trade inside the data (as
+        builder A's LSStockStack.decisions)."""
+        full = self._all_decisions(data)
+        start = self.score_start(data) if start is None else int(start)
+        D = len(data.sessions)
+        return {s: [d for d in decs if d.until > start and d.trade <= D - 1] for s, decs in full.items()}
+
+    def _all_decisions(self, data) -> dict:
         key = ("decisions", id(data))
         if key in self._cache and self._cache[key][0] is data:
             return self._cache[key][1]
@@ -376,13 +384,13 @@ class StubStack:
         return out
 
     def score_start(self, data) -> int:
-        firsts = [decs[0].decide for decs in self.decisions(data).values() if decs]
+        firsts = [decs[0].decide for decs in self._all_decisions(data).values() if decs]
         return max(firsts) + 1
 
     # ---------------------------------------------------------------------------------------------- R5, R7, R9
-    def held_weights(self, data, decisions=None, start=None):
-        decisions = self.decisions(data) if decisions is None else decisions
-        start = self.score_start(data) if start is None else int(start)
+    def _weights(self, data, decisions, stops: bool) -> np.ndarray:
+        """D x K: each session's netted target at its open (R5's sizing at equal shares, each key's latest beta at or
+        before the decision); with stops, R9's zeroing from a stopped stock's ending until each sleeve's next trade."""
         sessions = pd.DatetimeIndex(data.sessions)
         D, K = len(sessions), len(data.keys)
         betas = self.betas(data)
@@ -393,12 +401,10 @@ class StubStack:
         where = {d: i for i, d in enumerate(beta_days)}
         sleeves = [s for s in self.sleeve_ids if s in decisions]
         share = 1.0 / max(len(self.sleeve_ids), 1)
-        has = np.asarray(data.has_bar, dtype=bool)
-        mk = ls_engine.build_market(data)
         stopped = {}                       # k -> L for every stop
-        for L, k, _kind in mk.stops:
-            stopped.setdefault(k, []).append(L)
-        # each sleeve's weight per key in force at each session's open (R5), zeroed after a stop until its next trade
+        if stops:
+            for L, k, _kind in ls_engine.build_market(data).stops:
+                stopped.setdefault(k, []).append(L)
         W = np.zeros((D, K))
         for s in sleeves:
             for dec in decisions[s]:
@@ -423,6 +429,23 @@ class StubStack:
                         if a <= Lk + 1 < z:
                             w_rows[rows >= Lk + 1, k] = 0.0
                 W[a:z] += share * w_rows
+        if self.params["peek"] == "targets":                 # the cheat: each target leans on the next close
+            C = np.nan_to_num(np.asarray(data.C, dtype=float))
+            W[:-1, 0] += 1e-9 * C[1:, 0]
+        return W
+
+    def targets(self, data, decisions=None) -> np.ndarray:
+        """The pre-band signed targets in force at each session's open (no R7 execution, no R9)."""
+        return self._weights(data, self.decisions(data) if decisions is None else decisions, stops=False)
+
+    def held_weights(self, data, decisions=None, start=None):
+        decisions = self.decisions(data) if decisions is None else decisions
+        start = self.score_start(data) if start is None else int(start)
+        sessions = pd.DatetimeIndex(data.sessions)
+        D, K = len(sessions), len(data.keys)
+        has = np.asarray(data.has_bar, dtype=bool)
+        mk = ls_engine.build_market(data)
+        W = self._weights(data, decisions, stops=True)
         night = np.zeros((D, K))
         day = np.zeros((D, K))
         band = float(self.params["band"])

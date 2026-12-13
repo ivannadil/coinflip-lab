@@ -70,21 +70,20 @@ stack (`tests/_ls_support.py`). No `.env` was read, no network was used, and bui
 
 ### The runner
 
-17. **G0 checks both the card's and the contract's versions.** The card checks each sleeve's target weights in force
-    from the next open and their netted sum; the contract checks the held weights up to the point. At each point d I
+17. **G0 compares decisions() and targets(), never held_weights** (the lead's ruling of 2026-12-12, which replaces my
+    first build's extra check of held weights). R9 ends a holding at its last close once a key has had no bar for 5
+    sessions in a row, so held weights read up to 5 sessions ahead by the conventions' own design. At each point d I
     require, under all three corruptions:
-    - every decision made at or before d (session, trade, until, choice set, legs, cash) and every beta at a decision
-      session at or before d unchanged;
-    - each sleeve's R5 targets in force at d+1, and their netted sum at equal shares, unchanged;
-    - the held weights up to and including day[d] unchanged, **except** for a key without a bar on d: from the night
-      after its last bar. That exception is the stopped-trading rule itself, which looks 5 sessions ahead by design.
-      Blanking the future makes a halted stock look stopped, and its holding then ends at its last close. Without the
-      exception an honest stack fails G0 (a test shows it).
+    - every decision made at or before d unchanged: legs, choice set, sessions and cash flag. The stack is asked for
+      the baseline's window (`decisions(data, start=S*)` when it takes `start`), so a corruption cannot move the
+      window by moving the stack's own S*;
+    - every beta at a decision session at or before d unchanged;
+    - `targets()` (the pre-band signed targets) unchanged at every open up to and including d+1, the next open;
+    - each sleeve's own R5 targets in force from the next open unchanged (the card's "each sleeve's target weights").
 
-    If the lead reads the card strictly, the third check can be dropped; the first two are exactly the card's.
-    One coupling is not excepted: R7's cap (step 2) links keys when the book's gross exceeds 1, so a "stop" revealed by
-    the corruption could in principle move another key's held weight through the cap. The card expects the netted gross
-    well under 1, so the cap should not bind; a failure would name the key and the date.
+    A test shows a stack whose held weights read tomorrow's bar passes G0 (execution is outside it by the card's
+    design), that G0 never calls `held_weights`, and that a halt which blanking turns into a "stop" changes the held
+    weights but not the targets. `targets()` must therefore not apply R9 itself.
 18. **G0's points and corruptions.**
     - Points: every `decide` session whose position is held in the window, 12 random sessions of the window
       (`default_rng(5)`), and the last session.
@@ -93,12 +92,9 @@ stack (`tests/_ls_support.py`). No `.env` was read, no network was used, and bui
         0 <-> 0.5; `has_bar` unchanged;
       - blank: NaN, volumes 0, `has_bar` false;
       - thin: a random half of the later sessions blanked for every key and fund together, the rest scrambled.
-    - Every field is corrupted, any extra array field included, except `sessions`, `keys`, `U`, `rank`, `sector` and
-      `month_ranks`. Integer arrays are left alone.
+    - Every field is corrupted, any extra array field included, except `sessions`, `keys`, `U`, `rank`, `sector`,
+      `month_ranks` and builder A's `meta`. Integer arrays are left alone.
     - G0 stops after 10 failures.
-    - **Limit:** a peek inside the held weights' execution (for example reading tomorrow's bar) shows only at a point
-      that is a trade session. The card's points are decision closes; only the 12 random points can land on trade days.
-      A test shows the check catches such a peek at a trade-session point.
 19. **G0 creates about 990 new data objects.** `decisions()`, `betas()` and `held_weights()` must recompute for each.
     A cache keyed by `id(data)` without an identity check could return stale results after an id is reused.
 20. **G3.** p = (1 + the twins whose mean daily net excess return is at or above the stack's) / (n + 1), with n and the
@@ -167,11 +163,14 @@ stack (`tests/_ls_support.py`). No `.env` was read, no network was used, and bui
   2. `runner.render_markdown` sends only `engine: "stocks"` reports to their own page. `runner.run_fdr` (G10) re-renders
      the H043 page with the fund page. It does not fail: the report carries every key the fund page reads. Send
      `stocks_ls` to `ls_runner.render_markdown` for the long-short page.
-- **What I need from builder A's API**, beyond the contract's names:
+- **What I use of builder A's API** (as the lead described it; I have not read A's branch):
+  - `decisions(data, start=S*)`: the decisions held in the window. My runner and noise test always pass the baseline's
+    S* when the method takes `start` (`ls_runner.stack_decisions`); the twins' spells cover exactly those decisions.
+  - `targets(data, decisions)`: compared by G0 up to each point (a D x K array, or a tuple of them, is accepted).
   - `held_weights(data, decisions, start=S*)` must accept twin decisions in which a leg key has no beta at a later
-    decision of its spell (the card's "latest earlier beta"), and cash decisions with empty legs;
-  - it must accept a decisions dict holding one sleeve, for `LSStockStack(**params, sleeves_used=[s])`;
-  - `betas(data)` returns betas keyed by `decide` session indices;
+    decision of its spell (the card's "latest earlier beta"), and cash decisions with empty legs.
+  - It must also accept a decisions dict holding one sleeve, for `LSStockStack(**params, sleeves_used=[s])`.
+  - `betas(data)` returns betas keyed by `decide` session indices.
   - `params` and `name` attributes; the stack object should pickle (for `workers > 1`).
 - **LSData fields the engine reads:** sessions, keys, O, C, night, day, split, dividend, spin_value, has_bar, U, rf,
   and `funds["SPY"]["adj_close"]` (G8). G0 corrupts every field but the known ones.
@@ -185,14 +184,17 @@ Measured on this Mac while the full test suite ran beside it:
   more with many gaps).
 - Twins: about 16 to 24 ms each, drawn 200 at a time (draws 2.4 to 3.8 s, decisions built about 0.9 s); one chance
   stack drawn alone about 0.6 s; the plan 0.03 to 0.06 s.
-- Noise test, projected in one process: about 26 s a chance stack, 1.4 hours for 200, if builder A's `held_weights`
-  takes 0.10 s; about 16 s and 0.9 hours at 0.05 s. `workers=4` would divide that by about four, memory permitting.
-- G0 in the counted run: about 330 points x 3 corruptions, each a full `decisions` + `betas` + `held_weights` on the
-  data. Its time is set by builder A's code.
+- Noise test, projected in one process with builder A's `held_weights` at about 0.03 s (the lead's figure): about 12 s
+  a chance stack (0.6 s to draw it, about 4 s for its 200 twins, 201 x (0.03 + 0.009) s for the runs), so about 40
+  minutes for 200. `workers=4` would divide that by about four, memory permitting.
+- G0 in the counted run: about 330 points x 3 corruptions, each a full `decisions` + `betas` + `targets` on the data.
+  Its time is set by builder A's code.
 
 ## Planted bugs (each put in, the tests run, then removed)
 
 27 bugs, one at a time; every one made a test fail. The file was restored after each, and the restore was checked.
+The four G0 rows were rerun after the lead's G0 ruling (two rows of the first pass tested the held-weight check, which
+no longer exists, and were replaced).
 
 | Bug | Caught by |
 |---|---|
@@ -216,8 +218,8 @@ Measured on this Mac while the full test suite ran beside it:
 | runner: a v1 card is accepted | `test_a_card_not_judged_by_gates_v2_or_of_another_kind_is_refused` |
 | G0: rf never corrupted | `test_g0_catches_a_stack_that_reads_the_next_close_or_the_next_bill_rate[rf]` |
 | G0: fund series never corrupted | `test_corrupt_spoils_every_later_value_but_the_known_ones` |
-| G0: no stopped-trading exception | `test_g0_leaves_out_what_the_stopped_trading_rule_itself_reads_ahead` |
-| G0: held weights not compared | `test_g0_catches_held_weights_that_read_the_next_days_bar` |
+| G0: targets() not compared | `test_g0_passes_an_honest_stack` (and `test_g0_catches_targets_that_read_the_next_close`) |
+| G0: decisions not asked for the baseline's window | `test_g0_asks_for_the_baseline_window` |
 | runner: twins ignore the card's seed | `test_the_twins_use_the_cards_seeds` |
 | the dispatch removed from `qlab research run` | `test_qlab_research_run_sends_only_long_short_cards_here` |
 | noise test: every n written as the official result | `test_a_trial_setting_writes_elsewhere_and_never_to_the_ledger` |
