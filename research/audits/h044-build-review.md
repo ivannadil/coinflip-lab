@@ -374,3 +374,33 @@ The file takes about 4 s. The three stored-data tests skip on a machine without 
 - The 200 chance rules' weights on the real window, for trade counts and presence only.
 - `research/reports/H011/prelock.json` and `H034/prelock.json`: the `sr_daily` of the six calendar_behavioural trials and
   H034's G9 text. These are other cards' results, used for G9's bar. The scratch scripts are not committed.
+
+## Resolution (2026-12-13, by the parent session, before the noise test and the counted run)
+
+Each finding was settled on branch `stack-3-build`. The card's Amendment 2 records the settlement.
+
+- **SHOULD FIX 1 (file before ledger row): fixed.** `h044_noise.run` records the ledger verdict row first and writes
+  `noise_test_h044.json` and `.md` after it, so the file the counted run waits for never stands without its row.
+  - The review's strict xfail `test_an_official_run_whose_ledger_row_fails_leaves_nothing_the_guard_accepts` is now a
+    plain test, and it passes.
+  - `test_the_official_file_is_written_before_the_ledger_row` pinned the old order. It is now
+    `test_the_ledger_row_is_recorded_before_the_official_file`.
+- **SHOULD FIX 2 (G9's spread): settled in writing; the rule is unchanged.**
+  - G9 stays the runner's own, as on every card.
+  - Amendment 2 item 1 corrects the card's stated bar, about 0.82 to 1.00 rather than 0.72, and its honest chance,
+    about 1% rather than 3%.
+  - The noise test keeps the earlier six trials' spread, which only makes chance rules pass more easily: the
+    calibration leans conservative, as this review says.
+- **SHOULD FIX 3 (rows reveal the card's mean): fixed.**
+  - Rows and saved rule files hold each gate's pass or fail only.
+  - `h044_noise.judge` returns the full gate rows, for tests only. The review's comparison with `run_prelock` now reads
+    the values through it.
+  - The review's strict xfail `test_the_noise_report_does_not_reveal_the_cards_own_mean` is now a plain test, and it
+    passes.
+- **SHOULD FIX 4 (wall-clock field): fixed.** The builder's resume test compares rows without `seconds`. The review's
+  demonstration of the wrong assertion is retired. Its companion
+  `test_a_re_scored_rules_row_differs_only_in_seconds` stays.
+- **NOTES:**
+  - The guard still reads the file alone. With item 1, the file comes only after its ledger row.
+  - The neighbours' zeroed weights are recorded in Amendment 1 item 1.
+  - The noise test and the counted run are run alone, back to back.

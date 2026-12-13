@@ -409,3 +409,26 @@ baseline's positions, window, costs, twins or gates. They are written here so th
 5. **Only a run that records its ledger row writes the official noise file.** `noise_test_h044.json`, the file the
    counted run waits for, comes only from an official run that also records its ledger verdict row. A direct call that
    does not record writes under another name. This closes a gap the builder found.
+
+## Amendment 2 (2026-12-13, after the independent build review, before any data run of this card)
+
+The review (`research/audits/h044-build-review.md`) found no blocker. Four findings are settled here.
+
+1. **G9's bar is higher than this card says, so the honest chance is about 1%, not 3%.**
+   - The counted run (`runner.run_prelock`) reads the family's spread of Sharpe ratios after it records the card's own
+     five trials, so the five are in that spread.
+   - With H011's and H034's recorded Sharpe ratios, the bar is about 0.82 a year if the neighbours fall at 80% to 110%
+     of the baseline, and about 1.00 if all five are equal (the review's arithmetic, `tests/test_h044_review.py`).
+   - The "about 0.72" written above came from the earlier six trials alone.
+   - The rule does not change: G9 is the runner's own, as on every card. Only the expectation does. At the published
+     size the strategy's Sharpe ratio is near 0.48, so G9 passes only a few times in a hundred.
+   - The noise test's G9 reads the earlier six only, so chance rules pass it more easily than the counted run would.
+     The calibration leans conservative.
+2. **The noise test keeps only pass or fail for each chance rule.**
+   - A chance rule's gate values (its mean, t, p and slices), kept beside its offsets in the report and the saved rule
+     files, would let least squares over the 200 rules recover this card's own mean before its counted run. One block
+     in seven of every chance rule is the card's own months.
+   - Rows and saved files now hold the gate passes only. `h044_noise.judge` gives the full gate rows to tests.
+3. **The ledger verdict row is recorded before the noise test's files are written,** so the file the counted run
+   waits for never stands without its row.
+4. **A builder's test that compared a wall-clock field is fixed.**

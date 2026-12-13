@@ -457,7 +457,8 @@ def test_each_chance_rule_is_judged_by_the_lab_gates_under_v2(lab, monkeypatch, 
         assert set(row["gates"]) == set(SIX) and row["gates"] == {g: judged[g] is True for g in SIX}
         assert row["gates"] == expected_gates(panel, row["c"], 40), row["c"]
         assert row["passed_all"] == all(row["gates"].values()) and row["zeroed_weights"] == 0
-        assert "with 9 trials in the family" in row["gate_values"]["G9"]
+        assert "gate_values" not in row                    # Amendment 2 item 2: passes only
+    assert out["g9_family"]["n_family"] == 9            # G9 counted with the family's 4 trials plus the card's 5
     if planted == 0:                                   # the positive control: the rule with the planted edge passes all six
         assert out["rows"][0]["passed_all"] is True
     assert out["passed_all"] == sum(r["passed_all"] for r in out["rows"])
@@ -482,8 +483,7 @@ def test_a_trial_setting_writes_its_own_name_and_never_to_the_ledger(lab):
     assert rep["limit"] == 0.05 and rep["window"] == {"first": "2001-08-27", "last": "2021-12-31", "sessions": 5120}
     # a row holds its rule, its gate passes and what its gate rows show; nothing else of it
     for row in rep["rows"]:
-        assert set(row) == {"c", "seed", "offsets", "gates", "gate_values", "passed_all", "zeroed_weights", "seconds"}
-        assert set(row["gate_values"]) == set(SIX) and all(isinstance(v, str) for v in row["gate_values"].values())
+        assert set(row) == {"c", "seed", "offsets", "gates", "passed_all", "zeroed_weights", "seconds"}   # Amendment 2
         assert row["seed"] == [44, row["c"]] and len(row["offsets"]) == 21
 
 
@@ -639,7 +639,9 @@ def test_a_stopped_run_resumes_where_it_stopped_and_never_mixes(lab, monkeypatch
     assert sorted(p.name for p in parts.iterdir()) == ["rule_000.json", "rule_001.json", "rule_002.json"]
     (parts / "rule_001.json").unlink()
     second = h044_noise.run(n=3, n_twins=30, out_dir=lab.out, verbose=False)
-    assert scored == [0, 1, 2, 1] and second["rows"] == first["rows"]
+    def timeless(rows):                                 # 'seconds' is wall-clock time (the review's SHOULD FIX 4)
+        return [{k: v for k, v in r.items() if k != "seconds"} for r in rows]
+    assert scored == [0, 1, 2, 1] and timeless(second["rows"]) == timeless(first["rows"])
     # a new trial in the card's family changes G9's inputs: the saved rules are refused
     add_trials([("H104", "calendar_behavioural", "baseline", {"sr_daily": 0.02})])
     with pytest.raises(PipelineError, match="ledger family"):

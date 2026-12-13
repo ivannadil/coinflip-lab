@@ -33,11 +33,14 @@ What it does.
 Output. A dict (and research/reports/<name>.json and .md): n, n_twins, the share of chance rules passing each gate
 (share_by_gate; pass_rate_by_gate holds the same, under the name the lab's other noise reports use), passed_all,
 share_all (also as false_pass_rate), limit, ok, official, run_at, code_sha, data_fingerprint, name, the setup, and rows:
-one row a chance rule, holding its offsets, its gate passes and the values its gate rows show, never another number of
-it. Official means n = 200 and n_twins = 2,000 (N_RULES, N_TWINS): name NAME, and, when `record` is true, one ledger
-verdict row (hyp_id NOISE-H044, stage noise_test, PASS or FAIL, the summary as its gates), never a trial: chance rules
-are not hypotheses, so they must not change the trial counts G9 reads. Running a finished official test again records
-nothing new. Any other setting writes noise_test_h044_n<n>_t<n_twins> and nothing to the ledger.
+one row a chance rule, holding its offsets and its gate passes, never a gate's value or any other number of it (card
+H044, Amendment 2 item 2: the values of 200 rules, one block in seven of which is the card's own months, would give away
+the card's own result before its counted run; `judge` gives the full gate rows to tests). Official means n = 200 and
+n_twins = 2,000 (N_RULES, N_TWINS) and a run that records (Amendment 1 item 5): name NAME and one ledger verdict row
+(hyp_id NOISE-H044, stage noise_test, PASS or FAIL, the summary as its gates), recorded before the files are written
+(Amendment 2 item 3), never a trial: chance rules are not hypotheses, so they must not change the trial counts G9 reads.
+Running a finished official test again records nothing new. The official setting without recording writes
+noise_test_h044_unrecorded; any other setting writes noise_test_h044_n<n>_t<n_twins>; neither writes to the ledger.
 
 Refusals (runner.PipelineError, before any work): always, a card H044 that is missing, not in CARD status or not a
 halloween_funds card; when the run would record, also an uncommitted card, uncommitted research code (as ls_noise
@@ -257,17 +260,26 @@ def evidence(strategy, ctx: Context) -> dict:
     return ev
 
 
-def score_rule(c: int, ctx: Context) -> dict:
-    """Chance rule c through the six gates read: its row (offsets, gate passes, the values the gate rows show)."""
-    t0 = time.time()
+def judge(c: int, ctx: Context) -> tuple[dict, int]:
+    """Chance rule c's six gate rows as gates.pre_lockbox_funds gives them (values included) and the engine's count of
+    zeroed weights. For tests and checks only: the noise test keeps only each gate's pass or fail (card H044,
+    Amendment 2 item 2), because the values of 200 rules, one block in seven of which is the card's own months, would
+    give away the card's own result before its counted run."""
     rule = ChanceRule(ctx.funds, c)
     ev = evidence(rule, ctx)
     g = {x["gate"]: x for x in gates.pre_lockbox_funds(ev, ctx.t_hurdle, gates_version=GATES_VERSION)}
+    return {code: g[code] for code in READ}, int(ev["zeroed_weights"])
+
+
+def score_rule(c: int, ctx: Context) -> dict:
+    """Chance rule c through the six gates read: its row (offsets and gate passes; never a gate's value, Amendment 2)."""
+    t0 = time.time()
+    c = _rule_index(c)
+    g, zeroed = judge(c, ctx)
     passed = {code: g[code]["passed"] is True for code in READ}
     return runner._clean({
-        "c": rule.c, "seed": [SEED, rule.c], "offsets": list(chance_offsets(ctx.panel.sessions, rule.c).values()),
-        "gates": passed, "gate_values": {code: g[code]["value"] for code in READ},
-        "passed_all": all(passed.values()), "zeroed_weights": int(ev["zeroed_weights"]),
+        "c": c, "seed": [SEED, c], "offsets": list(chance_offsets(ctx.panel.sessions, c).values()),
+        "gates": passed, "passed_all": all(passed.values()), "zeroed_weights": zeroed,
         "seconds": round(time.time() - t0, 2)})
 
 
@@ -392,9 +404,8 @@ def run(n: int = N_RULES, n_twins: int = N_TWINS, record: bool = True, out_dir: 
         "seconds": round(time.time() - started, 1),
         "seconds_per_rule": round(float(np.mean(seconds)), 3) if seconds else None}
     report = {**summary, "rows": ordered}
-    out_dir.mkdir(parents=True, exist_ok=True)
-    _write(out_dir / f"{name}.json", json.dumps(runner._clean(report), indent=1))
-    _write(out_dir / f"{name}.md", markdown(runner._clean(report)))
+    # Card H044, Amendment 2 item 3: the ledger verdict row is recorded before the files are written, so the file the
+    # counted run waits for (noise_test_h044.json) never stands without its row.
     if record:
         verdict = "PASS" if summary["ok"] else "FAIL"
         con = ledger.connect()
@@ -408,6 +419,9 @@ def run(n: int = N_RULES, n_twins: int = N_TWINS, record: bool = True, out_dir: 
                 ledger.record_verdict(con, HYP_ID, STAGE, verdict, [runner._clean(summary)])
         finally:
             con.close()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _write(out_dir / f"{name}.json", json.dumps(runner._clean(report), indent=1))
+    _write(out_dir / f"{name}.md", markdown(runner._clean(report)))
     return report
 
 

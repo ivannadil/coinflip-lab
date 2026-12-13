@@ -301,10 +301,11 @@ def test_the_noise_test_reads_g1_to_g5_exactly_as_the_counted_run(lab, monkeypat
     fam = h044_noise.Family(FAMILY, list(FAM6), 6, 6, "made up")
     ctx = h044_noise.Context(F5, panel, ["SPY", "EFA"], CostModel(), 2.0, 200, fam)
     row = h044_noise.score_rule(c, ctx)
+    judged, _ = h044_noise.judge(c, ctx)               # the values, which rows no longer keep (Amendment 2 item 2)
     for code in ("G1", "G2", "G3", "G4", "G5"):
         assert row["gates"][code] == (counted[code]["passed"] is True), code
-        assert row["gate_values"][code] == counted[code]["value"], code
-    assert "with 11 trials in the family" in row["gate_values"]["G9"] and "with 11 trials" in counted["G9"]["value"]
+        assert judged[code]["value"] == counted[code]["value"], code
+    assert "with 11 trials in the family" in judged["G9"]["value"] and "with 11 trials" in counted["G9"]["value"]
     if bonus:
         assert all(row["gates"][code] for code in ("G1", "G2", "G4"))   # the comparison covers passing gates too
 
@@ -318,9 +319,6 @@ def _official_in_miniature(monkeypatch, n=2, n_twins=20):
     return dict(n=n, n_twins=n_twins, verbose=False)
 
 
-@pytest.mark.xfail(strict=True, reason="SHOULD FIX 1: h044_noise.run writes noise_test_h044.json (ok true, official "
-                                       "true) before it records the ledger verdict row; when the row fails, the file "
-                                       "stays and check_h044_noise lets the counted run through")
 def test_an_official_run_whose_ledger_row_fails_leaves_nothing_the_guard_accepts(lab, monkeypatch):
     add_trials(FAM6)
     lab.use(seed=5, bonus_size=-0.002, held="all")       # every holding loses: no chance rule passes, so ok is true
@@ -336,9 +334,9 @@ def test_an_official_run_whose_ledger_row_fails_leaves_nothing_the_guard_accepts
         runner.check_h044_noise(lab.made["H044"])        # ... so the counted run must still wait
 
 
-def test_the_official_file_is_written_before_the_ledger_row(lab, monkeypatch):
-    """The order that SHOULD FIX 1 is about, pinned: at the moment record_verdict is called, noise_test_h044.json
-    already says ok and official."""
+def test_the_ledger_row_is_recorded_before_the_official_file(lab, monkeypatch):
+    """SHOULD FIX 1, fixed by Amendment 2 item 3: at the moment record_verdict is called, noise_test_h044.json does not
+    exist yet; after the run it says ok and official."""
     add_trials(FAM6)
     lab.use(seed=5, bonus_size=-0.002, held="all")
     kw = _official_in_miniature(monkeypatch)
@@ -352,7 +350,9 @@ def test_the_official_file_is_written_before_the_ledger_row(lab, monkeypatch):
     monkeypatch.setattr(h044_noise.ledger, "record_verdict", spy)
     out = h044_noise.run(**kw)
     assert out["official"] is True and out["ok"] is True
-    assert seen["file"]["ok"] is True and seen["file"]["official"] is True
+    assert seen["file"] is None
+    after = json.loads((lab.reports / "noise_test_h044.json").read_text())
+    assert after["ok"] is True and after["official"] is True
 
 
 def test_the_guard_reads_the_file_alone(lab):
@@ -400,10 +400,6 @@ def _recover_card_mean(rows, panel) -> float | None:
     return float(sum(coef[b * 7] for b in range(nb)) - base_cost)
 
 
-@pytest.mark.xfail(strict=True, reason="SHOULD FIX 3: each row (and each saved rule file) keeps its gate rows' values "
-                                       "(mean, t, p, development and validation means, DSR) beside its offsets; one "
-                                       "block in seven of every chance rule is the card's own months, so least "
-                                       "squares over the rows recovers the card's own mean before its counted run")
 def test_the_noise_report_does_not_reveal_the_cards_own_mean(lab):
     lab.use(seed=21, start="2001-08-27", end=SHORT_END)
     out_dir = lab.tmp / "out"
@@ -461,15 +457,8 @@ def _resume_twice(lab, monkeypatch, out_dir):
     return first, second
 
 
-@pytest.mark.xfail(strict=True, reason="SHOULD FIX 4: tests/test_h044_build.py::test_a_stopped_run_resumes_where_it_"
-                                       "stopped_and_never_mixes asserts second['rows'] == first['rows'], but a "
-                                       "re-scored rule's row carries its own wall-clock 'seconds' (it failed 3 of 6 "
-                                       "runs in the review)")
-def test_a_re_scored_rules_row_equals_its_first_scoring(lab, monkeypatch):
-    first, second = _resume_twice(lab, monkeypatch, lab.tmp / "out")
-    assert second["rows"] == first["rows"]
-
-
+# SHOULD FIX 4 (the builder's resume test compared wall-clock 'seconds') is fixed in tests/test_h044_build.py;
+# the review's demonstration of the wrong assertion is retired with it.
 def test_a_re_scored_rules_row_differs_only_in_seconds(lab, monkeypatch):
     first, second = _resume_twice(lab, monkeypatch, lab.tmp / "out")
     strip = [[{k: v for k, v in r.items() if k != "seconds"} for r in out["rows"]] for out in (first, second)]
