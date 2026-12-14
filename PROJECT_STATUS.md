@@ -1,6 +1,13 @@
 # Project status
 
-Last updated: 2026-12-13, about 10:15 Pacific, by the parent session. **Stack 3 (H044, the Halloween effect on five
+Last updated: 2026-12-14, about 15:45 Pacific, by the parent session. **The stack bot (card H043, Stack 2's long-short
+stock stack; SHADOW, UNPROVEN, paper only) is merged into this folder and switched on** (ef438dd merged at 15:19:57,
+faef669 switched on at 15:34:49; 4,529 tests passed first; the ticks after both exited 0). Its first run is after the
+close of Tuesday 12-15 (due 13:17 Pacific), and the evening review copies its one line into that evening's note. D09's
+first paper day was clean (every phase, CHECK, the paper book equal to the shadow book); the Alpaca paper mirror's two
+closing-auction buys expired unfilled at Alpaca, which the paper spec expects (A6). See "2026-12-14" below.
+
+Before that: 2026-12-13, about 10:15 Pacific, by the parent session. **Stack 3 (H044, the Halloween effect on five
 equity funds) was chosen by a written score, carded before any data run, built, tested blind, reviewed and run once:
 REJECTED (G3, G9).** It made +7.20% a year over cash after costs (Sharpe 0.51), but beat only 92% of the same
 six-month holdings shifted in time (twins p 0.077), and its deflated Sharpe ratio was 0.74 against 0.95. Stack 3 stops.
@@ -630,6 +637,48 @@ HONEST chance of passing the lab's gates", chosen before any return is computed.
 - **Pushed to GitHub** on his "Yes, push" (about 10:14 Pacific). It covered the 36 commits from b803e40 to b28f799,
   plus this note, as a fast-forward of main only (`research/drafts/stack-3/APPROVED.md`). GitHub main = 84e7dd9.
 
+## 2026-12-14: the stack bot merged and switched on; D09's first paper day
+
+On the owner's request of 2026-12-12 ("BUILD IT AS A REAL SHADOW BOT, WHATEVER THE TEST SAYS";
+`research/drafts/stack-2/APPROVED.md`) and the merge rule of `research/drafts/stack-2/BOT-SPEC-DECISIONS.md` item 7
+(Monday after 14:30 Pacific, after D09's first paper CHECK, no bot lock held, no tick running).
+- **D09's first paper day (read first, 14:36 Pacific).**
+  - All five phases DONE; CHECK clean; "Paper book against the shadow book: matched on 1 of 1"; 11 clean sessions in
+    a row.
+  - Orders at the close, all filled in the lab's simulator: buy TTWO and URI, sell SNDK. Equity $9,494.22 (control
+    $9,632.74).
+  - The Alpaca paper mirror sent its two buys (11 TTWO, 2 URI). Both expired unfilled at Alpaca. Paper `cls` orders can
+    do that (the paper spec's A6), so the mirror reports it without a warning. The lab's own paper book is the record.
+- **Rebase.** `stack-2-bot-int` (11 commits) onto main 4ae900f, which holds B037 and Stack 3. Only `qlab/cli.py` is
+  touched by both, in different places; no conflict. Head ef438dd; the bot's fingerprint is unchanged
+  (8b8a12fbec213b0b), and so is the card's sha256 (1024699a...).
+- **Tests on ef438dd** (in its worktree), all 89 test files in two runs: 4,529 tests, 0 failed, 0 errors, 9 skipped or
+  expected failures. The bot, H044, tick and CLI files gave 1,280; the rest gave 3,249.
+- **Merge.** Fast-forward 4ae900f..ef438dd at 15:19:57 Pacific. It held the tick's, the stock bot's and the options
+  bot's locks for 0.09 s, with no bot process running. The next tick (15:20:26) exited 0 with an empty error log; the
+  bot, still off, created nothing.
+- **Switched on** (faef669, fast-forwarded at 15:34:49 the same way): `enabled: true` in `config/stackbot.yaml`.
+  - `test_the_shipped_config_is_sealed_to_this_code_and_card` no longer pins the operator's switch. It still checks
+    the seal, the card's sha256, the start, the capital and the control seed, and it reads a config moved aside to
+    `stackbot.yaml.off` (D09's lesson of ca029fd: tests must not depend on the switch).
+  - The stack bot and tick tests with the switch on: 277 passed, 0 failed.
+  - `qlab stackbot status --line`: "Stack 2 [SHADOW, UNPROVEN]: not started; its first run is after the close of
+    2026-12-15." The full status: config enabled, card sha ok, rules unchanged since sealed. The kill levels come from
+    H043's counted run (one-year drawdown: 4.4% at the 95% level, 5.5% at the 99% level). They enter the bot's ledger
+    at its first booked session; until then the status says "not set".
+- **The evening review.** Step 7 of `prompts/evening-review.md` came with the merge. The task's `SKILL.md` got the four
+  edits of `EVENING-STEP.md` part C with the app's tool at 15:35: five read-only commands, only `stackbot status
+  --line` among the stack bot's commands, and a 290-word cap. It now equals `research/drafts/stack-2/EVENING-SKILL-NEW.md`.
+- **What happens next.**
+  - Tuesday 12-15: the first run, due 16:17 New York (13:17 Pacific), takes the decisions in force and queues both
+    books. The evening review at about 13:25 Pacific copies its line.
+  - Wednesday 12-16: the first fills, at the open.
+  - Stop: `mv config/stackbot.yaml config/stackbot.yaml.off`. Its rules never change for live results.
+- **Unchanged:** D09 (rule code unchanged, fingerprint 60019a4486f13fcd), the options bot, the fund bots and every
+  schedule. Only the evening review's task text changed, as his request asked.
+- **Not pushed:** with this write-up, local main is 14 commits ahead of GitHub (84e7dd9): the 4ae900f status fix, the
+  bot's 11 rebased commits, the switch-on and this write-up.
+
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
@@ -675,7 +724,17 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
     data the lab holds. What would open new ground, each download on your yes only:
     - **Longer stock history** (the biggest lever): a US history before 2016 that keeps companies that later failed or
       left the index. No free source is known; university databases have it under academic-use terms, which you would
-      need to check first.
+      need to check first. Compared source by source on 2026-12-13 (nothing bought or downloaded):
+      `~/Desktop/Claude/coinflip-lab/data-sources/pre-2016-stock-history.md`. The cheapest usable one is Sharadar's
+      prices with full history ($299 a year, from 1997-12-31; its licence limits what Claude may see, so scripts would
+      read the files). CRSP through Berkeley's WRDS is free but academic-only, and AI use needs written approval first.
+00h. **The stack bot (new, 2026-12-14).** Shadow, UNPROVEN, paper only; first run after the close of Tuesday 12-15.
+    - Nothing to do for it to run. To stop it, move `config/stackbot.yaml` aside (`docs/STACK-BOT.md` section 10).
+    - Optional: its ledger (`var/stackbot/state.db`) is not in the nightly backup yet. Adding it is a small change to
+      the backup and needs your yes.
+    - Paper status, like D09 (`research/drafts/stack-2/BOT-SPEC.md` section 20): ten clean sessions in a row that
+      include a month-end decision (about mid-January at the earliest), a paper-stage build with opening-auction and
+      short orders, and your yes. An Alpaca mirror would need its own paper account of roughly $1M to $5M.
     - **Two small SEC data sets:** XBRL company figures (shares outstanding, stock pay, buybacks; about 100 to 150 MB
       for 2016-2026, an estimate) and the insider-transaction files (about 350 MB). They would allow two contested ideas;
       not recommended now.
@@ -731,7 +790,14 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
 ## Next (for the next working session)
 
-0c. **D09's first paper week (from Monday 2026-12-14, its first selling day).** After the day's CHECK (about 13:50
+0d. **The stack bot's first runs (from Tuesday 2026-12-15).** After Tuesday's run (due 13:17 Pacific) read `qlab
+    stackbot status`: each sleeve's decision, the queue for Wednesday's open, the data line (stocks with a bar, signal
+    funds 15 of 15, ^IRX) and the self-checks. Wednesday's open brings the first fills, booked after that day's close.
+    The first month-end decision is 12-31. A missed or failed run is a bug for a reviewed change; its rules never change
+    because of its results.
+
+0c. **D09's first paper week (from Monday 2026-12-14, its first selling day).** Monday 12-14 was clean (see
+    "2026-12-14"). After the day's CHECK (about 13:50
     Pacific) read `qlab stockbot status`: `stage PAPER since 2026-12-14`, the line "Paper book against the shadow book:
     matched on N of N", the mirror's line, and the day's messages and alerts. A parity error is an ERROR, ends the paper
     stage by itself, and is a bug to fix in a reviewed change, never a reason to touch the rule. Mirror problems are

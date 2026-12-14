@@ -1157,3 +1157,22 @@ ledger stays at 236 counted trials, 8 looks).
   - The seasonal tilt showed at about its published size: a Sharpe of 0.51 against the 0.48 the card expected.
   - Twenty seasons cannot tell it from a lucky six-month window, and its Sharpe is far below what G9 asks.
   - Stack 3 stops by its Tombstone: no second Halloween card, no lockbox look. H016's idea is closed by this verdict.
+
+## 2026-12-14 (afternoon): the stack bot merged and switched on (an engineering note; no research run)
+
+- **Why now.** The owner asked on 2026-12-12 for Stack 2's shadow bot "WHATEVER THE TEST SAYS", merged only with no
+  tick running and never 12:20-14:00 Pacific (`research/drafts/stack-2/APPROVED.md`). The bot's spec put the merge
+  after D09's first paper CHECK (BOT-SPEC-DECISIONS item 7).
+- **D09's first paper day was read first** and was clean: every phase, CHECK, the paper book equal to the shadow book,
+  11 clean sessions in a row. The Alpaca paper mirror's two closing-auction buys expired unfilled at Alpaca, which the
+  paper spec expects of paper `cls` orders (A6). They are reported, not warned about; the lab's own book is the record.
+- **The merge.** `stack-2-bot-int` was rebased onto 4ae900f (B037 and Stack 3; no conflict), giving ef438dd. All 89
+  test files passed there: 4,529 tests, 0 failed. Main was fast-forwarded at 15:19:57 Pacific holding the bots' locks
+  (0.09 s); the next tick exited 0.
+- **Switched on** (faef669, 15:34:49): `enabled: true`, plus one test that no longer pins the operator's switch
+  (277 bot and tick tests passed with the switch on). Fingerprint 8b8a12fbec213b0b and the card's sha256 are unchanged.
+  The evening review's task text got its four prepared edits, so its note carries the bot's one line.
+- **What it is and is not.** A pretend $10,000 long-short book on H043's frozen rules beside a coin-flip control,
+  labelled UNPROVEN because H043 was rejected (-0.49% a year after costs, twins p 0.363). Its live results are forward
+  evidence only; nothing in its rules changes because of them. First run after the close of 2026-12-15; first fills at
+  the open of 2026-12-16.
