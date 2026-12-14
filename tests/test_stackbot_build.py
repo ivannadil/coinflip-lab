@@ -170,9 +170,11 @@ def test_b5_and_b6_daylight_time_and_the_latest_due_session():
 # =====================================================================================================================
 # the configuration
 # =====================================================================================================================
-def test_the_shipped_config_is_switched_off_and_sealed_to_this_code_and_card():
-    c = C.load(ROOT / "config" / "stackbot.yaml")
-    assert c.enabled is False                                               # the lead switches it on after the merge
+def test_the_shipped_config_is_sealed_to_this_code_and_card():
+    # The switch is the operator's, so this test does not pin it: built off, switched on by the lead on 2026-12-14
+    # after the merge checks. A bot stopped the documented way (stackbot.yaml moved to stackbot.yaml.off) is read there.
+    c = C.load(ROOT / "config" / "stackbot.yaml") or C.load(ROOT / "config" / "stackbot.yaml.off")
+    assert c is not None and isinstance(c.enabled, bool)
     assert c.start == pd.Timestamp("2026-12-15") and c.capital == 10000.0 and c.control_seed == (43, 3)
     assert c.card_sha256 == C.card_sha256(CARD) and c.fingerprint == FP.behaviour_sha(dict(PARAMS))
     assert C.problems(c) == []

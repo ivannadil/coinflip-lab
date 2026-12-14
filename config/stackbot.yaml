@@ -5,7 +5,9 @@
 # results. Stop: mv config/stackbot.yaml config/stackbot.yaml.off (put it back to resume; missed decisions are never
 # made late).
 # Built switched off: the lead switches it on (enabled: true) after the merge checks (BOT-SPEC-DECISIONS item 7).
-enabled: false
+# Switched on 2026-12-14 after the merge checks (merged 15:19:57 Pacific; the next tick exited 0), on the owner's
+# request of 2026-12-12 (research/drafts/stack-2/APPROVED.md). Its first run is after the close of 2026-12-15.
+enabled: true
 card: H043
 card_path: research/hypotheses/H043-long-short-stock-stack.md
 card_sha256: 1024699afda4aac77764856cda5b0d03f164c17e7373fc2355d80ce6ce36ae22   # the card as amended (Amendments 1 and 2, 953c224 and 5eb4f69)
