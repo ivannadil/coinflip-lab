@@ -73,3 +73,11 @@ What this covers, as read by the lead:
 - So the inclusion rule gains a live-data criterion before any result. Every input a signal reads must be kept
   current by feeds the running bots already use, with no new daily download.
 - SE04 (late against predicted earnings date) and SE12 (8-K filing intensity) are out. No new download is needed.
+
+## The push of 2026-12-14 (answered, about 15:57 Pacific)
+- After the stack bot was merged and switched on, asked in the next-step box: "Push the 14 lab commits to GitHub?"
+- His answer: **"Yes, push"**.
+- It covers main only, as a fast-forward from 84e7dd9: the 4ae900f status fix, the stack bot's 11 commits (rebased
+  onto 4ae900f), the switch-on (faef669), the write-up (d0c51f6) and this note. The bot's other branches stay local.
+- Checked before the push: a clean tree; GitHub's main still 84e7dd9; all commits by the usual author; no AI credit;
+  no keys, webhooks, tokens or emails in the added lines; nothing under var/, data/cache or .env.

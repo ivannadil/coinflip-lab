@@ -676,8 +676,9 @@ On the owner's request of 2026-12-12 ("BUILD IT AS A REAL SHADOW BOT, WHATEVER T
   - Stop: `mv config/stackbot.yaml config/stackbot.yaml.off`. Its rules never change for live results.
 - **Unchanged:** D09 (rule code unchanged, fingerprint 60019a4486f13fcd), the options bot, the fund bots and every
   schedule. Only the evening review's task text changed, as his request asked.
-- **Not pushed:** with this write-up, local main is 14 commits ahead of GitHub (84e7dd9): the 4ae900f status fix, the
-  bot's 11 rebased commits, the switch-on and this write-up.
+- **Pushed** on his "Yes, push" (about 15:57 Pacific; `research/drafts/stack-2/APPROVED.md`): main from 84e7dd9 as a
+  fast-forward, with the 4ae900f status fix, the bot's 11 rebased commits, the switch-on, this write-up and the note of
+  his yes. The bot's other branches stay local.
 
 ## Needs you
 
