@@ -1176,3 +1176,56 @@ ledger stays at 236 counted trials, 8 looks).
   labelled UNPROVEN because H043 was rejected (-0.49% a year after costs, twins p 0.363). Its live results are forward
   evidence only; nothing in its rules changes because of them. First run after the close of 2026-12-15; first fills at
   the open of 2026-12-16.
+
+## 2026-12-16: the research loop audited (read-only; no research run, no trial)
+
+- **Why.** The owner asked for the loop to learn from each week, not only test new ideas, without loosening any gate.
+  His words are in `research/drafts/loop-v2/README.md`. The work used a backup copy of the ledger (10:15 Pacific); no
+  strategy was run and nothing live was touched.
+- **The record.** 75 ideas, 251 counted trials and 8 lockbox looks. 67 failed; H004 and H007 passed everything.
+- **Why the 67 failed.** Each card was put in the first group whose question it fails, in a fixed order written before
+  counting (`FAILURES.md`):
+
+  | Why it failed | Cards |
+  |---|---:|
+  | No better than its coin-flip twins | 28 |
+  | No edge even before costs | 23 |
+  | Too little data to reach its t hurdle | 8 |
+  | Costs | 6 |
+  | Market exposure | 1 |
+  | G9 alone (H023) | 1 |
+
+  - Each card is judged on the numbers of the look where it failed. 62 failed in the backtest. 5 failed on data they
+    had never seen: H005, D06, D08 and D09 on the held-back years, and R001 on fresh stocks.
+  - Nine of the 28 twins failures had cleared their own t hurdle.
+  - The 8 power failures would need 45 to 103 years of data at their measured size.
+- **Checked.** An independent agent recounted every card from the ledger copy before seeing these numbers, and all 67
+  groups matched. Its review also made these changes:
+  - Held-back looks are now handled the same way for H005 and the league finals.
+  - Plan item 4 no longer lets a checkpoint change a label by itself. That could have reopened the rejected H043
+    without the owner. Checkpoints now only ask him, as D09's plan does.
+  - The yes must name the change to the sprint's checklist.
+- **G9's bar for a new card today** (the lab's own `stats.dsr`; `g9_bars.out.txt`), as an annual Sharpe ratio:
+  - 0.53 in a new family on 29 years of fund data, and 1.27 on the 5 years of stock data;
+  - 0.84 in event_risk_premium, 1.08 in forecast_combination, and about 2.2 to 2.3 in liquidity_provision and
+    intraday_momentum.
+  - The spread of a family's trial Sharpe ratios, more than the count, sets the bar. That only makes G9 stricter, so it
+    is left as it is.
+- **The audit** (`AUDIT.md`) found these gaps in how the record feeds back:
+  - The graveyard gives codes, not reasons.
+  - There is no standard power check (only H044 had one, and it forecast H044's failure).
+  - `family` is free text, although G9 counts by it.
+  - The critic does not read the options bot or the stack bot.
+  - H004, H007 and the stack bot have no evidence checkpoints.
+  - Flags become lessons without their answers.
+  - Build-review findings are not carried forward.
+  - The bank covers D09 only.
+- **The plan** (`PLAN.md`, proposed, not built):
+  1. a failure scorecard each sprint must read;
+  2. a power check before any card;
+  3. a family budget;
+  4. a weekly reading of every live bot with checkpoints fixed in advance;
+  5. build lessons carried forward.
+
+  All of it costs $0, takes about 14 to 20 hours of build, and changes no gate. It waits for the owner's yes, after
+  his final on 12-18. **No rejected card is reopened.**

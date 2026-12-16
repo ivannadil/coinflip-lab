@@ -1,0 +1,28 @@
+family                   trials cards |  stocks 5y |  funds 20y |  funds 29y | set by the spread?
+bond_index_flows              4     1 |       1.42 |       0.71 |       0.59 | no
+calendar_behavioural         11     4 |       1.54 |       0.77 |       0.64 | no
+carry                         8     1 |       1.50 |       0.78 |       0.71 | yes
+dividend_demand               5     2 |       1.44 |       0.89 |       0.83 | yes
+event_risk_premium           32     8 |       1.70 |       0.90 |       0.84 | yes
+forecast_combination         19     5 |       1.62 |       1.14 |       1.08 | yes
+intraday_momentum            19     6 |       2.75 |       2.38 |       2.32 | yes
+intraday_periodicity          3     1 |       1.92 |       1.55 |       1.49 | yes
+lead_lag                      3     1 |       1.39 |       0.69 |       0.58 | no
+liquidity_provision          67    20 |       2.67 |       2.30 |       2.24 | yes
+month_payment_cycle          16     4 |       1.60 |       0.80 |       0.67 | yes
+night_day_clientele           5     2 |       2.67 |       2.30 |       2.24 | yes
+options_hedging              17     7 |       1.81 |       1.44 |       1.38 | yes
+overnight_risk_transfer      11     3 |       1.54 |       0.77 |       0.64 | no
+post_announcement_drift       3     1 |       1.39 |       0.69 |       0.58 | no
+rebalancing_flows            10     2 |       1.56 |       1.19 |       1.13 | yes
+trend_following              13     3 |       1.57 |       0.78 |       0.65 | no
+volatility_risk_premium       5     4 |       1.44 |       0.72 |       0.60 | no
+(a new family)                0     0 |       1.27 |       0.63 |       0.53 | no
+
+The bar from the count alone (spread at chance level):
+    5 trials: funds 20y 0.63, funds 29y 0.53, stocks 5y 1.27
+   10 trials: funds 20y 0.72, funds 29y 0.60, stocks 5y 1.44
+   20 trials: funds 20y 0.79, funds 29y 0.66, stocks 5y 1.59
+   30 trials: funds 20y 0.83, funds 29y 0.69, stocks 5y 1.66
+   50 trials: funds 20y 0.88, funds 29y 0.73, stocks 5y 1.75
+  100 trials: funds 20y 0.93, funds 29y 0.78, stocks 5y 1.87

@@ -1,6 +1,17 @@
 # Project status
 
-Last updated: 2026-12-14, about 15:45 Pacific, by the parent session. **The stack bot (card H043, Stack 2's long-short
+Last updated: 2026-12-16, about 11:00 Pacific, by the parent session. **The research loop was audited on the owner's
+request. This was read-only work: no run, no trial, and nothing live touched.** `research/drafts/loop-v2/` holds:
+- the stage-by-stage audit (`AUDIT.md`);
+- a memo grouping all 67 failed cards by why they failed (`FAILURES.md`): 28 no better than their twins, 23 with no
+  edge even before costs, 8 with too little data, 6 lost to costs, and one each to market exposure and G9 alone.
+  5 failed on data they had never seen. An independent recount from the ledger matched every group;
+- a five-part plan (`PLAN.md`): a power check before any card, a family budget for G9, a weekly reading of every live
+  bot with fixed checkpoints, a failure scorecard and build lessons.
+
+**The plan waits for his yes, after his 61A final on 12-18. Nothing is built.**
+
+Before that: 2026-12-14, about 15:45 Pacific, by the parent session. **The stack bot (card H043, Stack 2's long-short
 stock stack; SHADOW, UNPROVEN, paper only) is merged into this folder and switched on** (ef438dd merged at 15:19:57,
 faef669 switched on at 15:34:49; 4,529 tests passed first; the ticks after both exited 0). Its first run is after the
 close of Tuesday 12-15 (due 13:17 Pacific), and the evening review copies its one line into that evening's note. D09's
@@ -683,6 +694,13 @@ On the owner's request of 2026-12-12 ("BUILD IT AS A REAL SHADOW BOT, WHATEVER T
 ## Needs you
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
+
+00i. **The loop plan (2026-12-16). Not before his 61A final on 12-18.** `research/drafts/loop-v2/PLAN.md`.
+    - Five upgrades: $0, about 14 to 20 hours of build, no gate changes.
+    - It waits for his yes, to all five or to some, and for his numbers. Suggested: a 50% power threshold, and two
+      cards per family per month.
+    - Items 1 to 4 change `prompts/weekly-research.md`, which the Saturday sprint reads.
+    - The sprint of 12-19 runs on today's loop.
 
 00a. ~~The stock-gate ruling~~ Done: "Yes, option A" (2026-12-04); built, calibrated and used on H037 (rejected). One
     optional question it left, not urgent: for stock rules that hold stocks over their own earnings reports, should
