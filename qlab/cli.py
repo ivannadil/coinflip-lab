@@ -97,16 +97,24 @@ def cmd_research(args) -> int:
         _register()
         con = ledger.connect()
         rows = con.execute("SELECT id,title,family,status FROM hypotheses ORDER BY id").fetchall()
+        try:   # each failed card's group in words (loop v2), read through a separate read-only connection
+            from .research import failures
+            why, why_error = failures.words_by_id(config.DB_PATH), ""
+        except Exception as exc:  # noqa: BLE001 - the registry is still written; the page says why the column is empty
+            why, why_error = {}, f"{type(exc).__name__}: {exc}"
         lines = ["# Strategy registry", "",
                  "Generated from the ledger by `qlab research status`. Do not edit by hand.", "",
-                 "| Id | Hypothesis | Family | Status | Decided by |", "|---|---|---|---|---|"]
+                 "| Id | Hypothesis | Family | Status | Decided by | Why (group) |", "|---|---|---|---|---|---|"]
         for r in rows:
             hist = con.execute("SELECT reason FROM status_history WHERE hyp_id=? ORDER BY id DESC LIMIT 1", (r["id"],)).fetchone()
             reason = hist["reason"] if hist else ""
             print(f"  {r['id']}  {r['status']:26s} {r['title']}")
-            lines.append(f"| {r['id']} | {r['title']} | {r['family']} | {r['status']} | {reason} |")
+            lines.append(f"| {r['id']} | {r['title']} | {r['family']} | {r['status']} | {reason} "
+                         f"| {why.get(r['id'], '')} |")
         lines += ["", f"Trials recorded so far: {ledger.count_trials(con)} (every backtest run counts).",
                   f"Lockbox looks used: {con.execute('SELECT COUNT(*) FROM lockbox_access').fetchone()[0]}."]
+        if why_error:
+            lines += ["", f"The Why (group) column could not be filled: {why_error}."]
         (config.ROOT / "STRATEGY_REGISTRY.md").write_text("\n".join(lines) + "\n")
         con.close()
         return 0

@@ -13,9 +13,14 @@ and adds two things of its own:
 
 Reading the memory never opens a lockbox: a card whose lockbox look was not used is recomputed on data before
 config.LOCKBOX_START only, and a recomputation of a counted baseline is not a new trial.
+
+Loop v2 (research/drafts/loop-v2/BUILD-SPEC.md part A) adds three read-only actions, computed in
+qlab/research/failures.py: `failures` (each failed card's group), `families` (G9's bar for a new card in each family)
+and `scorecard` (the page the weekly sprint reads first).
 """
 from __future__ import annotations
 
+import argparse
 import json
 import sqlite3
 from datetime import date
@@ -306,16 +311,32 @@ def cmd_memory(args) -> int:
         e = add_lesson(args.words[0], " ".join(args.words[1:]), args.source)
         print(f"recorded: {e}")
         return 0
+    if args.action in ("failures", "families", "scorecard"):    # loop v2 (qlab/research/failures.py); read only
+        from . import failures
+        return failures.run_action(args)
     return 2
+
+
+def _iso_day(text: str) -> date:
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a date: write it as YYYY-MM-DD") from None
 
 
 def register(sub) -> None:
     m = sub.add_parser("memory", help="what the lab has tried, how it went, in what market, and what it learned")
-    m.add_argument("action", choices=["search", "show", "regimes", "lesson"])
+    m.add_argument("action", choices=["search", "show", "regimes", "lesson", "failures", "families", "scorecard"])
     m.add_argument("words", nargs="*", help="search words; or an id (show, regimes); or an id and a lesson")
     m.add_argument("--status", help="search: only this status (prefix, e.g. REJECTED, SHADOW)")
     m.add_argument("--family", help="search: only this mechanism family")
     m.add_argument("--limit", type=int, default=25, help="search: show at most this many (default 25)")
     m.add_argument("--save", action="store_true", help="regimes: keep the split in research/memory/regimes")
     m.add_argument("--source", help="lesson: where it came from (a report, a review, the owner)")
+    m.add_argument("--since", type=_iso_day,
+                   help="failures: list only cards whose last status change is on or after this date (the counts stay "
+                        "all-time); scorecard: the start of its first section (default 7 days ago). YYYY-MM-DD")
+    m.add_argument("--ledger", help="failures, families, scorecard: the research ledger to read, opened read only "
+                                    "(default var/lab.db)")
+    m.add_argument("--write", help="scorecard: write the page to this path instead of printing it")
     m.set_defaults(fn=cmd_memory)
