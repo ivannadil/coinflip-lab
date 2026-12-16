@@ -1,0 +1,52 @@
+# Fixed 2026-12-16 from each bot's backtest and its written plan only; no live result was used.
+#
+# The live checkpoints of every live bot (loop v2: research/drafts/loop-v2/BUILD-SPEC.md part D2). PAPER only. Each
+# bot's live record is judged only at its checkpoints: every `look_every` sessions, counting its first live session as
+# session 1 on the exchange calendar (qlab/cal), at most ten times. A checkpoint only asks the owner to decide, as each
+# written plan says. It never changes a label, a stage or a bot by itself, and it never reopens a rejected card.
+# `qlab critic` reads this file (qlab/research/critic.py, checkpoints()); `qlab memory scorecard` shows what comes due.
+#
+# first_live_session, confirmed from each bot's own records or docs:
+#   D09        research/bank/D09-forward-test.md: its first live session was 2026-11-30.
+#   H004, H007 the fund monitor's own start: qlab/research/monitor.py counts the sessions after the date of `promoted`
+#              in config/bots.yaml (2026-11-22, a Sunday), so the first live session is Monday 2026-11-23.
+#   stackbot   its ledger (var/stackbot/state.db, table meta, read from a read-only copy): first run 2026-12-15, which
+#              books nothing; first trade 2026-12-16, its first booked session.
+#   O01, O02   config/optionsbot.yaml first_session, and the first phases in its ledger (var/optionsbot/state.db, read
+#              from a read-only copy): 2026-12-07. look_every is the cards' checkpoint_sessions.
+# proven_p: the twins p-value a checkpoint must find before "proven" is even put to the owner. It is D09's 0.005: ten
+# looks at 0.005 each keep a false "proven" near 5%. null when the bot has no such test.
+bots:
+  - id: D09
+    plan: research/bank/D09-forward-test.md
+    first_live_session: '2026-11-30'
+    look_every: 252
+    proven_p: 0.005
+  - id: h004_month_end_rebalancing_flow_v1
+    plan: research/bank/H004-forward-test.md
+    first_live_session: '2026-11-23'
+    look_every: 252
+    proven_p: 0.005
+  - id: h007_month_end_treasuries_tlt_v1
+    plan: research/bank/H007-forward-test.md
+    first_live_session: '2026-11-23'
+    look_every: 252
+    proven_p: 0.005
+  - id: stackbot_H043
+    plan: research/bank/H043-forward-test.md
+    first_live_session: '2026-12-16'
+    look_every: 252
+    proven_p: null        # no live twins: it can never be put to the owner as "proven"
+    note: no live twins, so never "proven"; its card H043 stays REJECTED whatever its record shows
+  - id: O01
+    plan: docs/OPTIONS-BOT.md   # its rule F already holds its checkpoints
+    first_live_session: '2026-12-07'
+    look_every: 252
+    proven_p: null        # its proof is a t-statistic, not a twins p-value
+    note: its card's proof is a t of 2.84 with the neighbours' agreement, which the bot's own rule F records
+  - id: O02
+    plan: docs/OPTIONS-BOT.md
+    first_live_session: '2026-12-07'
+    look_every: 252
+    proven_p: null
+    note: its card's proof is a t of 3.64 with the neighbours' agreement, which the bot's own rule F records
