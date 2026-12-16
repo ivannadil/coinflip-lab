@@ -79,10 +79,29 @@ def cmd_research(args) -> int:
             if waiting else ""))
         return 0
     if args.action == "run":
-        _register()
+        from pathlib import Path
+        from .research import budget
         ids = [c.id for c in cards.all_cards() if c.runnable] if args.all else args.ids
+        refused = {}
+        if not Path(config.DB_PATH).exists():
+            # Loop v2: _register() below would make an empty ledger, and a new card would then be run on it with
+            # nothing before it counted (build lesson 3). Each new card is checked against the ledger as it stands
+            # now, which is none, so runner.check_budget refuses it before anything is made.
+            for h in ids:
+                if h in budget.GRANDFATHERED_IDS:
+                    continue
+                try:
+                    runner.check_budget(cards.find(h), rerun=args.rerun)
+                except runner.PipelineError as exc:
+                    refused[h] = exc
+                except KeyError:
+                    pass                       # an unknown id fails in run_prelock below, exactly as before
+        _register()
         ran = []
         for h in ids:
+            if h in refused:
+                print(f"  {h}: skipped ({refused[h]})")
+                continue
             try:
                 r = runner.run_prelock(h, rerun=args.rerun)
                 m = r["evidence"]["metrics"]

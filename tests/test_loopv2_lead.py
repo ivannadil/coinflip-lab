@@ -165,3 +165,25 @@ def test_power_is_a_command(capsys):
         cli.main(["power", "--help"])
     assert exc.value.code == 0
     assert "--refuse" in capsys.readouterr().out
+
+
+def test_a_new_card_is_never_run_on_a_ledger_the_command_itself_made(tmp_path, monkeypatch, capsys):
+    """With no ledger at all (a worktree or a fresh copy), `qlab research run` makes one while recording the cards
+    (cli._register, as before). A new card is checked against the ledger as it stood before that, so it is refused,
+    and nothing about it is recorded (build lesson 3)."""
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    monkeypatch.setattr(config, "RESEARCH", tmp_path / "research")
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "var" / "lab.db")
+    for name in ("VAR", "LOGS", "REPORTS"):
+        monkeypatch.setattr(config, name, tmp_path / name.lower())
+    folder = tmp_path / "research" / "hypotheses"
+    monkeypatch.setattr(cards, "CARD_DIR", folder)
+    monkeypatch.setattr(cards, "is_committed", lambda path: True)
+    monkeypatch.setattr(budget, "_now", lambda: NOW)
+    monkeypatch.setattr(runner, "build_panel", lambda *a, **k: pytest.fail("a new card was run"))
+    write_card(folder, fund_meta("H045"))
+    assert cli.main(["research", "run", "H045", "--no-fdr"]) == 0
+    out = capsys.readouterr().out
+    assert "H045: skipped (H045: not run, and nothing recorded (loop v2)" in out and "does not exist" in out
+    for table in ("hypotheses", "status_history", "trials"):
+        assert rows(tmp_path / "var" / "lab.db", table, "H045") == []
