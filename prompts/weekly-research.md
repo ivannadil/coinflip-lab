@@ -141,12 +141,16 @@ and red-teamers the card and the data, never your conclusion.
    refuses a card that breaks it). None of it changes a gate.
 
    - **Power first.**
-     - Before you commit a card, run `Q power <draft card file>`. Give it the edge the literature reports after
-       publication, converted to the extra return a year that the rule's timing earns over random timing, after the
-       lab's costs. A stock card gives the published Sharpe ratio instead. Never use a lab result.
-     - Put the answer in the card's `power:` block.
-     - Below 50%, the data cannot judge the idea. Record it with `Q power <draft card file> --refuse` and write no
-       card. It is an idea, not a trial, and it does not raise G9's bar for anyone.
+     - Before you commit a card, run `Q power <draft card file> --edge <percent a year>`. Give it the edge the
+       literature reports after publication, converted to the extra return a year that the rule's timing earns over
+       random timing, after the lab's costs (`--edge 2` means 2% a year). A stock card gives the published Sharpe
+       ratio after costs instead (`--sharpe 1.4`); it is judged on G9 alone. Never use a lab result.
+     - The check runs the card's own rule on made-up prices only (it never sees the rule's real returns) and prints a
+       `power:` block. Paste it into the card and fill in its `source:` with the literature note the edge comes from:
+       the card is refused without one. In the card, `edge_annual` is a fraction (0.02 means 2% a year).
+     - Below 50%, the data cannot judge the idea. Record it with `Q power <draft card file> --edge <percent a year>
+       --refuse` (it records only a full check of 200 simulations) and write no card. It is an idea, not a trial,
+       and it does not raise G9's bar for anyone.
    - **Families.**
      - Use a family from `research/memory/families.yaml`. `Q memory families` shows each one's G9 bar.
      - A new family needs a `new_family` reason that the independent reviewer checks, and goes under "Needs you".

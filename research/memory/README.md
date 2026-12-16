@@ -27,7 +27,8 @@ so the research stops repeating itself. Most of it already existed here; this fo
     .venv/bin/python -m qlab.cli memory failures                     # every failed card, grouped by why it failed
     .venv/bin/python -m qlab.cli memory families                     # each family's G9 bar for a new card
     .venv/bin/python -m qlab.cli memory scorecard                    # last week against all weeks: read it first
-    .venv/bin/python -m qlab.cli power path/to/draft-card.md         # can the lab's data judge this card?
+    .venv/bin/python -m qlab.cli power path/to/draft-card.md --edge 2   # can the lab's data judge it? (2% a year)
+    .venv/bin/python -m qlab.cli power path/to/stock-card.md --sharpe 1.4   # a stock card: G9 alone
 
 ## Market regimes
 
