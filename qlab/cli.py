@@ -83,6 +83,9 @@ def cmd_research(args) -> int:
         from .research import budget
         ids = [c.id for c in cards.all_cards() if c.runnable] if args.all else args.ids
         refused = {}
+        if args.all:       # loop v2: a new card that is not in form yet is not in all_cards(); say so, do not skip it quietly
+            for h, why in cards.incomplete_cards().items():
+                print(f"  {h}: skipped ({h}: not run, and nothing recorded (loop v2): {why})")
         if not Path(config.DB_PATH).exists():
             # Loop v2: _register() below would make an empty ledger, and a new card would then be run on it with
             # nothing before it counted (build lesson 3). Each new card is checked against the ledger as it stands
@@ -94,8 +97,8 @@ def cmd_research(args) -> int:
                     runner.check_budget(cards.find(h), rerun=args.rerun)
                 except runner.PipelineError as exc:
                     refused[h] = exc
-                except KeyError:
-                    pass                       # an unknown id fails in run_prelock below, exactly as before
+                except (KeyError, cards.IncompleteCard):
+                    pass                       # run_prelock below says why, as it does with a ledger
         _register()
         ran = []
         for h in ids:
@@ -156,6 +159,10 @@ def cmd_research(args) -> int:
         if waiting:
             lines += ["", f"New cards waiting for their first run, which records them in the ledger (loop v2): "
                           f"{', '.join(waiting)}."]
+        incomplete = cards.incomplete_cards()
+        if incomplete:
+            lines += ["", "New cards not in form yet, so they cannot run (loop v2):"]
+            lines += [f"- {h}: {why}" for h, why in sorted(incomplete.items())]
         (config.ROOT / "STRATEGY_REGISTRY.md").write_text("\n".join(lines) + "\n")
         con.close()
         return 0

@@ -492,6 +492,27 @@ the build does now. None of them changes a gate.
     - Each simulation runs the lab's engine twice, both times on made-up prices: once on the plain made-up panel, to
       read the positions the edge is planted on, and once on the planted panel. A blind test assumed one run.
 
+14. **The independent review** (2026-12-16, evening). It found no breach of section 0: no gate, no live file and no
+    bot ledger was touched, and nothing can make a card pass. Its findings, and what the build does now:
+    - A ledger that holds no earlier trial is refused for a new card, as `stock_runner.check_ledger` and the power
+      check already refused one. It is a worktree's or a fresh copy's (`qlab research status` makes one there), and G9
+      would count none of the family's trials. Test ledgers carry one earlier trial of a family no test uses.
+    - A fund card's `power:` block must come from a full check (`sims` of at least 200) and give an edge above 0 and
+      at most 100% a year. A trial run of a few simulations could otherwise let a lucky card spend a trial. A stock
+      card's block may say `sims: 0`, since nothing is simulated for it.
+    - A new card whose family or `power:` block is not in form yet (for example while its source line waits) no longer
+      stops every other card from loading. It is left out of the cards that can run, named under the registry's table
+      and by `qlab research run`, and refused there with nothing recorded.
+    - The scorecard keeps showing a reached checkpoint until an `Answer:` lesson dated on or after it records the
+      owner's decision. A checkpoint reached midweek no longer drops off before the Saturday sprint.
+    - One odd record in the options bot's or the stack bot's ledger turns only that card's row into words.
+    - `qlab power` refuses, in plain words, a card whose prices are not in the data cache. A stock card's printed
+      answer and block say that nothing was simulated (`sims: 0`).
+    - The power check takes G9's bar from `failures.g9_bar`, so there is one implementation. A blind test's date check
+      is safe across midnight.
+    - Left as they are (style): `critic.CHECKPOINTS` repeats the checkpoints file's path, and `budget.RULES_FROM` is a
+      record that the code never reads, since the rules apply by card id.
+
 **Known gaps, left as they are.**
 - Calling `stock_runner.run_prelock` or `ls_runner.run_prelock` directly, or running a league, skips the budget. The
   sprint runs cards with `qlab research run`, which goes through `runner.run_prelock`.

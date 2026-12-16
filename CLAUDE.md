@@ -71,7 +71,8 @@ first batch) and live paper trading. Only T5 can confirm anything. A backtest on
   - Read `qlab memory scorecard` before choosing what to test.
   - **What a new card needs** (any card other than H001 to H044):
     - a power check: `qlab power`, giving at least a 50% chance of passing G2, G3 and G9 together at its published
-      size;
+      size (a full check of 200 simulations, on made-up prices only; a stock card is judged on G9 alone, from its
+      published Sharpe ratio);
     - a family from `research/memory/families.yaml`, or a `new_family` reason that the reviewer checks;
     - room in its family: at most two new cards per family per calendar month.
   - `qlab research run` refuses a card that breaks these rules. They stop runs; they never change a gate.

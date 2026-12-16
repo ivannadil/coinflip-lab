@@ -187,3 +187,113 @@ def test_a_new_card_is_never_run_on_a_ledger_the_command_itself_made(tmp_path, m
     assert "H045: skipped (H045: not run, and nothing recorded (loop v2)" in out and "does not exist" in out
     for table in ("hypotheses", "status_history", "trials"):
         assert rows(tmp_path / "var" / "lab.db", table, "H045") == []
+
+
+# ====================================================================================================== review fixes
+# The independent review of 2026-12-16 (BUILD-SPEC.md, Answers 14).
+def test_one_unfinished_new_card_never_stops_the_others(lab, capsys, monkeypatch):
+    """Finding 3: the printed power: block has `source: ''` until the literature note is filled in. While such a card
+    sits in research/hypotheses, every other card still loads and runs; the unfinished one is named and never run."""
+    write_card(lab.cards_dir, fund_meta("H045", power={**POWER, "source": ""}))
+    assert [c.id for c in cards.all_cards()] == ["H044"]
+    assert "power.source" in cards.incomplete_cards()["H045"]
+    assert cards.find("H044").id == "H044"
+    with pytest.raises(cards.IncompleteCard, match=r"power\.source"):
+        cards.find("H045")
+    assert cli.main(["research", "status"]) == 0
+    page = (lab.tmp / "STRATEGY_REGISTRY.md").read_text()
+    assert "New cards not in form yet, so they cannot run (loop v2):\n- H045: H045-made-up.md: power.source" in page
+    assert rows(lab.db, "hypotheses", "H045") == []
+    capsys.readouterr()
+    assert cli.main(["research", "run", "H045", "--no-fdr"]) == 0
+    assert ("H045: skipped (H045: not run, and nothing recorded (loop v2): H045-made-up.md: power.source"
+            in capsys.readouterr().out)
+    ran = []
+    monkeypatch.setattr(runner, "run_prelock", lambda h, rerun=False: ran.append(h) or (_ for _ in ()).throw(
+        runner.PipelineError(f"{h}: stopped by the test")))
+    assert cli.main(["research", "run", "--all", "--no-fdr"]) == 0
+    out = capsys.readouterr().out
+    assert ran == ["H044"] and "H045: skipped (H045: not run, and nothing recorded (loop v2):" in out
+    assert rows(lab.db, "hypotheses", "H045") == []
+
+
+def test_a_trial_run_of_the_power_check_cannot_let_a_card_run(lab, capsys):
+    """Finding 2: a block from a trial run of a few simulations, or with an edge above 100% a year, is refused when the
+    card is read, so the card cannot run, and nothing about it is recorded."""
+    for hyp_id, power in (("H045", {**POWER, "sims": 3}), ("H046", {**POWER, "edge_annual": 2.0})):
+        write_card(lab.cards_dir, fund_meta(hyp_id, power=power))
+    assert cli.main(["research", "run", "H045", "H046", "--no-fdr"]) == 0
+    out = capsys.readouterr().out
+    assert "H045: skipped" in out and "power.sims must be a whole number of at least 200" in out
+    assert "H046: skipped" in out and "power.edge_annual must be a number above 0 and at most 1" in out
+    for hyp_id in ("H045", "H046"):
+        assert rows(lab.db, "hypotheses", hyp_id) == []
+
+
+def test_a_checkpoint_reached_midweek_still_asks_on_saturday(tmp_path, monkeypatch):
+    """Finding 5: the scorecard keeps showing a reached checkpoint until an `Answer:` lesson dated on or after it
+    records the owner's decision; only then does it show the next one."""
+    from datetime import date
+
+    from qlab.research import failures
+    root = tmp_path / "lab"
+    (root / "research" / "bank").mkdir(parents=True)
+    (root / "research" / "memory").mkdir(parents=True)
+    cp = root / "research" / "bank" / "checkpoints.yaml"
+    cp.write_text("bots:\n  - id: bot\n    first_live_session: '2026-12-21'\n    look_every: 10\n")
+    lessons = root / "research" / "memory" / "lessons.yaml"
+    lessons.write_text("lessons:\n")
+    monkeypatch.setattr(budget, "CHECKPOINTS_FILE", cp)
+    (row,) = failures.checkpoint_rows(date(2027, 1, 8), root=root)   # session 10 was Tuesday 2027-01-05
+    assert (row["checkpoint_no"], row["next_checkpoint"], row["date"], row["due_in"], row["soon"]) == (
+        1, 10, "2027-01-05", -3, True)
+    con = sqlite3.connect(":memory:")
+    con.executescript(ledger.SCHEMA)
+    page = failures.scorecard(con, since=date(2027, 1, 2), today=date(2027, 1, 8), root=root)
+    assert ("- bot: 13 sessions so far; checkpoint 1 at session 10, 2027-01-05 (REACHED 3 sessions ago; it asks the "
+            "owner until an `Answer:` lesson for bot records the decision) **SOON**") in page
+    lessons.write_text("lessons:\n  - id: bot\n    date: '2027-01-06'\n    source: owner\n"
+                       "    text: 'Answer: keep it as it is.'\n")
+    (row,) = failures.checkpoint_rows(date(2027, 1, 8), root=root)
+    assert (row["checkpoint_no"], row["next_checkpoint"], row["due_in"]) == (2, 20, 7)
+
+
+def test_one_odd_options_record_leaves_the_other_cards_row(tmp_path, monkeypatch):
+    """Finding 6: a record the critic cannot read (here a TypeError) turns only that card's row into words; the other
+    card's row, and the review, go on."""
+    from qlab.research import critic
+    from tests.test_critic_v2_build import _options_cfg, _options_ledger
+    folder = tmp_path / "optionsbot"
+    _options_ledger(folder, cycles=[("O02", "2026-12-07", "2026-12-08", 0.0010)], flags={}, sessions={})
+    real = critic.options_row
+
+    def odd(card, *a, **k):
+        if card.id == "O01":
+            raise TypeError("unsupported operand type(s) for +: 'float' and 'NoneType'")
+        return real(card, *a, **k)
+    monkeypatch.setattr(critic, "options_row", odd)
+    o1, o2 = critic._options_rows(root=folder, when="2026-12-16", cfg=_options_cfg())
+    assert o1["id"] == "O01" and "its record could not be read" in o1["status"] and "TypeError" in o1["status"]
+    assert o2["id"] == "O02" and o2["cycles"] == 1
+
+
+def test_the_power_command_refuses_a_card_whose_prices_are_not_cached(tmp_path, monkeypatch, capsys):
+    """Finding 4: a draft naming a symbol the data cache does not hold gets a plain refusal, not a traceback."""
+    from qlab.data.sources import DataError
+    from qlab.research import power
+
+    def missing(*a, **k):
+        raise DataError("no cached data for ZZZZ: run `qlab data refresh`")
+    monkeypatch.setattr(power, "check", missing)
+    card = write_card(tmp_path, fund_meta("H045"))
+    assert cli.main(["power", str(card), "--edge", "3"]) == 2
+    assert "qlab power: refused: the card's prices are not in the data cache (DataError" in capsys.readouterr().out
+
+
+def test_a_stock_cards_printed_block_says_nothing_was_simulated():
+    """Style finding: a stock card's answer is worked out, not simulated, so its block says sims 0, and its head line
+    does not claim made-up prices."""
+    from qlab.research import power
+    r = {"simulated": False, "sims": 200, "p_all": 0.41, "verdict": "not_judgeable", "sharpe_annual": 1.6}
+    block = yaml.safe_load(power.power_block(r, today="2026-12-16"))["power"]
+    assert block["sims"] == 0 and block["sharpe_annual"] == 1.6 and "edge_annual" not in block

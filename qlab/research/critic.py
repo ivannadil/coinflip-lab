@@ -231,7 +231,16 @@ def _options_rows(root: Path | None = None, when=None, cfg=None) -> list[dict]:
         return unread(f"its ledger could not be read ({_where(db)}: {_err(exc)})")
     raw = {str(i.get("id")): i for i in (cfg.raw.get("cards") or []) if isinstance(i, dict)}
     try:
-        return [options_row(c, led, cfg.stage, when, raw.get(c.id)) for c in cfg.cards]
+        rows = []
+        for c in cfg.cards:
+            try:
+                rows.append(options_row(c, led, cfg.stage, when, raw.get(c.id)))
+            except sqlite3.Error:
+                raise
+            except Exception as exc:  # noqa: BLE001 - one card's odd record never hides the other card's row
+                rows.append(_unread(c.id, "options bot", f"its record could not be read ({_where(db)}: "
+                                    f"{type(exc).__name__}: {_err(exc)})", stage=cfg.stage, label=c.label))
+        return rows
     except sqlite3.Error as exc:                     # a damaged file opens, then fails on its first read
         return unread(f"its ledger could not be read ({_where(db)}: {_err(exc)})")
     finally:
@@ -309,6 +318,9 @@ def _stack_rows(root: Path | None = None, db: Path | None = None) -> list[dict]:
         return [stack_row(led, base)]
     except sqlite3.Error as exc:
         return [_unread(STACK_ID, "stack bot", f"its ledger could not be read ({_where(path)}: {_err(exc)})", **base)]
+    except Exception as exc:  # noqa: BLE001 - an odd record becomes this row's words, never a stopped review
+        return [_unread(STACK_ID, "stack bot", f"its record could not be read ({_where(path)}: "
+                        f"{type(exc).__name__}: {_err(exc)})", **base)]
     finally:
         led.close()
 

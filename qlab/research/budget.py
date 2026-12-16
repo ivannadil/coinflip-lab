@@ -26,7 +26,10 @@ from .. import config
 
 POWER_MIN = 0.50                 # the owner's number, 2026-12-16 (APPROVED.md)
 FAMILY_CARDS_PER_MONTH = 2       # the owner's number, 2026-12-16 (APPROVED.md)
-RULES_FROM = "2026-12-17"        # the first day a new card must meet these rules
+RULES_FROM = "2026-12-17"        # the first day a new card must meet these rules (a record: the rules apply by id,
+                                 # GRANDFATHERED_IDS, so the code never reads this date)
+FULL_CHECK_SIMS = 200            # a power: block from fewer simulations is a trial run (power.DEFAULT_SIMS)
+MAX_EDGE_ANNUAL = 1.0            # an edge above 100% a year is a percent typed as a fraction (power.MAX_EDGE)
 GRANDFATHERED_IDS = frozenset(f"H{i:03d}" for i in range(1, 45))   # H001 to H044: every card in research/hypotheses
 
 FAMILIES_FILE = config.ROOT / "research" / "memory" / "families.yaml"
@@ -127,11 +130,12 @@ def is_stock_card(meta: dict) -> bool:
 def check_power_block(meta: dict) -> None:
     """ValueError unless meta carries a complete power: block (BUILD-SPEC.md C2).
 
-    The block holds the result of `qlab power CARD` (power.py): checked_on (a date, YYYY-MM-DD), sims (a whole number
-    above 0), p_all (a number from 0 to 1), verdict (judgeable or not_judgeable) and source (the literature note the
-    effect size comes from), with edge_annual (a number) on a fund card, or sharpe_annual (a number) on a stock card
-    (is_stock_card). Only the form is checked here. Whether the verdict lets the card run is refusal()'s question, at
-    its first run."""
+    The block holds the result of `qlab power CARD` (power.py): checked_on (a date, YYYY-MM-DD), sims, p_all (a number
+    from 0 to 1), verdict (judgeable or not_judgeable) and source (the literature note the effect size comes from).
+    A fund card adds edge_annual (a fraction a year, above 0 and at most MAX_EDGE_ANNUAL) and needs sims of at least
+    FULL_CHECK_SIMS: a block from a trial run of a few simulations is refused, as `qlab power --refuse` ignores one. A
+    stock card (is_stock_card) adds sharpe_annual (a number); nothing is simulated for it, so its sims may be 0. Only
+    the form is checked here. Whether the verdict lets the card run is refusal()'s question, at its first run."""
     block = meta.get("power")
     if block is None:
         raise ValueError("power is missing: give power: {checked_on, sims, p_all, verdict, source} and "
@@ -139,12 +143,22 @@ def check_power_block(meta: dict) -> None:
     if not isinstance(block, dict):
         raise ValueError(f"power must hold checked_on, sims, p_all, verdict and source (the card says {block!r}); "
                          f"{_SEE_POWER}")
+    stock = is_stock_card(meta)
+    if stock:      # nothing is simulated for a stock card: its answer is G9's, worked out from its Sharpe ratio
+        sims = ("sims", lambda v: _is_int(v) and v >= 0, "a whole number (0 for a stock card's worked-out answer)")
+        size = ("sharpe_annual", _is_number, "a number on a stock card: its published Sharpe ratio after costs")
+    else:          # a fund card's block must come from a full check, never a trial run of a few simulations
+        sims = ("sims", lambda v: _is_int(v) and v >= FULL_CHECK_SIMS,
+                f"a whole number of at least {FULL_CHECK_SIMS}: the block of a full check, not a trial run")
+        size = ("edge_annual", lambda v: _is_number(v) and 0 < v <= MAX_EDGE_ANNUAL,
+                f"a number above 0 and at most {MAX_EDGE_ANNUAL:g} on a fund card: the edge as a fraction a year (0.02 "
+                f"is 2%)")
     checks = (("checked_on", _is_day, "a date written YYYY-MM-DD"),
-              ("sims", lambda v: _is_int(v) and v > 0, "a whole number above 0"),
+              sims,
               ("p_all", lambda v: _is_number(v) and 0 <= v <= 1, "a number from 0 to 1"),
               ("verdict", lambda v: isinstance(v, str) and v in _VERDICTS, "judgeable or not_judgeable"),
               ("source", _text, "the literature note the effect size comes from (non-empty text)"),
-              (_size_field(meta), _is_number, f"a number on a {'stock' if is_stock_card(meta) else 'fund'} card"))
+              size)
     for field, ok, want in checks:
         if field not in block:
             raise ValueError(f"power.{field} is missing: it must be {want}; {_SEE_POWER}")
@@ -199,7 +213,8 @@ def refusal(card, con, now=None, rerun: bool = False) -> str | None:
     reason, checked in this order:
     - its family or its power: block is not in form (check_family, check_power_block);
     - its power check's verdict is not judgeable, or its p_all is below POWER_MIN;
-    - there is no ledger to count in (con is None: the file does not exist), or it cannot be read (fail closed);
+    - there is no ledger to count in (con is None: the file does not exist), it cannot be read (fail closed), or it
+      holds no earlier trial (not the lab's own ledger: build lesson 3);
     - its family already has FAMILY_CARDS_PER_MONTH or more other hypotheses first recorded in this calendar month
       (cards_this_month: UTC, the ledger's own created_at, the card's own row left out).
     `con` is a read-only connection the caller opened, or None when the ledger file does not exist (then no run can be
@@ -231,6 +246,14 @@ def refusal(card, con, now=None, rerun: bool = False) -> str | None:
     if con is None:
         return (f"{head}: the ledger does not exist, so the family's new cards this month cannot be counted; run from "
                 "the lab's own folder, whose var/lab.db holds every card so far")
+    try:
+        earlier = con.execute("SELECT COUNT(*) FROM trials WHERE kind!='lockbox'").fetchone()[0]
+    except sqlite3.Error as exc:
+        return f"{head}: the ledger cannot be read to count its trials ({exc})"
+    if not earlier:      # build lesson 3, as stock_runner.check_ledger and power.ledger_family refuse it
+        return (f"{head}: the ledger holds no earlier trial, so it is not the lab's own (a worktree's or a fresh "
+                "copy's): G9 would count none of the family's trials. Run from the lab's own folder, whose var/lab.db "
+                "holds every trial so far")
     at = _as_utc(_now() if now is None else now)       # one reading of the clock, for the count and its message
     try:
         rows = _this_month(con, family, at, exclude=hyp_id)

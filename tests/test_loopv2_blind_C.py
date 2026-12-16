@@ -123,9 +123,15 @@ def _raises_naming(fn, *names: str, plan: bool = False) -> str:
 
 # ------------------------------------------------------------------ made-up ledgers
 def _new_ledger(path: Path) -> Path:
+    """A made-up ledger with the lab's schema and one earlier trial of a family no test uses: the budget refuses a
+    ledger that holds no earlier trial, as a worktree's or a fresh copy's would (BUILD-SPEC.md, Answers 14)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path)
     con.executescript(ledger.SCHEMA)
+    con.execute("INSERT INTO trials(hyp_id,family,kind,label,strategy,params,data_until,data_fingerprint,code_sha,"
+                "card_sha,started_at,metrics) VALUES('H899','a_family_no_test_uses','baseline','baseline','made_up',"
+                "'{}','2021-12-31','synthetic','abc1234','000000000000','2026-11-01T00:00:00+00:00',"
+                "'{\"sr_daily\": 0.0}')")
     con.commit()
     con.close()
     return path

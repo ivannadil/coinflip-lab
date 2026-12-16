@@ -84,10 +84,11 @@ from . import budget, cards, gates
 from .ledger import count_trials, family_trials          # the two readers G9 needs; the ledger is opened read-only
 from .runner import make_strategy, scored_panel, twins    # building blocks only
 
-DEFAULT_SIMS = 200                 # simulations of a full check; fewer is a trial run and never enters the register
+DEFAULT_SIMS = budget.FULL_CHECK_SIMS   # 200 simulations make a full check; fewer is a trial run, which never
+                                        # enters the register and whose block a card cannot carry (cards.parse)
 N_TWINS = 400                      # coin-flip twins a simulation (BUILD-SPEC B1: 400, for speed)
 MEAN_BLOCK = 10.0                  # mean block length of the stationary bootstrap, in sessions
-MAX_EDGE = 1.0                     # 100% a year: a larger figure is a percent typed as a fraction, not a published edge
+MAX_EDGE = budget.MAX_EDGE_ANNUAL  # 100% a year: a larger figure is a percent typed as a fraction, not a published edge
 MAX_DRAWS = 100                    # attempts at a draw in which no session lands on its own real date
 FUND_ENGINES = (None, "daily")     # the fund runner's engines (no `engine` field means the fund runner)
 STOCK_ENGINES = ("stocks", "stocks_ls")
@@ -404,16 +405,13 @@ def simulate(strategy, win: Window, *, null_kind: str, gates_version: str, t_hur
 # ====================================================================================================== G9's bar
 def g9_bar(sessions: int, n_trials: int, family_sharpes) -> float:
     """BUILD-SPEC A2: the smallest annual Sharpe ratio whose deflated Sharpe ratio reaches DSR_MIN (0.95) for normal
-    returns over `sessions` sessions, with n_trials trials in the family. The variance of trial Sharpes is the larger of
-    1/(sessions-1) and the sample variance of family_sharpes (per session), as stats.dsr takes it; the bar is
-    (expected_max_sharpe + Phi^-1(DSR_MIN) / sqrt(sessions-1)) * sqrt(252)."""
+    returns over `sessions` sessions, with n_trials trials in the family. One implementation, failures.g9_bar, serves
+    this check and the scorecard (B1: "import it from failures.py if that file exists")."""
+    from .failures import g9_bar as bar
     T = int(sessions)
     if T < 2:
         raise ValueError(f"G9's bar needs at least two sessions, not {sessions!r}")
-    sr = [float(s) for s in (family_sharpes or [])]
-    var_obs = float(np.var(sr, ddof=1)) if len(sr) > 1 else 0.0
-    emax = stats.expected_max_sharpe(int(n_trials), max(1.0 / (T - 1.0), var_obs))
-    return float((emax + sps.norm.ppf(gates.DSR_MIN) / math.sqrt(T - 1.0)) * math.sqrt(config.TRADING_DAYS))
+    return bar(T, int(n_trials), [float(s) for s in (family_sharpes or [])])
 
 
 # ====================================================================================================== reading inputs
@@ -718,7 +716,9 @@ def refuse(result: dict, path=None, today=None) -> dict:
 def render(r: dict) -> str:
     """The plain-words answer the command prints."""
     head = (f"PAPER research. The power check of {r['card']} ({r.get('title')}): made-up prices only; no real return "
-            f"of the rule was computed.")
+            f"of the rule was computed." if r.get("simulated") else
+            f"PAPER research. The power check of {r['card']} ({r.get('title')}): worked out from its published Sharpe "
+            f"ratio; nothing was simulated and no real return of the rule was computed.")
     if r.get("simulated"):
         hurdle = f" with t at or above {r['t_hurdle']:.1f}" if r["gates_version"] == "v1" else ""
         L = [head,
@@ -751,7 +751,8 @@ def power_block(r: dict, today=None) -> str:
     in. The date is written as the cards write theirs (quoted, like registered:)."""
     day = today if today is not None else _dt.date.today()
     day = day.isoformat() if hasattr(day, "isoformat") else str(day)
-    block = {"checked_on": day, "sims": int(r["sims"]), "p_all": round(float(r["p_all"]), 4), "verdict": r["verdict"]}
+    sims = int(r["sims"]) if r.get("simulated") else 0          # a stock card's answer is worked out, not simulated
+    block = {"checked_on": day, "sims": sims, "p_all": round(float(r["p_all"]), 4), "verdict": r["verdict"]}
     if r.get("simulated"):
         block["edge_annual"] = float(r["edge_annual"])
     else:
@@ -781,6 +782,11 @@ def cmd_power(args) -> int:
     except ValueError as exc:
         print(f"qlab power: refused: {exc}")
         return 2
+    except RuntimeError as exc:              # the data cache cannot give the card's window (DataError and its kin)
+        if type(exc).__module__.startswith("qlab.data"):
+            print(f"qlab power: refused: the card's prices are not in the data cache ({type(exc).__name__}: {exc})")
+            return 2
+        raise
     print(render(result))
     if result.get("simulated"):
         print(f"(The edge came from {said}.)")

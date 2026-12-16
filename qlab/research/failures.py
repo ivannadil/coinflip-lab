@@ -459,7 +459,8 @@ def refused_ideas(root: Path | None = None) -> list[dict] | None:
 
 def checkpoint_rows(today: date | None = None, root: Path | None = None) -> list[dict] | None:
     """Each bot in research/bank/checkpoints.yaml (part D's file) with its sessions so far and its next checkpoint (or
-    the one reached today), or None when the file is absent. The schedule is the critic's own (critic.checkpoints), so
+    the one reached today, or one reached earlier that still asks the owner: due_in below 0), or None when the file is
+    absent. The schedule is the critic's own (critic.checkpoints), so
     the scorecard and the weekly critic always give the same sessions and dates: the first live session is session 1,
     today counts when it is a session, checkpoint k is session k x look_every, at most ten, and dates past qlab.cal's
     year ahead come from the same exchange calendar built further out. A checkpoint only asks the owner to decide;
@@ -477,7 +478,8 @@ def checkpoint_rows(today: date | None = None, root: Path | None = None) -> list
             rows.append(row)
             continue
         n = c["sessions"]
-        if c["reached"] and c["reached_session"] == n:          # reached today
+        if c["reached"] and (c["reached_session"] == n or c.get("asks_owner")):
+            # reached today, or reached earlier with no `Answer:` lesson dated on or after it: it still asks the owner
             k, nxt, when = c["reached"], c["reached_session"], c["reached_date"]
         elif c["next"] is None:
             row.update({"sessions_so_far": n, "note": f"all {critic.LOOKS_MAX} of its checkpoints are past"})
@@ -664,7 +666,13 @@ def scorecard(con, since: date | None = None, today: date | None = None, root: P
                 out.append(f"- {b['id']}: {b['note']}")
                 continue
             when = b["date"] or "date not known yet"
-            state = ("REACHED today" if b["due_in"] == 0 else f"in {b['due_in']} sessions")
+            if b["due_in"] == 0:
+                state = "REACHED today"
+            elif b["due_in"] < 0:
+                state = (f"REACHED {-b['due_in']} sessions ago; it asks the owner until an `Answer:` lesson for "
+                         f"{b['id']} records the decision")
+            else:
+                state = f"in {b['due_in']} sessions"
             out.append(f"- {b['id']}: {b['sessions_so_far']} sessions so far; checkpoint {b['checkpoint_no']} at "
                        f"session {b['next_checkpoint']}, {when} ({state})" + (" **SOON**" if b["soon"] else "")
                        + (f"; {b['note']}" if b["note"] else ""))

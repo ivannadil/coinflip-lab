@@ -108,14 +108,16 @@ def write_card(folder: Path, meta: dict, header: str | None = None) -> Path:
 
 def make_ledger(path: Path, hypotheses=(), trials=()) -> Path:
     """A ledger with the real schema (ledger.SCHEMA), written with sqlite3 directly (ledger.connect would also make
-    the lab's folders)."""
+    the lab's folders). With no trials it still holds one earlier trial of a family no test uses: the budget refuses a
+    ledger with none, as a worktree's or a fresh copy's (BUILD-SPEC.md, Answers 14; test_a_ledger_with_no_earlier_trial_
+    is_not_the_labs)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path)
     con.executescript(ledger.SCHEMA)
     for hyp_id, family, created in hypotheses:
         con.execute("INSERT INTO hypotheses VALUES(?,?,?,?,?,?,?)",
                     (hyp_id, "t", family, "CARD", "x", created, created))
-    for hyp_id, family, kind in trials:
+    for hyp_id, family, kind in (trials or [("H899", "a_family_no_test_uses", "baseline")]):
         con.execute("INSERT INTO trials(hyp_id,family,kind,label,strategy,params,data_until,data_fingerprint,code_sha,"
                     "card_sha,started_at,metrics) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                     (hyp_id, family, kind, kind, "s", "{}", "2021-12-31", "-", "-", "-", "2026-12-01T00:00:00+00:00",
@@ -369,17 +371,18 @@ def test_a_fund_card_gives_its_edge_not_a_sharpe_ratio():
     meta["power"]["sharpe_annual"] = 0.8
     budget.check_power_block(meta)
     del meta["power"]["edge_annual"]
-    with pytest.raises(ValueError, match=r"power\.edge_annual is missing: it must be a number on a fund card"):
+    with pytest.raises(ValueError, match=r"power\.edge_annual is missing: it must be a number above 0 and at most 1 "
+                                         r"on a fund card"):
         budget.check_power_block(meta)
 
 
 BAD_VALUES = [("checked_on", v) for v in ("2026-13-01", "2026-12-18T10:00", "20261218", "18 December 2026", "",
                                           20261218, None)] + \
-             [("sims", v) for v in (0, -5, 200.0, True, "200", None)] + \
+             [("sims", v) for v in (0, -5, 1, 199, 200.0, True, "200", None)] + \
              [("p_all", v) for v in (-0.01, 1.01, math.nan, math.inf, True, "0.6", None)] + \
              [("verdict", v) for v in ("Judgeable", "judgeable ", "yes", True, None)] + \
              [("source", v) for v in ("", "   ", 3, None)] + \
-             [("edge_annual", v) for v in (math.nan, -math.inf, "3%", True, None)]
+             [("edge_annual", v) for v in (math.nan, -math.inf, "3%", True, None, 0, -0.01, 1.01, 2.0)]
 
 
 @pytest.mark.parametrize("field,value", BAD_VALUES, ids=[f"{f}={v!r}" for f, v in BAD_VALUES])
@@ -398,7 +401,8 @@ def test_a_power_block_that_is_not_a_mapping_is_refused(block):
 
 
 @pytest.mark.parametrize("field,value", [("checked_on", date(2026, 12, 18)), ("p_all", 0), ("p_all", 1),
-                                         ("verdict", "not_judgeable"), ("edge_annual", -0.01), ("sims", 1)])
+                                         ("verdict", "not_judgeable"), ("edge_annual", 0.0001), ("edge_annual", 1.0),
+                                         ("sims", 200), ("sims", 5000)])
 def test_the_edges_of_each_field_are_in_form(field, value):
     meta = fund_meta()
     meta["power"][field] = value
@@ -762,3 +766,32 @@ def test_a_valid_new_card_runs_end_to_end_and_a_rerun_after_the_family_fills(tmp
                                                    r"2026-12 \(UTC, the ledger's created_at\): H045 .*, H047 "):
         runner.run_prelock("H046")
     assert snapshot(tmp_path) == before and all_rows(config.DB_PATH) == rows
+
+
+def test_a_stock_cards_block_may_say_nothing_was_simulated():
+    """A stock card's answer is worked out from its Sharpe ratio, not simulated: its block may say sims 0, and needs no
+    edge (BUILD-SPEC.md, Answers 14)."""
+    meta = stock_card_meta(power={**POWER_STOCK, "sims": 0})
+    budget.check_power_block(meta)
+    with pytest.raises(ValueError, match=r"power\.sims must be a whole number"):
+        budget.check_power_block(stock_card_meta(power={**POWER_STOCK, "sims": -1}))
+
+
+def test_a_ledger_with_no_earlier_trial_is_not_the_labs(tmp_path):
+    """Review finding 1: a ledger that holds no earlier trial (only lockbox looks, or none) is a worktree's or a fresh
+    copy's, as `qlab research status` would make one there. A new card is refused on it, before anything is written."""
+    path = tmp_path / "var" / "lab.db"
+    path.parent.mkdir(parents=True)
+    con = sqlite3.connect(path)
+    con.executescript(ledger.SCHEMA)
+    con.execute("INSERT INTO trials(hyp_id,family,kind,label,strategy,params,data_until,data_fingerprint,code_sha,"
+                "card_sha,started_at,metrics) VALUES('H004','rebalancing_flows','lockbox','lockbox','s','{}',"
+                "'2021-12-31','-','-','-','2026-12-01T00:00:00+00:00','{}')")
+    con.commit()
+    con.close()
+    before = path.read_bytes()
+    c = ro(path)
+    why = budget.refusal(card(fund_meta()), c, now=NOW)
+    c.close()
+    assert why.startswith("H045: not run, and nothing recorded (loop v2): the ledger holds no earlier trial")
+    assert path.read_bytes() == before

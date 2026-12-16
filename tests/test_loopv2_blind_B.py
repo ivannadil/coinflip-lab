@@ -959,13 +959,15 @@ def test_refuse_appends_one_entry_with_the_named_fields_and_never_touches_the_le
     card = write_card(home / "research" / "hypotheses" / "H914-short.md", id="H914",
                       title="Made-up three-year card, too short to judge")
     led_before = sha(db)
+    day_before = date.today()
     run_command([str(card), "--edge", "0.5", "--seed", "7", "--ledger", str(db), "--refuse"])
+    day_after = date.today()
     capsys.readouterr()
     rows = refused(reg)
     assert len(rows) == 1, rows
     e = rows[0]
     assert set(REGISTER_FIELDS) <= set(e), f"missing {sorted(set(REGISTER_FIELDS) - set(e))}"
-    assert str(e["date"])[:10] == date.today().isoformat()
+    assert str(e["date"])[:10] in {day_before.isoformat(), day_after.isoformat()}     # a run across midnight too
     got = Path(str(e["card"]))
     assert (got if got.is_absolute() else Path(config.ROOT) / got).resolve() == card.resolve()
     assert e["title"] == "Made-up three-year card, too short to judge" and e["family"] == FAMILY

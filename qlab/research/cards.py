@@ -64,8 +64,18 @@ def parse(path: Path) -> Card:
             budget.check_family(meta)
             budget.check_power_block(meta)
         except ValueError as exc:
-            raise ValueError(f"{path.name}: {exc}") from None
+            raise IncompleteCard(meta["id"], f"{path.name}: {exc}") from None
     return Card(path, meta, body.strip())
+
+
+class IncompleteCard(ValueError):
+    """A new card (any but H001 to H044) whose loop v2 fields (its family, its power: block) are not in form yet, for
+    example while its power: block waits for its source line. It names its id, so that one unfinished card never stops
+    the others from loading: all_cards() leaves it out (it cannot be run) and find() raises this for its own id."""
+
+    def __init__(self, card_id, message: str):
+        super().__init__(message)
+        self.card_id = card_id
 
 
 def new_family(card) -> str | None:
@@ -91,20 +101,44 @@ def gates_version(meta: dict) -> str:
                      "gates v2, or leave the field out for v1")
 
 
+def _load() -> tuple[list[Card], dict]:
+    """(the cards that load, {id: IncompleteCard} for the new cards that are not in form yet). Any other fault in any
+    card stops the list, as before; so does a second file with an id already taken."""
+    out, incomplete, seen = [], {}, {}
+    for p in sorted(CARD_DIR.glob("H*.md")):
+        try:
+            c = parse(p)
+            cid = c.id
+            out.append(c)
+        except IncompleteCard as exc:
+            cid = exc.card_id
+            incomplete[cid] = exc
+        if cid in seen:    # one file per id: a second file with an id of H001 to H044 would skip loop v2's checks
+            raise ValueError(f"{p.name}: the id {cid} is already {seen[cid]}'s; a new card takes a new id")
+        seen[cid] = p.name
+    return out, incomplete
+
+
 def all_cards() -> list[Card]:
-    out = [parse(p) for p in sorted(CARD_DIR.glob("H*.md"))]
-    seen: dict[str, Path] = {}
-    for c in out:          # one file per id: a second file with an id of H001 to H044 would skip loop v2's checks
-        if c.id in seen:
-            raise ValueError(f"{c.path.name}: the id {c.id} is already {seen[c.id].name}'s; a new card takes a new id")
-        seen[c.id] = c.path
-    return out
+    """Every card in research/hypotheses that loads. A new card whose loop v2 fields are not in form yet is left out
+    (it cannot be run until they are), and incomplete_cards() names it with its reason."""
+    return _load()[0]
+
+
+def incomplete_cards() -> dict[str, str]:
+    """{id: the reason} for each new card that all_cards() leaves out."""
+    return {cid: str(exc) for cid, exc in _load()[1].items()}
 
 
 def find(hyp_id: str) -> Card:
-    for c in all_cards():
+    """The card with this id. For a new card that is not in form yet, its IncompleteCard (a ValueError) with the
+    reason; KeyError when no file has the id."""
+    for c in all_cards():          # through all_cards(), as before, so that whatever stands in for it is used
         if c.id == hyp_id:
             return c
+    incomplete = _load()[1]
+    if hyp_id in incomplete:
+        raise incomplete[hyp_id]
     raise KeyError(f"no card with id {hyp_id}")
 
 

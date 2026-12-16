@@ -323,7 +323,10 @@ def ledger_gates(gate_list: list[dict], gates_version: str) -> list[dict]:
 
 # ------------------------------------------------------------------ stage 1: pre-lockbox
 def run_prelock(hyp_id: str, rerun: bool = False) -> dict:
-    card = cards.find(hyp_id)
+    try:
+        card = cards.find(hyp_id)
+    except cards.IncompleteCard as exc:      # loop v2: a new card whose family or power: block is not in form yet
+        raise PipelineError(f"{hyp_id}: not run, and nothing recorded (loop v2): {exc}") from None
     if card.meta.get("engine") == "stocks_ls":   # the long-short stock stack (card H043): its own counted runner
         check_budget(card, rerun=rerun)          # loop v2: refused before the hand-off (that runner writes)
         from . import ls_runner
