@@ -112,9 +112,10 @@ def cmd_research(args) -> int:
             print(f"  {h}: one-year drawdown p50 {d['p50']:.1%}  p95 {d['p95']:.1%}  p99 {d['p99']:.1%}")
         return 0
     if args.action == "status":
-        _register()
+        cs = _register()
         con = ledger.connect()
         rows = con.execute("SELECT id,title,family,status FROM hypotheses ORDER BY id").fetchall()
+        waiting = _waiting(cs, (r["id"] for r in rows))
         try:   # each failed card's group in words (loop v2), read through a separate read-only connection
             from .research import failures
             why, why_error = failures.words_by_id(config.DB_PATH), ""
@@ -133,6 +134,9 @@ def cmd_research(args) -> int:
                   f"Lockbox looks used: {con.execute('SELECT COUNT(*) FROM lockbox_access').fetchone()[0]}."]
         if why_error:
             lines += ["", f"The Why (group) column could not be filled: {why_error}."]
+        if waiting:
+            lines += ["", f"New cards waiting for their first run, which records them in the ledger (loop v2): "
+                          f"{', '.join(waiting)}."]
         (config.ROOT / "STRATEGY_REGISTRY.md").write_text("\n".join(lines) + "\n")
         con.close()
         return 0
