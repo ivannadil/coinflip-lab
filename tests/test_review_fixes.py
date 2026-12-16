@@ -75,6 +75,8 @@ strategy: dip_buy
 params: {}
 'null': %s
 t_hurdle: 3.0
+new_family: {reason: made up for a test, checked_by: the test}
+power: {checked_on: '2026-12-16', sims: 200, p_all: 0.9, verdict: judgeable, source: made up, edge_annual: 0.05}
 ---
 
 body

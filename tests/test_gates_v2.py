@@ -216,6 +216,8 @@ strategy: some_rule
 params: {{}}
 'null': shift
 t_hurdle: 3.0
+new_family: {{reason: made up for a test, checked_by: the test}}
+power: {{checked_on: '2026-12-16', sims: 200, p_all: 0.9, verdict: judgeable, source: made up, edge_annual: 0.05}}
 {extra}---
 A made-up card.
 """
@@ -298,6 +300,8 @@ def fund_lab(tmp_path, monkeypatch):
         return tmp_path / name
 
     monkeypatch.setattr(cards, "find", lambda hyp_id: made[hyp_id])
+    # a made-up card for other rules: loop v2's refusal of new cards is tested in test_budget_build.py
+    monkeypatch.setattr(runner, "check_budget", lambda card, rerun=False: None)
     return card, home
 
 

@@ -1,0 +1,46 @@
+# The lab's mechanism families, one plain line each (loop v2, research/drafts/loop-v2/PLAN.md item 3).
+# A family is the kind of trader who is forced or paid to trade, and why. Gate G9 counts every trial in a family, so
+# its bar rises with each card in it.
+# The list is closed. A new card (any but H001 to H044) names one of these families, or gives
+# new_family: {reason: <why no family here fits>, checked_by: <the reviewer>}. The reviewer checks the reason and the
+# weekly note names it, so that a new name cannot quietly restart a family's count (qlab/research/budget.py).
+# Written on 2026-12-16 from the cards in research/hypotheses/ and the drafts in research/drafts/. These are the 18
+# families of the ledger's hypotheses table on that day; none was added. The comment on each entry names
+# the ledger's ids in that family on that day.
+families:
+  - id: bond_index_flows                    # H007
+    means: Bond index funds and other index trackers buy longer Treasuries into the month-end close, when the indexes lengthen.
+  - id: calendar_behavioural                # H011, H016, H034, H044
+    means: Returns on calendar dates (before holidays, near new moons, November to April) that the papers put down to mood or habit; no forced trader is named.
+  - id: carry                               # H039
+    means: Holders of longer bonds earn a term premium over T-bills while the yield curve slopes up.
+  - id: dividend_demand                     # D03, D08 (league 4 drafts)
+    means: Investors and funds who want dividends buy a stock in the days before its ex-dividend date, a date known in advance.
+  - id: event_risk_premium                  # H005, H006, H013, H023, H025, H027, H028, H037
+    means: Holders are paid for carrying risk into a scheduled announcement (FOMC decisions, CPI, payrolls, earnings) that settles an uncertainty.
+  - id: forecast_combination                # H035, H036, H041, H042, H043
+    means: Several signals or sleeves combined into one holding, each paid by a different counterparty, so that small and unreliable payments add up.
+  - id: intraday_momentum                   # L02, L03, L05, L06, L08 (league 1), S07 (slate 2)
+    means: An early move in the session (a breakout, a gap, a price above the day's average) keeps going, because large orders are worked over hours.
+  - id: intraday_periodicity                # L13 (league 1)
+    means: The same half hour of the day moves the same way day after day, because institutions trade on fixed daily schedules.
+  - id: lead_lag                            # H030
+    means: One market moves first, and another that is priced later or by slower investors follows it.
+  - id: liquidity_provision                 # H008, H014, H017 to H020; L04, L07, L09, L10, L12, L14, L15; S09; D01, D02, D05, D07, D09; R001
+    means: Buying from sellers in a hurry after a sharp fall, paid by a temporary discount that fades as the selling ends.
+  - id: month_payment_cycle                 # H003, H009, H031, H032
+    means: Cash needed on known dates (month-end, paydays, tax dates) makes investors sell before those dates and buy after them.
+  - id: night_day_clientele                 # D04, D06 (league 4 drafts)
+    means: Different traders own the night and the day, so stocks with high recent overnight returns keep earning at night and give some back in the day.
+  - id: options_hedging                     # H010, H015, H021, H033; L01, L11, L16
+    means: Option dealers' hedging, and the settlement of options and VIX contracts, push prices at known dates and times.
+  - id: overnight_risk_transfer             # H001, H002, H012
+    means: Whoever holds through the night carries the gap risk that dealers and day traders shed at the close, and is paid for it.
+  - id: post_announcement_drift             # H024
+    means: Prices keep moving in the direction of a scheduled announcement for days after it, because some investors adjust slowly.
+  - id: rebalancing_flows                   # H004, H029
+    means: Funds held at fixed weights or fixed risk (balanced funds, volatility-control funds) must trade on predictable days, and prices move against them.
+  - id: trend_following                     # H022, H026, H038
+    means: An asset that has risen for months tends to keep rising for a while, because investors react to news slowly and hedgers pay to lay off risk.
+  - id: volatility_risk_premium             # H040; O01, O02, O03 (the options bot)
+    means: Option sellers are paid because option prices imply more volatility than follows, at the cost of losses in crashes.

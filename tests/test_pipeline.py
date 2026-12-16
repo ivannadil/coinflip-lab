@@ -31,6 +31,8 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(cards, "is_committed", lambda path: state["committed"])
     monkeypatch.setattr(runner, "N_TWINS_SHIFT", 200)
     monkeypatch.setattr(Path, "relative_to", lambda self, other: self, raising=False)
+    # a made-up card for other rules: loop v2's refusal of new cards is tested in test_budget_build.py
+    monkeypatch.setattr(runner, "check_budget", lambda card, rerun=False: None)
     return card, state, tmp_path
 
 

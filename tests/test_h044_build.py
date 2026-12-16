@@ -795,7 +795,9 @@ def test_the_counted_run_waits_for_the_cards_noise_test(counted):
     assert kinds == ["baseline"] + ["neighbour"] * 4 and fams == {"calendar_behavioural"}     # its 5 trials
 
 
-def test_every_other_card_runs_as_before_without_the_report(counted):
+def test_every_other_card_runs_as_before_without_the_report(counted, monkeypatch):
+    # a made-up card for other rules: loop v2's refusal of new cards is tested in test_budget_build.py
+    monkeypatch.setattr(runner, "check_budget", lambda card, rerun=False: None)
     for hyp_id, extra in (("H961", {}), ("H962", {"gates": "v2"})):
         p = counted.tmp / f"{hyp_id}.md"
         p.write_text(f"---\nid: {hyp_id}\n---\nmade up for a test\n")

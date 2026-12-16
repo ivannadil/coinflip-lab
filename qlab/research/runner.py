@@ -5,12 +5,17 @@ Order is enforced here, not left to discipline:
   - every run writes a trial row before its numbers are looked at;
   - pre-lockbox runs never load data after VALIDATION_END;
   - the lockbox is opened at most once per hypothesis, and the access is recorded
-    before anything is computed.
+    before anything is computed;
+  - a new card (any but H001 to H044) has its first run only with a judgeable power
+    check and room in its family this month (loop v2, check_budget), and a refusal
+    writes nothing.
 """
 from __future__ import annotations
 
 import json
+import sqlite3
 from datetime import datetime, timezone
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -21,7 +26,7 @@ from ..backtest.engine import BacktestResult, CostModel, run_backtest
 from ..data import store
 from ..data.panel import Panel, build_panel
 from ..strategies import incubator
-from . import cards, gates, ledger
+from . import budget, cards, gates, ledger
 
 N_TWINS_SHIFT = 2000
 N_TWINS_CUSTOM = 500
@@ -271,6 +276,38 @@ def check_h044_noise(card: cards.Card) -> None:
                             f"official {got.get('official', True)!r}; the counted run waits for the owner")
 
 
+# ------------------------------------------------------------------ loop v2: a new card's power check and family budget
+def check_budget(card: cards.Card, rerun: bool = False) -> None:
+    """Loop v2 (qlab/research/budget.py; research/drafts/loop-v2/BUILD-SPEC.md C3). PipelineError with budget.refusal's
+    plain reason when a card other than H001 to H044, on its first run, has a power check that is not judgeable or
+    below budget.POWER_MIN, or a family that already has budget.FAMILY_CARDS_PER_MONTH other hypotheses first recorded
+    in this calendar month (UTC). run_prelock calls it before the hand-off to the stock and long-short runners, and on
+    the fund path after the card's own checks (runnable, committed, gate set) and right before ledger.connect(), so a
+    refusal writes nothing: no ledger row and no file.
+
+    H001 to H044 return at once, before anything is opened, and run exactly as before. For any other card the ledger
+    is read through a read-only connection (mode=ro, which never creates a file). A ledger file that does not exist is
+    not created: the card is refused, since its family's cards this month cannot be counted (and a run that would start
+    a new, empty ledger beside a copy of the lab is the mistake build lesson 3 records)."""
+    if card.id in budget.GRANDFATHERED_IDS:
+        return
+    path = Path(config.DB_PATH)
+    con = None
+    if path.exists():
+        try:
+            con = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=10)
+        except sqlite3.Error as exc:
+            raise PipelineError(f"{card.id}: not run, and nothing recorded (loop v2): cannot open the ledger {path} "
+                                f"read-only ({exc})") from exc
+    try:
+        reason = budget.refusal(card, con, rerun=rerun)
+    finally:
+        if con is not None:
+            con.close()
+    if reason:
+        raise PipelineError(reason if con is not None else f"{reason} (looked for {path})")
+
+
 def gates_kwargs(gates_version: str) -> dict:
     """The keyword arguments that pass a gate set to a gate function: none for v1, so that a v1 card's call takes
     each function's default (v1) with the arguments it always had (gates.pre_lockbox_stocks(ev, t_hurdle) exactly)."""
@@ -288,9 +325,11 @@ def ledger_gates(gate_list: list[dict], gates_version: str) -> list[dict]:
 def run_prelock(hyp_id: str, rerun: bool = False) -> dict:
     card = cards.find(hyp_id)
     if card.meta.get("engine") == "stocks_ls":   # the long-short stock stack (card H043): its own counted runner
+        check_budget(card, rerun=rerun)          # loop v2: refused before the hand-off (that runner writes)
         from . import ls_runner
         return ls_runner.run_prelock(hyp_id, rerun=rerun)
     if _is_stock_card(card):                     # stock cards: their own counted runner (stock-gates SPEC.md section 4)
+        check_budget(card, rerun=rerun)          # loop v2: refused before the hand-off (that runner writes)
         from . import stock_runner
         return stock_runner.run_prelock(hyp_id, rerun=rerun)
     _refuse_stock_twin_on_a_fund_card(card)
@@ -302,6 +341,7 @@ def run_prelock(hyp_id: str, rerun: bool = False) -> dict:
     if version == "v2":
         check_v2_in_force()                  # before anything is recorded
     check_h044_noise(card)                   # card H044: its own noise test first; any other card untouched
+    check_budget(card, rerun=rerun)          # loop v2: a new card is refused here, before the ledger opens for writing
     con = ledger.connect()
     meta = card.meta
     ledger.upsert_hypothesis(con, hyp_id, meta["title"], meta["family"], str(card.path.relative_to(config.ROOT)))

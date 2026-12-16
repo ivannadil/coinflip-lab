@@ -1,5 +1,10 @@
 """Hypothesis cards: Markdown files with a YAML header, committed to git before any
 test is run. The commit is the proof that the rules were written first.
+
+Loop v2 (2026-12-16, research/drafts/loop-v2/PLAN.md items 2 and 3): a card other than H001 to H044
+(budget.GRANDFATHERED_IDS) must also name a family from research/memory/families.yaml, or give a
+`new_family: {reason, checked_by}`, and carry a complete `power:` block (budget.check_family and
+budget.check_power_block). H001 to H044 are read exactly as before.
 """
 from __future__ import annotations
 
@@ -11,6 +16,7 @@ from pathlib import Path
 import yaml
 
 from .. import config
+from . import budget
 
 REQUIRED = ["id", "title", "family", "status", "novelty", "strategy", "params", "null", "t_hurdle"]
 NULL_KINDS = {"shift", "custom", "paired_night_day", "n/a", "stock_swap"}   # stock_swap: for engine: stocks only
@@ -53,7 +59,23 @@ def parse(path: Path) -> Card:
         gates_version(meta)                 # a misspelt gate set would otherwise be judged by v1 without a word
     except ValueError as exc:
         raise ValueError(f"{path.name}: {exc}") from None
+    if meta["id"] not in budget.GRANDFATHERED_IDS:     # loop v2: a new card's family and power check
+        try:
+            budget.check_family(meta)
+            budget.check_power_block(meta)
+        except ValueError as exc:
+            raise ValueError(f"{path.name}: {exc}") from None
     return Card(path, meta, body.strip())
+
+
+def new_family(card) -> str | None:
+    """The written reason a card gives for a family that is not in research/memory/families.yaml (its
+    `new_family: {reason, checked_by}`, which the reviewer checks and the weekly note names), on one line; None for a
+    card without one."""
+    meta = getattr(card, "meta", card)
+    block = meta.get("new_family") if isinstance(meta, dict) else None
+    reason = block.get("reason") if isinstance(block, dict) else None
+    return " ".join(reason.split()) if isinstance(reason, str) and reason.strip() else None
 
 
 def gates_version(meta: dict) -> str:
@@ -70,7 +92,13 @@ def gates_version(meta: dict) -> str:
 
 
 def all_cards() -> list[Card]:
-    return [parse(p) for p in sorted(CARD_DIR.glob("H*.md"))]
+    out = [parse(p) for p in sorted(CARD_DIR.glob("H*.md"))]
+    seen: dict[str, Path] = {}
+    for c in out:          # one file per id: a second file with an id of H001 to H044 would skip loop v2's checks
+        if c.id in seen:
+            raise ValueError(f"{c.path.name}: the id {c.id} is already {seen[c.id].name}'s; a new card takes a new id")
+        seen[c.id] = c.path
+    return out
 
 
 def find(hyp_id: str) -> Card:

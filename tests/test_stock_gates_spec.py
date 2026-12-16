@@ -1063,6 +1063,9 @@ strategy: some_rule
 params: {{}}
 'null': {kind}
 t_hurdle: 2.0
+new_family: {{reason: made up for a test, checked_by: the test}}
+power: {{checked_on: '2026-12-16', sims: 200, p_all: 0.9, verdict: judgeable, source: made up, edge_annual: 0.05,
+        sharpe_annual: 1.0}}
 ---
 A made-up card.
 """

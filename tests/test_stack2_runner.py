@@ -328,6 +328,8 @@ def test_qlab_research_run_sends_only_long_short_cards_here(monkeypatch, tmp_pat
     path.write_text("x")
     kinds = {"H951": {"engine": "stocks_ls"}, "H952": {"engine": "stocks"}, "H953": {}}
     monkeypatch.setattr(cards, "find", lambda h: cards.Card(path, {"id": h, "status": "REJECTED", **kinds[h]}, ""))
+    # a made-up card for other rules: loop v2's refusal of new cards is tested in test_budget_build.py
+    monkeypatch.setattr(runner, "check_budget", lambda card, rerun=False: None)
     assert runner.run_prelock("H951") == {"ls": True}
     assert runner.run_prelock("H952") == {"s": 1}
     with pytest.raises(runner.PipelineError, match="not runnable"):     # a fund card: the fund path, as before
