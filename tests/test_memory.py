@@ -212,7 +212,10 @@ def test_the_critic_writes_its_review_and_a_lesson_only_for_what_needs_a_look(tm
 
     def broken():
         raise RuntimeError("no ledger")
-    rv = critic.review("2026-12-04", funds=lambda: [fund], stocks=lambda: rows)
+    # loop v2 added the options bot, the stack bot and the checkpoints to the review; this test pins the fund and
+    # stock rows only, so it gives the other sources nothing rather than reading the real bots' files
+    quiet = {"options": lambda: [], "stack": lambda: [], "schedule": lambda: []}
+    rv = critic.review("2026-12-04", funds=lambda: [fund], stocks=lambda: rows, **quiet)
     assert [r["id"] for r in rv["flagged"]] == ["D09"] and not rv["errors"]
     text = critic.render(rv)
     assert "## Needs a look" in text and "D09:" in text and "h007_x [shadow]: too early" in text
@@ -221,6 +224,6 @@ def test_the_critic_writes_its_review_and_a_lesson_only_for_what_needs_a_look(tm
     assert path == root / "research" / "reviews" / "review-2026-12-04.md" and path.read_text() == text
     lessons = memory.load_lessons(root)
     assert list(lessons) == ["D09"] and lessons["D09"][0]["source"] == "research/reviews/review-2026-12-04.md"
-    half = critic.review("2026-12-04", funds=lambda: [fund], stocks=broken)
+    half = critic.review("2026-12-04", funds=lambda: [fund], stocks=broken, **quiet)
     assert half["errors"] == ["stock bot: RuntimeError: no ledger"] and len(half["rows"]) == 1
     assert "## Could not be checked" in critic.render(half)
