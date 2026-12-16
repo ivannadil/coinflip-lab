@@ -422,4 +422,78 @@ are copied **mechanically** from `research/bank/D09-forward-test.md`:
 
 ## Answers
 
-(Filled in during the build.)
+Written by the lead during the build (2026-12-16, evening). Each one says what was open or wrong, who found it, and what
+the build does now. None of them changes a gate.
+
+1. **The power check's made-up prices replayed a price rule's real result** (B1 step 2; found by builder B).
+   - Blocks of ten real sessions keep the order of moves inside each block, and with it the pattern a price rule trades.
+   - On H017's window (a Bollinger band rule), draws with no planted edge beat the coin-flip twins in about 24 of 30,
+     close to its counted run. Section 0 forbids that.
+   - Now: for a rule whose positions depend on the prices, each segment's move also gets a random sign around its
+     fund's mean, the same sign for every fund in the segment. Sizes, calm and wild stretches, fat tails and how the
+     funds move together stay. The next move's direction no longer follows from the past.
+2. **The made-up prices also kept the real night-versus-day premium** (found by the lead).
+   - Resampling whole sessions keeps each segment's real mean. A night/day card (H001, H012), whose twins compare held
+     nights with the days not held, then found the real overnight premium in every draw.
+   - At zero planted edge, H001 passed its twins test in 35 of 40 draws, and H012 in 25 of 40.
+   - Now: in every draw, each fund's nights and days get one shared mean in the gate's terms (after the T-bill interest
+     the engine books on nights). The session's drift is kept.
+   - After the fix, H001 at zero edge passed its twins test in 2 of 100 draws (22 of 400 over ten seeds), and H012
+     in 1 of 40, as a coin flip should. H001 then needs about 10% a year to be judgeable (p_all 0.675 at 10%, 0.025
+     at 5%): it trades every session, and the lab's costs take a large share of a small overnight edge.
+3. **Stock cards could never be judged** (B1's verdict rule; found by builder B).
+   - The verdict needs `g1_ok`, which a stock card's analytic answer cannot give, so the strict reading refused every
+     stock card forever.
+   - PLAN.md item 2, which the owner approved, gives stock cards "the G9 bar alone".
+   - Now: a stock or long-short card is judgeable when `p_g9` is at least `POWER_MIN`. G1, G2 and G3 are not
+     simulated for it, the method says so, and its counted run still applies every gate.
+4. **`qlab research run` recorded a new card before the refusal** (C3; found by builder C).
+   - `cli._register()` wrote a ledger row for every card file before any run. A refused card still got a row, and three
+     new cards of one family registered together refused each other for the whole month.
+   - Now (lead, `cli.py`): a new card that is not in the ledger is recorded only by its first run, after the budget
+     check. The registry lists such cards under its table as waiting.
+   - With no ledger at all, the command used to make an empty one before the check; a new card is now checked against
+     the ledger as it stood before, so it is refused (build lesson 3).
+   - Tests: three new cards of one family through the command line give two runs and one refusal, and the refused card
+     has no row in any table (`tests/test_loopv2_lead.py`).
+5. **Which rows count toward a family's month** (C3).
+   - Every `hypotheses` row of the family whose `created_at` falls in the month: league (D), bank (R) and options (O)
+     rows included, and grandfathered cards too.
+   - On the ledger copy, December 2026 already holds 3 forecast_combination rows and 4 volatility_risk_premium rows, so
+     neither family can take a new card before January.
+6. **What counts as a rerun** (C3; builder C, read strictly). Only a card that already has a `baseline` or `rerun`
+   trial in the ledger. The `--rerun` flag alone never skips the rules.
+7. **How checkpoint sessions are counted** (A3, D2).
+   - A bot's first live session is session 1, and today counts when it is a session, as the options bot's rule F counts.
+     D09's first checkpoint is then 2027-11-30, one session before its plan's "around 2027-12-01".
+   - The scorecard takes its checkpoints from the critic's schedule (`critic.checkpoints`), so the two never disagree,
+     including dates more than a year ahead.
+8. **The options bot's checkpoints** (D2). The spec gave O01 and O02 only a plan. `docs/OPTIONS-BOT.md` section 8
+   states a forward test every 252 sessions, at most ten, so the file carries that schedule from their first session
+   (2026-12-07), with `proven_p: null`: their proof is a t-statistic that rule F records.
+9. **How the critic reads the stack bot** (D1). Through its read-only `Ledger`, not `bot.status()`, because `status()`
+   briefly takes a shared lock on the bot's lock file.
+10. **D09's dropped lines in the three new plans** (D3; found by a blind test). They are named in a note under the list
+    of what makes the owner decide, never as bullets in it, so none reads as a rule that applies. The stack bot's plan
+    has no "Proven".
+11. **The units of the edge** (B1, C2).
+    - `qlab power --edge` takes percent a year. A card's `power: edge_annual` is a fraction (0.02 is 2% a year).
+    - Both are refused above 100% a year. A stock card's published Sharpe ratio has its own argument: `--sharpe`,
+      `check(..., sharpe_annual=...)` or the card's `power: sharpe_annual`, never the edge's (a blind test passed
+      it as the edge).
+    - `--refuse` records only a full check of 200 simulations or more.
+12. **Numbers that are not numbers** (A1). A NaN makes a card "other", with a note, like a value that cannot be read.
+    None of the 67 cards has one.
+
+13. **What the power check reads and runs** (B1; found by the blind tests).
+    - It refuses a ledger that holds no trial at all, as it refuses one that is missing: a worktree's or a fresh
+      copy's ledger would count none of the family's trials, and G9 would look easier than it is. Test ledgers carry a
+      few trials, as the spec says.
+    - Each simulation runs the lab's engine twice, both times on made-up prices: once on the plain made-up panel, to
+      read the positions the edge is planted on, and once on the planted panel. A blind test assumed one run.
+
+**Known gaps, left as they are.**
+- Calling `stock_runner.run_prelock` or `ls_runner.run_prelock` directly, or running a league, skips the budget. The
+  sprint runs cards with `qlab research run`, which goes through `runner.run_prelock`.
+- `gates.py` reads a twins p-value of exactly 0.0 as missing, so a night/day edge with a t above about 8.3 fails G3.
+  This is older than this build. The power check mirrors it, and fixing it would be a gate change for the owner.

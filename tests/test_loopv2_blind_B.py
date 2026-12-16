@@ -394,11 +394,14 @@ def card_meta(path: Path) -> dict:
 
 
 def make_ledger(path: Path, trials=()) -> Path:
-    """A temporary research ledger with the lab's schema. trials: (hyp_id, family, kind, sr_daily)."""
+    """A temporary research ledger with the lab's schema. trials: (hyp_id, family, kind, sr_daily). With no trials it
+    still holds one counted trial of a family no test uses: the check refuses a ledger that holds no trial at all, as a
+    worktree's or a fresh copy's would (BUILD-SPEC.md, Answers 13), and the spec gives check() "a temporary ledger with
+    a few family trials"."""
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path)
     con.executescript(ledger.SCHEMA)
-    for hyp, fam, kind, sr in trials:
+    for hyp, fam, kind, sr in (trials or [("H899", "a_family_no_test_uses", "baseline", 0.0)]):
         con.execute("INSERT INTO trials(hyp_id,family,kind,label,strategy,params,data_until,data_fingerprint,code_sha,"
                     "card_sha,started_at,metrics) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     (hyp, fam, kind, kind, "made_up", "{}", "2021-12-31", "fp", "code", "card",
@@ -642,6 +645,32 @@ def test_power_py_imports_no_ledger_or_report_writer():
     assert not bad, f"power.py names ledger or report writers: {sorted(bad)}"
 
 
+def common_shift(synthetic_col: np.ndarray, real_col: np.ndarray) -> float:
+    """The one constant c with synthetic = real[source] + c for most sessions: the most common difference between a
+    synthetic value and any real value (the right c is shared by every session; any other difference is unique)."""
+    x = synthetic_col[np.isfinite(synthetic_col)]
+    y = real_col[np.isfinite(real_col)]
+    d = np.round((x[:, None] - y[None, :]) * 1e11).astype(np.int64)
+    vals, counts = np.unique(d, return_counts=True)
+    return float(vals[counts.argmax()]) / 1e11
+
+
+def nearest(values: np.ndarray, real_col: np.ndarray, tol: float = 1e-9) -> np.ndarray:
+    """For each value, the index of the real value within tol of it, or -1."""
+    order = np.argsort(real_col)
+    srt = real_col[order]
+    out = np.full(len(values), -1)
+    for i, v in enumerate(values):
+        if not np.isfinite(v):
+            continue
+        k = int(np.searchsorted(srt, v))
+        for j in (k - 1, k):
+            if 0 <= j < len(srt) and abs(srt[j] - v) <= tol:
+                out[i] = order[j]
+                break
+    return out
+
+
 # ====================================================================================================== 4. the method
 def test_synthetic_panels_resample_whole_sessions_in_blocks_and_keep_the_calendar_vix_and_rates(tmp_path,
                                                                                                 monkeypatch):
@@ -676,13 +705,21 @@ def test_synthetic_panels_resample_whole_sessions_in_blocks_and_keep_the_calenda
         assert np.all(np.abs(c0 / real.fields["c"].iloc[0].to_numpy(float) - 1.0) < 0.10)
         rd = p.r_day()[["AAA", "BBB"]].to_numpy(float)
         rn = p.r_night()[["AAA", "BBB"]].to_numpy(float)
-        src = np.array([source.get(round(float(v), 10), -1) for v in rd[:, 0]])
+        # Each series' nights and days are moved by one constant each, so that a night less its T-bill interest
+        # averages what a day does (BUILD-SPEC.md, Answers 2): a session's returns are a real session's up to that
+        # constant. Find the constant as the one difference shared by every session, then match sessions exactly.
+        shift0 = common_shift(rd[1:, 0], rd_real[:, 0])
+        src = np.array([source.get(round(float(v - shift0), 10), -1) for v in rd[:, 0]])
+        if (src[1:] < 0).mean() > 0.01:        # rounding at the tenth digit: match the nearest real value instead
+            src = nearest(rd[:, 0] - shift0, rd_real[:, 0])
         assert (src[1:] >= 0).mean() > 0.99, "synthetic day returns are not the window's own sessions"
         ok = src >= 0
-        assert np.allclose(rd[ok, 1], rd_real[src[ok], 1], atol=1e-10), "the second fund came from another session"
+        d1 = rd[ok, 1] - rd_real[src[ok], 1]
+        assert np.allclose(d1, d1.mean(), atol=1e-10), "the second fund came from another session"
         both = ok & np.isfinite(rn[:, 0]) & np.isfinite(rn_real[np.clip(src, 0, None), 0])
         both[0] = False
-        assert np.allclose(rn[both], rn_real[src[both]], atol=1e-10), "the night came from another session"
+        dn = rn[both] - rn_real[src[both]]
+        assert np.allclose(dn, dn.mean(axis=0), atol=1e-10), "the night came from another session"
         pairs = ok[1:] & ok[:-1]
         cont = ((src[1:] - src[:-1]) % len(real.sessions) == 1)[pairs].mean()
         assert 0.85 <= cont <= 0.95, f"blocks continue {cont:.1%} of the time, not about 90% (mean block 10)"
@@ -709,8 +746,13 @@ def test_the_planted_edge_is_edge_annual_a_year_of_extra_pnl(tmp_path, monkeypat
         gross = float(res.daily_gross_excess.mean() * config.TRADING_DAYS)
         measured.append(gross)
     assert measured, "no synthetic panel reached the engine"
-    for got in measured:
-        assert got == pytest.approx(0.08, rel=0.10), f"planted {got:.4f} a year, not about 0.08"
+    # The check runs the engine twice a simulation: once on the made-up panel to read the positions it plants on, and
+    # once on the planted panel (BUILD-SPEC.md, Answers 13). Every panel is one or the other, and each simulation has
+    # its planted one.
+    planted = [got for got in measured if got == pytest.approx(0.08, rel=0.10)]
+    unplanted = [got for got in measured if abs(got) < 0.004]
+    assert len(planted) >= 3, f"planted P&L a year on each panel: {[round(g, 4) for g in measured]}"
+    assert len(planted) + len(unplanted) == len(measured), f"a panel is neither: {[round(g, 4) for g in measured]}"
 
 
 # ====================================================================================================== 5. the guard
@@ -844,7 +886,8 @@ def test_stock_and_long_short_cards_get_the_analytic_g9_answer_and_nothing_is_si
     _, want = analytic_g9(sharpe, first, last, n_trials, srs)
     card = copy_card(source, tmp_path / f"{new_id}.md", id=new_id, power={**POWER_BLOCK, "sharpe_annual": sharpe})
     forbid_returns(monkeypatch)
-    res = power.check(card, sharpe, sims=50, seed=0, ledger=db)
+    # a stock card's Sharpe ratio is its own argument, never the edge's (BUILD-SPEC.md, Answers 11)
+    res = power.check(card, None, sims=50, seed=0, ledger=db, sharpe_annual=sharpe)
     check_result_shape(res, 50, simulated=False)
     assert res["p_g2"] is None and res["p_g3"] is None
     assert res["p_all"] == res["p_g9"]
@@ -859,7 +902,7 @@ def test_a_stock_card_far_below_its_bar_is_not_judgeable(tmp_path, monkeypatch):
     db = make_ledger(tmp_path / "lab.db")
     card = copy_card(H037_CARD, tmp_path / "H913.md", id="H913", power={**POWER_BLOCK, "sharpe_annual": 0.4})
     forbid_returns(monkeypatch)
-    res = power.check(card, 0.4, sims=50, seed=0, ledger=db)
+    res = power.check(card, None, sims=50, seed=0, ledger=db, sharpe_annual=0.4)
     assert res["p_all"] < 0.05 and res["verdict"] == "not_judgeable"
 
 
