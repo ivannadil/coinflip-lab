@@ -24,6 +24,10 @@ so the research stops repeating itself. Most of it already existed here; this fo
     .venv/bin/python -m qlab.cli memory show D09                     # everything known about one idea
     .venv/bin/python -m qlab.cli memory regimes D09 --save           # its result split by market regime
     .venv/bin/python -m qlab.cli memory lesson D09 "what we learned" --source "where it came from"
+    .venv/bin/python -m qlab.cli memory failures                     # every failed card, grouped by why it failed
+    .venv/bin/python -m qlab.cli memory families                     # each family's G9 bar for a new card
+    .venv/bin/python -m qlab.cli memory scorecard                    # last week against all weeks: read it first
+    .venv/bin/python -m qlab.cli power path/to/draft-card.md         # can the lab's data judge this card?
 
 ## Market regimes
 
@@ -45,3 +49,14 @@ lane. A rule that skips those markets would be a new one-change entry, tested on
 - Reading the memory never opens a lockbox. An H card whose lockbox was never used is recomputed only on data before
   2022. That recomputation of a baseline the ledger already counted is not a new trial.
 - Lessons are appended, never edited. A later lesson can say an earlier one was wrong.
+- A critic flag is answered with a lesson for the same id whose text starts with "Answer:". The scorecard lists every
+  flag that has no answer yet. The critic does not repeat a flag whose text has not changed.
+
+## Loop v2 (the owner's yes of 2026-12-16, `research/drafts/loop-v2/`)
+
+| File | What it holds |
+|---|---|
+| `failures` (computed from the ledger) | Each failed card's group: no edge at all, costs, its twins, too little data, market exposure, or G9 alone. Also where it failed: the backtest, the held-back years, or fresh stocks |
+| `families.yaml` | The lab's mechanism families, one line each. A new card uses one, or gives a `new_family` reason that the reviewer checks |
+| `not-judgeable.yaml` | Ideas the power check refused. An idea, not a trial: it never reaches the ledger and does not raise G9's bar |
+| `build-lessons.md` | What past builds got wrong, ticked by every build and every review |
