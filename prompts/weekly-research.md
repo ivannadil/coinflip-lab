@@ -66,6 +66,19 @@ and red-teamers the card and the data, never your conclusion.
 1. **Read.** `CLAUDE.md`, `PROJECT_STATUS.md`, the last month of `RESEARCH_LOG.md`, `STRATEGY_REGISTRY.md`
    and `docs/MASTER-PROMPT.md` sections 5 to 8.
 
+   **Then read last week's scorecard first** (added 2026-12-16 on the owner's yes,
+   `research/drafts/loop-v2/APPROVED.md`). Run `Q memory scorecard --since <the date of the last write-up in
+   reports/weekly/>`. It shows:
+   - last week's cards and why each one failed;
+   - the counts for all weeks;
+   - G9's bar for a new card in each family;
+   - the ideas the power check refused;
+   - the live checkpoints coming due;
+   - the critic's flags that have no answer yet.
+
+   Let it shape this week. Do not test a fourth card that would die the way the last three did, do not work in a
+   family whose G9 bar is out of reach, and answer the old flags (step 3).
+
 2. **Refresh and check.** `Q data refresh`, the test suite (`.venv/bin/python -m pytest`), `Q research
    status`. If a research-side test is broken, fix it before researching. If a live-side test is broken,
    stop and report it.
@@ -79,6 +92,19 @@ and red-teamers the card and the data, never your conclusion.
    against its expected range and its coin-flip control, anything the written kill rules require. Which order
    windows were skipped and why. Correlations between bots. Diagnose problems; do not change a running bot
    or the live code.
+
+   **Since 2026-12-16, the critic reads every live bot:** the fund bots, D09, the options bot (O01, O02) and the
+   stack bot.
+   - **It also reads each bot's checkpoint plan** (`research/bank/checkpoints.yaml`). A checkpoint only asks the owner
+     to decide: put it under "Needs you", and never change a label, a stage or a bot yourself.
+   - **Answer every flag** the critic raises, including any that the scorecard lists as unanswered. Check it first,
+     then record what you found:
+
+     ```
+     Q memory lesson ID "Answer: <what you found>" --source "<where>"
+     ```
+
+     The critic does not repeat a flag whose text has not changed.
 
    **Work the improvement bank** (`research/bank/README.md`, added 2026-11-30 on the owner's yes):
    - `Q bank check` must pass; if it does not, fix the register (never the guard) before anything else.
@@ -111,6 +137,23 @@ and red-teamers the card and the data, never your conclusion.
    rejected idea is not proposed again with a filter. Write the cards (mechanism analyst), implement any new
    strategy class with its leak test, run the tests, and commit. Only then run the pipeline.
 
+   **The loop's budget for new cards** (added 2026-12-16 on the owner's yes, `research/drafts/loop-v2/`; the code
+   refuses a card that breaks it). None of it changes a gate.
+
+   - **Power first.**
+     - Before you commit a card, run `Q power <draft card file>`. Give it the edge the literature reports after
+       publication, converted to the extra return a year that the rule's timing earns over random timing, after the
+       lab's costs. A stock card gives the published Sharpe ratio instead. Never use a lab result.
+     - Put the answer in the card's `power:` block.
+     - Below 50%, the data cannot judge the idea. Record it with `Q power <draft card file> --refuse` and write no
+       card. It is an idea, not a trial, and it does not raise G9's bar for anyone.
+   - **Families.**
+     - Use a family from `research/memory/families.yaml`. `Q memory families` shows each one's G9 bar.
+     - A new family needs a `new_family` reason that the independent reviewer checks, and goes under "Needs you".
+     - At most two new cards per family per calendar month. `qlab research run` refuses a third.
+   - **Name the risk.** In each card, name the failure group it is most at risk of joining. `Q memory failures` lists
+     the groups. Then say why it should not join it.
+
 6. **Test.** `Q research run` on the new cards. For anything that passes: the clean-room audit (auditor,
    given the card and the data only) before the lockbox; then the one lockbox look; then the red-team memo.
    Never rescue a failure.
@@ -122,7 +165,9 @@ and red-teamers the card and the data, never your conclusion.
    registry; write `reports/weekly/<date>.md` for a reader who is learning: what was read, what was tested,
    what died and why, what (if anything) advanced, what the live week showed (the critic's line for each bot),
    what changed in the improvement bank, on the first Saturday of the month the portfolio review, and what the
-   next questions are. The short note below names any bot outside its range and anything waiting on the owner.
+   next questions are. Add the week's scorecard (`Q memory scorecard --since <the last write-up's date>`) at the
+   end, so the next sprint starts from it. The short note below names any bot outside its range and anything
+   waiting on the owner.
    Copy that file to `/Users/ishanv/Desktop/Claude/coinflip-lab/weekly/<date>.md`, the owner's reading
    folder. Commit. Then send the short version on standard input through a quoted heredoc, in exactly this
    shape, so the shell leaves dollar signs and apostrophes alone (inside double quotes "$10,029.77" became
