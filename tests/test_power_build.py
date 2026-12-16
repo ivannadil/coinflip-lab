@@ -2,9 +2,9 @@
 qlab/research/power.py). PAPER research only.
 
 No test opens var/lab.db: each check reads a temporary ledger with a few made-up family trials. The stored fund prices
-(data/cache, read-only) are read only to be resampled, as the check itself reads them; the cards H017, H037, H043 and
-H044 are read-only inputs. Nothing here computes a card's returns on the stored data: every engine run is on made-up
-panels, and the guard tests (B2) prove it for the check.
+(data/cache, read-only) are read only to be resampled, as the check itself reads them; the cards H001, H017, H037,
+H043 and H044 are read-only inputs. Nothing here computes a card's returns on the stored data: every engine run is on
+made-up panels, and the guard tests (B2) prove it for the check.
 
 Speed (B3): the real-card tests use 3 to 40 simulations; the closed-form calibration uses 300 simulations of a one-fund
 made-up panel (about 12 ms each), because its tolerance of 0.10 needs that many to be a real test.
@@ -35,6 +35,7 @@ from tests.synth import panel_from_prices
 ROOT = Path(__file__).resolve().parents[1]
 CARDS = ROOT / "research" / "hypotheses"
 H044 = CARDS / "H044-halloween-five-equity-funds.md"
+H001 = CARDS / "H001-overnight-premium-spy.md"
 H017 = CARDS / "H017-spy-bollinger-band-reversion.md"
 H037 = CARDS / "H037-earnings-announcement-premium.md"
 H043 = CARDS / "H043-long-short-stock-stack.md"
@@ -132,16 +133,18 @@ class AfterDownDay(Strategy):
         return wn, wd
 
 
-def _iid_panel(T: int = 2520, seed: int = 11, symbols=("AAA",), night_sd=0.004, day_sd=0.008, extra=None) -> object:
-    """A made-up panel on the real calendar: iid normal night and day returns, demeaned over sessions 1 to T-1 (the
-    sessions a draw takes from), the T-bill rate 0. `extra`: data-only columns {name: values}, kept as given."""
+def _iid_panel(T: int = 2520, seed: int = 11, symbols=("AAA",), night_sd=0.004, day_sd=0.008, extra=None,
+               night_mu=0.0, day_mu=0.0) -> object:
+    """A made-up panel on the real calendar: iid normal night and day returns with means exactly night_mu and day_mu
+    over sessions 1 to T-1 (the sessions a draw takes from), the T-bill rate 0. `extra`: data-only columns {name:
+    values}, kept as given."""
     sess = cal.sessions("2000-01-03", "2014-12-31")[:T]
     rng = np.random.default_rng(seed)
     opens, closes = {}, {}
     for sym in symbols:
         rn, rd = rng.normal(0, night_sd, T), rng.normal(0, day_sd, T)
-        rn[1:] -= rn[1:].mean()
-        rd[1:] -= rd[1:].mean()
+        rn[1:] += night_mu - rn[1:].mean()
+        rd[1:] += day_mu - rd[1:].mean()
         o, c, prev = np.empty(T), np.empty(T), 100.0
         for i in range(T):
             o[i] = prev * (1 + rn[i]) if i else 100.0
@@ -278,7 +281,7 @@ def test_the_ledger_is_only_read(led):
     power.check(H044, 0.02, sims=2, ledger=led)
     assert led.read_bytes() == before
     n, sharpes, _ = power.ledger_family("liquidity_provision", led)
-    assert n == 4 and sharpes == [0.018, -0.06, 0.05]                  # the trial without sr_daily counts, has no Sharpe
+    assert n == 4 and sharpes == [0.018, -0.06, 0.05]          # the trial without sr_daily counts and has no Sharpe
 
 
 # ====================================================================================================== stock cards
@@ -291,9 +294,13 @@ def test_a_stock_card_gets_g9_alone_from_its_published_sharpe(led, tmp_path):
     assert r["p_g2"] is None and r["p_g3"] is None
     assert r["p_g9"] == pytest.approx(want, abs=1e-12) and r["p_all"] == r["p_g9"]
     assert r["n_family"] == n_family and r["window"] == ["2017-01-03", "2021-12-31"]
-    assert "G2 and G3 were not simulated" in r["method"]
-    assert r["g1_ok"] is None and r["verdict"] == "not_judgeable"      # G1 cannot be checked: the stricter reading
-    assert r["simulated"] is False
+    assert "G1, G2 and G3 were not simulated" in r["method"] and "counted run still applies every gate" in r["method"]
+    assert r["g1_ok"] is None and r["simulated"] is False
+    # PLAN.md item 2 (the lead's answer of 2026-12-16): a stock card's verdict is the G9 bar alone
+    assert r["verdict"] == ("judgeable" if want >= budget.POWER_MIN else "not_judgeable")
+    low, high = (power.check(H037, None, ledger=led, sharpe_annual=s) for s in (0.5, 3.0))
+    assert low["p_all"] < budget.POWER_MIN and low["verdict"] == "not_judgeable" and low["g1_ok"] is None
+    assert high["p_all"] >= budget.POWER_MIN and high["verdict"] == "judgeable" and high["g1_ok"] is None
     with pytest.raises(ValueError, match="sharpe_annual"):
         power.check(H037, 0.02, ledger=led)
     drafted = _card(tmp_path, H037, "draft.md", power={"sharpe_annual": 0.4, "source": "made up"})
@@ -369,7 +376,8 @@ def test_during_check_the_engine_and_the_rule_never_see_the_real_window(led, h04
     plain = stack3.HalloweenFunds.weights
 
     def weights(self, panel):
-        same = panel.fields["c"].to_numpy() == real.fields["c"].reindex(panel.sessions)[panel.fields["c"].columns].to_numpy()
+        closes = panel.fields["c"]
+        same = closes.to_numpy() == real.fields["c"].reindex(panel.sessions)[closes.columns].to_numpy()
         seen.append(bool(same.all()))
         return plain(self, panel)
 
@@ -389,10 +397,11 @@ def test_the_planted_pnl_uses_only_synthetic_returns(h044_window):
     syn, planted, base, res = one["synthetic"], one["planted"], one["base"], one["result"]
     syms = list(base.symbols)
     order = [win.resampled.index(s) for s in syms]
-    # the synthetic returns are the drawn sessions' real returns (a rearrangement), never on their own dates
+    # the synthetic returns are the drawn sessions' real returns (a rearrangement), never on their own dates, each
+    # night and day moved by its fund's fixed shift to the common night/day mean
     sn, sd = _segments(syn, syms)
-    assert np.allclose(sn[1:], win.night[src][1:, order], rtol=0, atol=1e-12)
-    assert np.allclose(sd, win.day[src][:, order], rtol=0, atol=1e-12)
+    assert np.allclose(sn[1:], (win.night[src] + win.shift_night)[1:, order], rtol=0, atol=1e-12)
+    assert np.allclose(sd, (win.day[src] + win.shift_day)[:, order], rtol=0, atol=1e-12)
     assert not (src == np.arange(T)).any()
     # the planted panel differs from it by the planted edge alone, on exactly the held segments, k times the weight
     pn, pd_ = _segments(planted, syms)
@@ -505,21 +514,54 @@ def test_the_manifest_marks_t10y3m_as_data_only():
     assert power.data_only(["SPY", "T10Y3M", "IEF"]) == ["T10Y3M"]
 
 
-def test_random_signs_keep_sizes_drift_and_co_movement():
-    win = power.window_source(_iid_panel(T=800, symbols=("AAA", "BBB")), [])
+def test_random_signs_keep_sizes_and_co_movement_around_the_common_mean():
+    win = power.window_source(_iid_panel(T=800, symbols=("AAA", "BBB"), night_mu=4e-4, day_mu=5e-5), [])
+    assert not np.allclose(win.mean_night, win.mean_day)
     rng = np.random.default_rng(5)
     src, signs = power.draw(win, rng), power.draw_signs(800, rng)
     syn = power.synthetic(win, src, signs=signs)
     n, d = _segments(syn, win.resampled)
-    for got, real, mean, s in ((n[1:], win.night[src][1:], win.mean_night, signs[1:, 0]),
-                               (d, win.day[src], win.mean_day, signs[:, 1])):
-        assert np.allclose(np.abs(got - mean), np.abs(real - mean), rtol=0, atol=1e-12)        # sizes kept
+    m = win.mean
+    for got, real, kind_mean, s in ((n[1:], win.night[src][1:], win.mean_night, signs[1:, 0]),
+                                    (d, win.day[src], win.mean_day, signs[:, 1])):
+        assert np.allclose(np.abs(got - m), np.abs(real - kind_mean), rtol=0, atol=1e-12)     # sizes kept
         flipped = s < 0
-        assert np.allclose(got[flipped] - mean, -(real[flipped] - mean), rtol=0, atol=1e-12)   # one sign for both funds
-        assert np.allclose(got[~flipped], real[~flipped], rtol=0, atol=1e-12)
+        assert np.allclose(got[flipped] - m, -(real[flipped] - kind_mean), rtol=0, atol=1e-12)  # one sign, both funds
+        assert np.allclose(got[~flipped] - m, real[~flipped] - kind_mean, rtol=0, atol=1e-12)
     o, c = syn.fields["o"].to_numpy(), syn.fields["c"].to_numpy()
     assert (syn.fields["h"].to_numpy() >= np.maximum(o, c) - 1e-12).all()
     assert (syn.fields["l"].to_numpy() <= np.minimum(o, c) + 1e-12).all()
+
+
+def test_nights_and_days_get_one_mean_and_a_session_keeps_its_drift():
+    """The lead's answer of 2026-12-16: in every draw, each fund's nights and days have the same mean (its mean per
+    segment over both kinds); the night and day shifts cancel, so a session's drift stays."""
+    win = power.window_source(_iid_panel(T=1200, symbols=("AAA", "BBB"), night_mu=4e-4, day_mu=5e-5), [])
+    nights, days = win.night[win.pool] + win.shift_night, win.day[win.pool] + win.shift_day
+    assert np.allclose(nights.mean(axis=0), win.mean) and np.allclose(days.mean(axis=0), win.mean)
+    assert np.allclose(win.mean, [2.25e-4, 2.25e-4]) and np.allclose(win.shift_night + win.shift_day, 0.0)
+    src = power.draw(win, np.random.default_rng(8))
+    n, d = _segments(power.synthetic(win, src), win.resampled)
+    assert np.allclose(n[1:], (win.night[src] + win.shift_night)[1:], rtol=0, atol=1e-12)
+    assert np.allclose(d, win.day[src] + win.shift_day, rtol=0, atol=1e-12)
+
+
+@needs_stored
+def test_a_night_day_card_finds_no_overnight_premium_with_no_edge(led):
+    """H001 (SPY overnight; its twins compare the held nights with the days not held). Before nights and days got one
+    mean, 35 of 40 such draws beat the twins: the real overnight premium. p_all was 0 even then (G9 stopped it), so
+    the test pins G3 as well."""
+    r = power.check(H001, 0.0, sims=40, seed=0, ledger=led)
+    assert r["null"] == "paired_night_day" and r["random_signs"] is False
+    assert r["p_all"] <= 0.10 and r["p_g3"] <= 0.15
+
+
+@needs_stored
+def test_a_large_edge_on_h001_almost_always_passes(led):
+    """20% a year: large, and below the size at which the night/day t passes about 8.3 and gates.py reads its p of
+    exactly 0.0 as missing (at 30% a year most draws fail G3 that way, as the counted run would)."""
+    r = power.check(H001, 0.20, sims=20, seed=0, ledger=led)
+    assert r["p_all"] >= 0.90 and r["verdict"] == "judgeable"
 
 
 def test_a_rule_that_reads_prices_is_found_and_a_calendar_rule_is_not():
@@ -591,7 +633,7 @@ def test_a_large_edge_on_h044_almost_always_passes(led):
     assert r["p_all"] >= 0.90 and r["g1_ok"] is True and r["verdict"] == "judgeable"
 
 
-# ====================================================================================================== B4: the register
+# ===================================================================================================== B4: the register
 def _answer(**over) -> dict:
     base = {"verdict": "not_judgeable", "simulated": True, "sims": 200, "card": "research/drafts/x/draft.md",
             "title": "A made-up idea", "family": "calendar_behavioural", "edge_annual": 0.02, "p_all": 0.1234567,
@@ -637,6 +679,26 @@ def _parser():
     return ap
 
 
+def _canned(sims=200, seed=0, ledger="lab.db", edge=0.02, **over) -> dict:
+    """A whole made-up answer of a simulated check, as render and power_block read it."""
+    return {**_answer(sims=sims, edge_annual=edge), "seed": seed, "t_hurdle": 2.0, "gates_version": "v2",
+            "null": "shift", "twins": 400, "n_family": 12, "trades_median": 80.0, "years": 20.0, "g1_ok": True,
+            "threshold": 0.5, "window": ["2001-08-27", "2021-12-31"], "n_family_in_ledger": 7, "card_trials": 5,
+            "ledger": str(ledger), "method": "made up.", **over}
+
+
+def test_the_power_block_is_ready_to_paste_with_the_edge_as_a_fraction():
+    text = power.power_block(_canned(verdict="judgeable", p_all=0.625, edge=0.025), today="2026-12-17")
+    comments = [line for line in text.splitlines() if line.startswith("#")]
+    assert comments and any("cards.parse refuses it while source is empty" in c for c in comments)
+    assert yaml.safe_load(text) == {"power": {"checked_on": "2026-12-17", "sims": 200, "p_all": 0.625,
+                                              "verdict": "judgeable", "edge_annual": 0.025, "source": ""}}
+    stock = {**_answer(simulated=False, edge_annual=None, verdict="judgeable", p_all=0.8123456), "sharpe_annual": 1.6}
+    block = yaml.safe_load(power.power_block(stock, today="2026-12-17"))["power"]
+    assert block["sharpe_annual"] == 1.6 and "edge_annual" not in block and block["source"] == ""
+    assert block["p_all"] == 0.8123 and block["verdict"] == "judgeable"
+
+
 def test_the_command_reads_the_edge_in_percent_and_records_only_where_told(tmp_path, led, monkeypatch, capsys):
     reg = tmp_path / "reg.yaml"
     reg.write_text("refused: []\n")
@@ -646,22 +708,43 @@ def test_the_command_reads_the_edge_in_percent_and_records_only_where_told(tmp_p
 
     def fake_check(card, edge_annual, sims=200, seed=0, ledger=None, sharpe_annual=None):
         got.update(edge=edge_annual, sims=sims, seed=seed, ledger=ledger)
-        return {**_answer(sims=sims), "seed": seed, "t_hurdle": 2.0, "gates_version": "v2", "null": "shift",
-                "twins": 400, "n_family": 12, "trades_median": 80.0, "years": 20.0, "g1_ok": True, "threshold": 0.5,
-                "window": ["2001-08-27", "2021-12-31"], "n_family_in_ledger": 7, "card_trials": 5, "ledger": str(led),
-                "method": "made up."}
+        return _canned(sims=sims, seed=seed, ledger=led)
 
     monkeypatch.setattr(power, "check", fake_check)
     args = _parser().parse_args(["power", str(H044), "--edge", "5", "--seed", "2", "--ledger", str(led), "--refuse"])
     assert args.fn(args) == 0
     assert got == {"edge": pytest.approx(0.05), "sims": 200, "seed": 2, "ledger": str(led)}
     out = capsys.readouterr().out
-    assert "PAPER" in out and "recorded in" in out
+    assert "PAPER" in out and "recorded in" in out and "power:" in out and "source: ''" in out
     assert len(yaml.safe_load(reg.read_text())["refused"]) == 1
     args = _parser().parse_args(["power", str(H044), "--edge", "5", "--sims", "20", "--ledger", str(led), "--refuse"])
     assert args.fn(args) == 0 and "not recorded" in capsys.readouterr().out
     assert len(yaml.safe_load(reg.read_text())["refused"]) == 1
     assert REGISTER.read_bytes() == real_register
+
+
+def test_the_card_edge_is_a_fraction_the_command_edge_is_percent_and_both_meet_the_guard(tmp_path, led, monkeypatch,
+                                                                                         capsys):
+    """The card's power: edge_annual is a fraction a year (0.02 is 2%); --edge is in percent (2 is 2%). Both go
+    through the same guard in check: more than 100% a year is refused."""
+    for argv in ([str(H044), "--edge", "150"],
+                 [str(_card(tmp_path, H044, "pct.md", power={"edge_annual": 3}))],          # 3% typed as a fraction
+                 [str(_card(tmp_path, H044, "big.md", power={"edge_annual": 1.5}))]):
+        args = _parser().parse_args(["power", *argv, "--ledger", str(led)])
+        assert args.fn(args) == 2 and "at most 1.0" in capsys.readouterr().out
+    seen = []
+
+    def spy(card, edge_annual, sims=200, seed=0, ledger=None, sharpe_annual=None):
+        seen.append(power.edge(edge_annual))                     # the guard check() applies first
+        return _canned(sims=sims, seed=seed, ledger=ledger, edge=edge_annual)
+
+    monkeypatch.setattr(power, "check", spy)
+    fraction = _card(tmp_path, H044, "fraction.md", power={"edge_annual": 0.02})
+    for argv in ([str(fraction)], [str(H044), "--edge", "2"]):
+        args = _parser().parse_args(["power", *argv, "--ledger", str(led)])
+        assert args.fn(args) == 0
+    assert seen == [0.02, 0.02]
+    assert capsys.readouterr().out.count("edge_annual: 0.02\n") == 2       # the block pasted back is the fraction
 
 
 def test_the_command_refuses_without_an_edge(tmp_path, led, capsys):

@@ -15,15 +15,24 @@ It never computes a card's returns on real market data. A fund card is checked o
      not a price of a series it resamples stays real: the calendar, VIX, the T-bill rate, volume, dividends (event
      dates) and data-only columns such as T10Y3M (a rate: the cache's manifest says it comes from FRED). This keeps
      volatility, fat tails and how the funds move together, and breaks any real link between dates and returns.
-     A rule that reads the prices it trades (its positions change from one draw to the next: reads_prices) needs one
-     more step. Blocks of ten real sessions keep the order of moves inside each block, and with it the very pattern
-     such a rule trades on. On H017's window (a Bollinger band rule), plain draws with no planted edge earned about 5%
-     a year and beat the coin-flip twins in 24 of 30 draws, close to its counted run (4.58% a year, twins p 0.0035);
-     draws of single sessions beat them in 2 of 30. That would be the rule's real result in another guise, which
-     BUILD-SPEC section 0 forbids. So for such a rule every segment's move also gets a random sign around its series'
-     mean, the same sign for every fund in the segment (draw_signs): sizes, calm and wild stretches, fat tails and
-     co-movement stay; which way the next move goes no longer follows from the past. Calendar and event rules keep the
-     plain draws.
+     Two more steps keep a rule from finding its own real result in the draws (BUILD-SPEC section 0; the lead's
+     answers of 2026-12-16):
+     - Nights and days get the same mean, in every draw and for every rule. Each series' night moves are shifted by
+       the gap between its real mean per segment over both kinds (Window.mean) and its real mean night, and its day
+       moves the other way: a session's drift stays, the night-against-day gap goes. Without it a night/day card
+       finds the real overnight premium in every draw: on H001's window (SPY overnight, twins that compare the held
+       nights with the days not held), draws with no planted edge beat the twins in 35 of 40. The means are of raw
+       moves, as the lead set them; the engine books a session's T-bill interest on its night, so in the gate's excess
+       terms the nights then trail the days by the rate (about 2% a year on that window): for a night/day card the
+       check errs strict.
+     - A rule that reads the prices it trades (its positions change from one draw to the next: reads_prices) also
+       gets a random sign on each segment's move. Blocks of ten real sessions keep the order of moves inside each
+       block, and with it the very pattern such a rule trades on. On H017's window (a Bollinger band rule), plain draws
+       with no planted edge earned about 5% a year and beat the coin-flip twins in 24 of 30 draws, close to its counted
+       run (4.58% a year, twins p 0.0035); draws of single sessions beat them in 2 of 30. So each segment's move takes
+       a random sign around the series' common mean, the same sign for every fund in the segment (draw_signs): sizes,
+       calm and wild stretches, fat tails and co-movement stay; which way the next move goes no longer follows from
+       the past. Calendar and event rules keep the plain draws.
   3. The card's own strategy chooses its positions on that synthetic panel.
   4. The planted edge is added afterwards to the synthetic returns of exactly the segments the rule holds, in proportion
      to the weight held, scaled so that the rule's extra P&L is edge_annual a year (costs are unchanged, because the
@@ -34,9 +43,10 @@ It never computes a card's returns on real market data. A fund card is checked o
      kind, N_TWINS twins for speed) and G9 (stats.dsr with the family's trials in the ledger plus the card's own: its
      baseline, its neighbours and any declared smoke runs).
 A stock or long-short card is not simulated. Its answer is G9 alone, from its published Sharpe ratio after costs
-(sharpe_annual) against the bar of BUILD-SPEC A2 on its own window: p_g9 = Phi((sharpe_annual - bar) * sqrt(years)).
-Its G1 cannot be checked without simulating the rule, so its g1_ok is None and its verdict is not_judgeable (the
-stricter reading of the spec's verdict rule; written down in the build report).
+(sharpe_annual) against the bar of BUILD-SPEC A2 on its own window: p_g9 = Phi((sharpe_annual - bar) * sqrt(years)),
+and p_all = p_g9. As PLAN.md item 2 says (the owner's yes: "Stock cards on the 2017 to 2021 window get the G9 bar
+alone"), its verdict is judgeable when p_all reaches budget.POWER_MIN. Its G1, G2 and G3 are not simulated (g1_ok is
+None), and its counted run still applies every gate.
 
 What it never does. It never opens the ledger for writing (it reads it with mode=ro, and refuses one that is missing or
 holds no trial: a worktree or a copy would otherwise count nothing that came before). It writes no report and never
@@ -140,8 +150,19 @@ class Window:
     factor: np.ndarray             # adjusted close / unadjusted close on each real date (dividends stay on their dates)
     first_open: np.ndarray         # the real first opens, where every synthetic path starts
     pool: np.ndarray               # the sessions a draw takes from: every resampled series has a night and a day
-    mean_night: np.ndarray         # (resampled series,) mean night return over the pool: the drift a sign keeps
-    mean_day: np.ndarray           # the same for the day
+    mean_night: np.ndarray         # (resampled series,) the real mean night return over the pool
+    mean_day: np.ndarray           # the real mean day return over the pool
+    mean: np.ndarray               # (mean_night + mean_day) / 2: the series' mean per segment over both kinds
+
+    @property
+    def shift_night(self) -> np.ndarray:
+        """What a draw adds to each night move, so that nights and days have the same mean (`mean`)."""
+        return self.mean - self.mean_night
+
+    @property
+    def shift_day(self) -> np.ndarray:
+        """What a draw adds to each day move, its high and its low: minus shift_night, so a session's drift stays."""
+        return self.mean - self.mean_day
 
 
 def data_only(symbols) -> list[str]:
@@ -187,8 +208,9 @@ def window_source(panel: Panel, keep_real=()) -> Window:
     pool = np.flatnonzero(whole)
     if len(pool) < 2 or T < 3:
         raise ValueError(f"the window has {len(pool)} whole sessions to draw from: too few to resample")
-    return Window(panel, res, keep, night, day, high, low, factor, o[0].copy(), pool,
-                  night[pool].mean(axis=0), day[pool].mean(axis=0))
+    mean_night, mean_day = night[pool].mean(axis=0), day[pool].mean(axis=0)
+    return Window(panel, res, keep, night, day, high, low, factor, o[0].copy(), pool, mean_night, mean_day,
+                  (mean_night + mean_day) / 2.0)
 
 
 def draw(win: Window, rng: np.random.Generator) -> np.ndarray:
@@ -217,23 +239,26 @@ def draw_signs(T: int, rng: np.random.Generator) -> np.ndarray:
 def synthetic(win: Window, src: np.ndarray, night_add: np.ndarray | None = None,
               day_add: np.ndarray | None = None, signs: np.ndarray | None = None) -> Panel:
     """The made-up panel of one draw: the same sessions and symbols as the window, each resampled series rebuilt from
-    the drawn sessions' returns from its real first open. With `signs` ((T, 2), from draw_signs), each segment's
-    return keeps its series' mean and takes the sign given for its distance from that mean (every series in the
-    segment the same sign): the size of each move, how the funds move together and when markets are calm or wild stay;
-    which way the next move goes no longer follows from the past. A mirrored day mirrors its high and low as well.
-    night_add and day_add, a planted edge, are added last. Session 0 has no night (no close before it in the window), as
-    in the real window. Highs and lows keep the drawn session's ratios to the open (never inside the open and close),
-    and unadjusted prices the real date's adjustment. Every other field, every kept series and the aux series are the
-    window's own."""
+    the drawn sessions' returns from its real first open. Every night move is shifted by win.shift_night and every day
+    move (with its high and low) by win.shift_day, so that a series' nights and days have the same mean (win.mean): a
+    session's drift stays, and the real gap between nights and days, which a night-against-day rule would find in
+    every draw, goes. With `signs` ((T, 2), from draw_signs), each segment's move also takes the sign given for its
+    distance from that common mean (every series in the segment the same sign): the size of each move, how the funds
+    move together and when markets are calm or wild stay; which way the next move goes no longer follows from the
+    past. A mirrored day mirrors its high and low as well. night_add and day_add, a planted edge, are added last.
+    Session 0 has no night (no close before it in the window), as in the real window. Highs and lows keep the drawn
+    session's ratios to the open (never inside the open and close), and unadjusted prices the real date's adjustment.
+    Every other field, every kept series and the aux series are the window's own."""
     p = win.panel
     T, R = len(p.sessions), len(win.resampled)
-    rn, rd = win.night[src], win.day[src]
-    up, down = win.high[src] - 1.0, win.low[src] - 1.0          # the session's high and low, as returns from its open
+    rn, rd = win.night[src] + win.shift_night, win.day[src] + win.shift_day
+    up = win.high[src] - 1.0 + win.shift_day                      # the session's high and low, as returns from its open
+    down = win.low[src] - 1.0 + win.shift_day
     if signs is not None:
-        sn, sd = signs[:, 0:1], signs[:, 1:2]
-        rn = win.mean_night + sn * (rn - win.mean_night)
-        rd = win.mean_day + sd * (rd - win.mean_day)
-        up, down = (np.where(sd > 0, up, 2.0 * win.mean_day - down), np.where(sd > 0, down, 2.0 * win.mean_day - up))
+        sn, sd, m = signs[:, 0:1], signs[:, 1:2], win.mean
+        rn = m + sn * (rn - m)
+        rd = m + sd * (rd - m)
+        up, down = np.where(sd > 0, up, 2.0 * m - down), np.where(sd > 0, down, 2.0 * m - up)
     if night_add is not None:
         rn = rn + night_add
     if day_add is not None:
@@ -542,16 +567,16 @@ def check(card, edge_annual, sims: int = DEFAULT_SIMS, seed: int = 0, ledger=Non
     judgeable = out["p_all"] >= budget.POWER_MIN and out["g1_ok"]
     first, last = str(panel.sessions[0].date()), str(panel.sessions[-1].date())
     reason = _reason(out["p_all"], out["g1_ok"], out["trades_median"], out["years"], sims, seed)
-    signs = (" and, because the rule reads the prices it trades, gives each segment's move a random sign around its "
+    signs = (" and, because the rule reads the prices it trades, gives each segment's move a random sign around that "
              "mean (so the rule's own real pattern in the order of moves is gone)") if signed else ""
     method = (f"On made-up prices only: each of {sims} simulations draws whole sessions of the card's own window "
               f"({first} to {last}) in stationary blocks of about {MEAN_BLOCK:.0f} sessions, every fund together and "
-              f"never on its own date{signs}, rebuilds the prices from the real first opens (calendar, VIX, rates, "
-              f"volume, dividends and data-only series kept real), lets the card's rule choose its positions, then "
-              f"adds "
-              f"{edge_value:.2%} a year to the returns of exactly the segments it holds (in proportion to the weight "
-              f"held) and scores G2, G3 ({N_TWINS} {null} twins) and G9 ({n_family} trials in {family}) with the lab's "
-              f"engine, costs and gate code; no real return of the rule is computed.")
+              f"never on its own date, moves each fund's nights and days to one mean (a session's drift stays, the "
+              f"real night-against-day gap goes){signs}, rebuilds the prices from the real first opens (calendar, VIX, "
+              f"rates, volume, dividends and data-only series kept real), lets the card's rule choose its positions, "
+              f"then adds {edge_value:.2%} a year to the returns of exactly the segments it holds (in proportion to "
+              f"the weight held) and scores G2, G3 ({N_TWINS} {null} twins) and G9 ({n_family} trials in {family}) "
+              f"with the lab's engine, costs and gate code; no real return of the rule is computed.")
     return {**common, "simulated": True, "sharpe_annual": None, "window": [first, last],
             "sessions": int(len(panel.sessions)), "years": out["years"], "p_g1": out["p_g1"], "p_g2": out["p_g2"],
             "p_g3": out["p_g3"], "p_g9": out["p_g9"], "p_all": out["p_all"], "trades_median": out["trades_median"],
@@ -567,7 +592,7 @@ def _reason(p_all: float, g1_ok, trades, years, sims, seed) -> str:
     else:
         parts.append(f"p_all {p_all:.2f} is below the threshold {budget.POWER_MIN:.2f}")
     if g1_ok is None:
-        parts.append("G1 could not be checked (the rule is not simulated)")
+        parts.append("G1 is not checked for a stock card (its counted run still applies every gate)")
     elif g1_ok:
         parts.append(f"G1 holds (median {trades:.0f} trades over {years:.1f} years)")
     else:
@@ -595,15 +620,17 @@ def _stock(c: cards.Card, meta: dict, common: dict, sharpe: float, n_family: int
     p_g9 = float(sps.norm.cdf((sharpe - bar) * math.sqrt(years)))
     reason = (f"G9 alone: {p_g9:.2f} chance that a published Sharpe ratio of {sharpe:.2f} after costs clears G9's bar "
               f"of {bar:.2f} over {sessions} sessions; " + _reason(p_g9, None, None, None, 0, 0))
-    method = (f"Not simulated: G1, G2 and G3 were not simulated for this stock card. G9 alone, analytically: "
-              f"p_g9 = Phi((sharpe_annual - bar) * sqrt(years)) with sharpe_annual {sharpe:.2f} (the published figure "
-              f"after costs, never a lab result) and bar {bar:.2f}, the smallest annual Sharpe ratio whose deflated "
-              f"Sharpe ratio reaches {gates.DSR_MIN} for normal returns with {n_family} trials in "
-              f"{common['family']} over the card's own {sessions} sessions ({years:.2f} years).")
+    method = (f"Not simulated: G1, G2 and G3 were not simulated for this stock card, and its counted run still applies "
+              f"every gate. G9 alone, analytically (PLAN.md item 2): p_g9 = p_all = Phi((sharpe_annual - bar) * "
+              f"sqrt(years)) with sharpe_annual {sharpe:.2f} (the published figure after costs, never a lab result) "
+              f"and bar {bar:.2f}, the smallest annual Sharpe ratio whose deflated Sharpe ratio reaches "
+              f"{gates.DSR_MIN} for normal returns with {n_family} trials in {common['family']} over the card's own "
+              f"{sessions} sessions ({years:.2f} years).")
     return {**common, "simulated": False, "sharpe_annual": sharpe, "window": [str(first.date()), str(last.date())],
             "sessions": sessions, "years": years, "g9_bar": bar, "p_g1": None, "p_g2": None, "p_g3": None,
             "p_g9": p_g9, "p_all": p_g9, "trades_median": None, "g1_ok": None, "twins": None, "mean_block": None,
-            "kept_real": [], "method": method, "verdict": "not_judgeable", "reason": reason}
+            "kept_real": [], "method": method, "reason": reason,
+            "verdict": "judgeable" if p_g9 >= budget.POWER_MIN else "not_judgeable"}
 
 
 # ====================================================================================================== the register
@@ -690,15 +717,36 @@ def render(r: dict) -> str:
              f"  G1, enough history: median {r['trades_median']:.0f} trades over {r['years']:.1f} years: "
              f"{'ok' if r['g1_ok'] else 'NOT ok'}"]
     else:
-        L = [head, f"A stock card: G1, G2 and G3 were not simulated. G9 alone, from its published Sharpe ratio after "
-                   f"costs of {r['sharpe_annual']:.2f} against a bar of {r['g9_bar']:.2f}: p_g9 = p_all = "
-                   f"{_pct(r['p_all'])}."]
-    L += [f"Verdict: {r['verdict'].replace('_', ' ')} (needs p_all at least {r['threshold']:.0%} and G1). "
+        L = [head, f"A stock card: G1, G2 and G3 were not simulated (its counted run still applies every gate). G9 "
+                   f"alone, from its published Sharpe ratio after costs of {r['sharpe_annual']:.2f} against a bar of "
+                   f"{r['g9_bar']:.2f}: p_g9 = p_all = {_pct(r['p_all'])}."]
+    needs = " and G1" if r.get("simulated") else ": the G9 bar alone, PLAN.md item 2"
+    L += [f"Verdict: {r['verdict'].replace('_', ' ')} (needs p_all at least {r['threshold']:.0%}{needs}). "
           f"{r['reason']}.",
           f"Window {r['window'][0]} to {r['window'][1]}; family {r['family']} ({r['n_family_in_ledger']} trials in the "
           f"ledger, plus {r['card_trials']} for this card); ledger read-only: {r['ledger']}.",
           f"Method: {r['method']}"]
     return "\n".join(L)
+
+
+def power_block(r: dict, today=None) -> str:
+    """The answer as the card's power: block (BUILD-SPEC C2), ready to paste into the card's header: checked_on, sims,
+    p_all, verdict, edge_annual as a fraction a year (a fund card) or sharpe_annual (a stock card), and source left
+    empty, with a comment: cards.parse refuses the block while source is empty, until the literature note is filled
+    in. The date is written as the cards write theirs (quoted, like registered:)."""
+    day = today if today is not None else _dt.date.today()
+    day = day.isoformat() if hasattr(day, "isoformat") else str(day)
+    block = {"checked_on": day, "sims": int(r["sims"]), "p_all": round(float(r["p_all"]), 4), "verdict": r["verdict"]}
+    if r.get("simulated"):
+        block["edge_annual"] = float(r["edge_annual"])
+    else:
+        block["sharpe_annual"] = float(r["sharpe_annual"])
+    block["source"] = ""
+    unit = ("edge_annual is a fraction a year: 0.02 is 2%" if r.get("simulated")
+            else "sharpe_annual is the published Sharpe ratio after costs")
+    return (f"# The card's power: block, to paste into its header ({unit}).\n"
+            "# cards.parse refuses it while source is empty: fill in the literature note the figure comes from.\n"
+            + yaml.safe_dump({"power": block}, sort_keys=False, default_flow_style=False))
 
 
 def _from_card(card: cards.Card, key: str):
@@ -721,6 +769,7 @@ def cmd_power(args) -> int:
     print(render(result))
     if result.get("simulated"):
         print(f"(The edge came from {said}.)")
+    print(power_block(result), end="")
     if args.refuse:
         try:
             print(refuse(result)["message"])
