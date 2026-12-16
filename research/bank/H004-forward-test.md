@@ -41,7 +41,6 @@ while its live twins are shifted in time, so D09's arithmetic does not carry ove
 The bot stays in shadow, and its messages say `[shadow]`, until the owner decides otherwise. The owner is asked to
 decide when one of these happens:
 
-- **Supported.** Dropped: D09's "Supported" needs E001, a fresh-stocks test. The fund bots have no equivalent of it.
 - **Proven.** A checkpoint finds the live twins p-value at or below 0.005: at most 0.5% of the fund monitor's
   time-shifted twins did as well as the live record, so it beats at least 99.5% of them.
 - **Retire.** Any one of these:
@@ -50,8 +49,9 @@ decide when one of these happens:
   - two checkpoints in a row find the live record below the median of its twins (it beats fewer than half of the
     monitor's time-shifted twins).
 
-  Dropped from D09's list: a retire condition of rule F (the fund bots have no rule F) and E001's verdict (no
-  fresh-stocks test).
+Dropped from D09's list: "Supported", which needs E001, a fresh-stocks test the fund bots have no
+equivalent of; and from "Retire", a retire condition of rule F (the fund bots have no rule F) and E001's
+verdict (no fresh-stocks test).
 
 ## What would not change anything
 

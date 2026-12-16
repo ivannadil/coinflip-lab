@@ -37,18 +37,17 @@ The bot's line says UNPROVEN until the owner decides otherwise, and its card H04
 shows: a good record could only be put to the owner, and anything more would be a new card. The owner is asked to
 decide when one of these happens:
 
-- **Supported.** Dropped: D09's "Supported" needs E001, a fresh-stocks test. The stack bot has no equivalent, and its
-  card is rejected.
-- **Proven.** Dropped: there is no "Proven". The stack bot has no live twins, and its card stays rejected whatever its
-  record shows.
 - **Retire.** Either of the two warnings its own docs state (`docs/STACK-BOT.md`, section 5), after which the owner
   decides whether to stop it:
   - a kill level: its fall from the peak passes the counted run's 95% or 99% one-year drawdown level (4.4% and 5.5%);
   - the twelve-month notice: it is behind its control at 12 month-ends running.
 
-  Neither stops the bot by itself. Dropped from D09's list: a stop rule's suspension and rule F (the stack bot has
-  neither), E001's verdict (no fresh-stocks test), and two checkpoints below the median of its twins (it has no live
-  twins).
+  Neither stops the bot by itself.
+
+Dropped from D09's list: "Supported", which needs E001, a fresh-stocks test the stack bot has no equivalent
+of; "Proven", because the stack bot has no live twins and its card stays rejected whatever its record shows;
+and from "Retire", a stop rule's suspension and rule F (the stack bot has neither), E001's verdict (no
+fresh-stocks test), and two checkpoints below the median of its twins (it has no live twins).
 
 ## What would not change anything
 

@@ -530,7 +530,9 @@ def test_the_three_plans_are_copies_of_d09s_with_their_own_checkpoints(tmp_path)
         flat = _flat(text)
         assert "every 252 sessions from the first live session" in flat and "at most ten checkpoints" in flat
         assert f"so the first is around {due[bot_id]['next_date']}" in flat, card
-        assert "**Supported.** Dropped" in flat and "E001" in flat and "rule F's quoted spreads" in flat
+        # D09's lines that do not apply are named in a note under the list, never kept as bullets in it
+        assert "Dropped from D09's list: \"Supported\", which needs E001" in flat and "rule F's quoted spreads" in flat
+        assert "**Supported.**" not in flat
         assert "The single coin-flip control being ahead or behind. One control is noisy." in flat
     for card in ("H004", "H007"):
         flat = _flat((ROOT / PLANS[card][0]).read_text())
@@ -539,7 +541,8 @@ def test_the_three_plans_are_copies_of_d09s_with_their_own_checkpoints(tmp_path)
         assert "a kill rule suspends the bot and the owner does not restart it" in flat
         assert "two checkpoints in a row find the live record below the median of its twins" in flat
     h043 = _flat((ROOT / PLANS["H043"][0]).read_text())
-    assert "**Proven.** Dropped: there is no \"Proven\"" in h043 and "REJECTED" in _flat(h043.split("##")[0])
+    assert "\"Proven\", because the stack bot has no live twins" in h043 and "**Proven.**" not in h043
+    assert "REJECTED" in _flat(h043.split("##")[0])
     assert "a kill level" in h043 and "the twelve-month notice" in h043 and "Neither stops the bot by itself" in h043
     assert "each checkpoint needs" not in h043
 
