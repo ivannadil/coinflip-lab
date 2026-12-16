@@ -321,7 +321,10 @@ def test_the_card_parser_knows_the_stock_swap_twin(tmp_path):
     assert {"shift", "custom", "paired_night_day", "n/a"} <= cards.NULL_KINDS
     p = tmp_path / "H999-x.md"
     p.write_text("---\nid: H999\ntitle: t\nfamily: f\nstatus: CARD\nnovelty: n\nengine: stocks\nstrategy: s\n"
-                 "params: {}\n'null': stock_swap\nt_hurdle: 2.0\n---\nbody\n")
+                 "params: {}\n'null': stock_swap\nt_hurdle: 2.0\n"
+                 "new_family: {reason: made up for a test, checked_by: the test}\n"     # loop v2: a new card's fields
+                 "power: {checked_on: '2026-12-16', sims: 200, p_all: 0.9, verdict: judgeable, source: made up, "
+                 "sharpe_annual: 1.0}\n---\nbody\n")
     assert cards.parse(p).meta["null"] == "stock_swap"
     p.write_text(p.read_text().replace("stock_swap", "stock_swop"))
     with pytest.raises(ValueError):

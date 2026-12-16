@@ -278,6 +278,8 @@ def test_the_noise_test_reads_g1_to_g5_exactly_as_the_counted_run(lab, monkeypat
     """Chance rule c scored by h044_noise.score_rule and by run_prelock (as a card with four neighbours, 200 twins
     each way, seed 3) on the same made-up market: G1 to G5 give the same verdicts and the same value text; G9 counts
     the same 11 trials. Only G9's spread of Sharpes differs (the counted run adds its own five)."""
+    # a made-up card for other rules: loop v2's refusal of new cards is tested in test_budget_build.py
+    monkeypatch.setattr(runner, "check_budget", lambda card, rerun=False: None)
     add_trials(FAM6)
     lab.unlock()
     if bonus:                                            # plant an edge on the sessions chance rule c holds in the window

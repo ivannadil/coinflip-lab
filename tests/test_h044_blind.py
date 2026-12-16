@@ -1205,7 +1205,9 @@ def test_L_any_card_on_halloween_funds_waits_too(guard_lab):
     _nothing_recorded(guard_lab, "H963")
 
 
-def test_L_every_other_card_is_unchanged(guard_lab):
+def test_L_every_other_card_is_unchanged(guard_lab, monkeypatch):
+    # a made-up card for other rules: loop v2's refusal of new cards is tested in test_budget_build.py
+    monkeypatch.setattr(runner, "check_budget", lambda card, rerun=False: None)
     guard_lab.v2_in_force()                       # no noise_test_h044.json anywhere
     guard_lab.random_card("H961", gates="v2")
     guard_lab.random_card("H962")

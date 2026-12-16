@@ -123,6 +123,8 @@ def sandbox(tmp_path, monkeypatch):
     card_file.write_text("---\nid: H950\n---\nmade-up stock card for tests\n")
     state["card"] = cards.Card(card_file, stock_meta(), "body")
     monkeypatch.setattr(cards, "find", lambda hyp_id: state["card"])
+    # a made-up card for other rules: loop v2's refusal of new cards is tested in test_budget_build.py
+    monkeypatch.setattr(runner, "check_budget", lambda card, rerun=False: None)
     return state, tmp_path
 
 
@@ -519,6 +521,8 @@ def lab(tmp_path, monkeypatch):
                                          "strategy": "s", "params": {}, "null": "shift", **meta}, "body")
         return made[hyp_id]
     monkeypatch.setattr(cards, "find", lambda hyp_id: made[hyp_id])
+    # a made-up card for other rules: loop v2's refusal of new cards is tested in test_budget_build.py
+    monkeypatch.setattr(runner, "check_budget", lambda card, rerun=False: None)
     return card, tmp_path
 
 
