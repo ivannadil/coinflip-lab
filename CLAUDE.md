@@ -67,6 +67,14 @@ first batch) and live paper trading. Only T5 can confirm anything. A backtest on
 - No `data refresh` and no pipeline runs while the market is open (`qlab status` shows `today:`). A refresh
   during a session stores a half-finished bar for today.
 - At most six new hypotheses a week.
+- **Loop v2** (the owner's yes of 2026-12-16; `research/drafts/loop-v2/`).
+  - Read `qlab memory scorecard` before choosing what to test.
+  - **What a new card needs** (any card other than H001 to H044):
+    - a power check: `qlab power`, giving at least a 50% chance of passing G2, G3 and G9 together at its published
+      size;
+    - a family from `research/memory/families.yaml`, or a `new_family` reason that the reviewer checks;
+    - room in its family: at most two new cards per family per calendar month.
+  - `qlab research run` refuses a card that breaks these rules. They stop runs; they never change a gate.
 
 ## Commands (run from the repo root)
 
@@ -112,6 +120,8 @@ market logic uses New York time from the exchange calendar. The laptop sleeps wi
 - Write for a reader who is learning: plain language, short sentences, terms defined on first use.
 - One writer per file when using parallel agents. Give auditors and red-teamers the card and the data, never
   your conclusion.
+- Before any build, read `research/memory/build-lessons.md`. Every build spec and every review ticks it. A review that
+  finds a new kind of mistake adds an item.
 
 ## Compact instructions
 
