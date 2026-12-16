@@ -44,21 +44,39 @@ def cmd_data(args) -> int:
 
 
 def _register() -> list:
-    from .research import cards, ledger
+    """Record every card in the ledger and return them all, except that a new card (any but H001 to H044,
+    budget.GRANDFATHERED_IDS) that is not in the ledger yet is left out. Loop v2 records a new card only when its first
+    run starts (runner.run_prelock, after the budget check), so a card the budget refuses leaves nothing in the ledger,
+    and a card that is only waiting does not count against its family's two new cards a month."""
+    from .research import budget, cards, ledger
     con = ledger.connect()
     out = cards.all_cards()
+    known = {r[0] for r in con.execute("SELECT id FROM hypotheses")}
     for c in out:
+        if c.id not in budget.GRANDFATHERED_IDS and c.id not in known:
+            continue
         ledger.upsert_hypothesis(con, c.id, c.meta["title"], c.meta["family"],
                                  str(c.path.relative_to(config.ROOT)), status=c.meta["status"])
     con.close()
     return out
 
 
+def _waiting(cs: list, recorded) -> list[str]:
+    """The new cards that have a file but no row in the ledger yet: they are recorded when their first run starts."""
+    recorded = set(recorded)
+    return sorted(c.id for c in cs if c.id not in recorded)
+
+
 def cmd_research(args) -> int:
     from .research import cards, ledger, runner
     if args.action == "register":
         cs = _register()
-        print(f"{len(cs)} cards registered")
+        con = ledger.connect()
+        waiting = _waiting(cs, (r[0] for r in con.execute("SELECT id FROM hypotheses")))
+        con.close()
+        print(f"{len(cs) - len(waiting)} cards registered" + (
+            f"; {len(waiting)} new card(s) wait for their first run, which records them (loop v2): {', '.join(waiting)}"
+            if waiting else ""))
         return 0
     if args.action == "run":
         _register()
