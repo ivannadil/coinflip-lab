@@ -458,36 +458,35 @@ def refused_ideas(root: Path | None = None) -> list[dict] | None:
 
 
 def checkpoint_rows(today: date | None = None, root: Path | None = None) -> list[dict] | None:
-    """Each bot in research/bank/checkpoints.yaml (part D's file) with its sessions so far and its next checkpoint, or
-    None when the file is absent. Sessions are counted on the exchange calendar (qlab/cal.py): the first live session
-    is session 1, and today counts when it is a session. Checkpoint k is session k x look_every. A checkpoint only asks
-    the owner to decide; nothing here changes a label, a stage or a bot."""
+    """Each bot in research/bank/checkpoints.yaml (part D's file) with its sessions so far and its next checkpoint (or
+    the one reached today), or None when the file is absent. The schedule is the critic's own (critic.checkpoints), so
+    the scorecard and the weekly critic always give the same sessions and dates: the first live session is session 1,
+    today counts when it is a session, checkpoint k is session k x look_every, at most ten, and dates past qlab.cal's
+    year ahead come from the same exchange calendar built further out. A checkpoint only asks the owner to decide;
+    nothing here changes a label, a stage or a bot."""
     path = _shared_file("CHECKPOINTS_FILE", root)
     if not path.exists():
         return None
-    from .. import cal
-    today = today or date.today()
+    from . import critic
     rows = []
-    for b in _entries(path, "bots"):
-        row = {"id": str(b.get("id")), "plan": b.get("plan"), "sessions_so_far": None, "next_checkpoint": None,
+    for c in critic.checkpoints(today=today or date.today(), root=root, path=path):
+        row = {"id": str(c["id"]), "plan": c.get("plan"), "sessions_so_far": None, "next_checkpoint": None,
                "checkpoint_no": None, "date": None, "due_in": None, "soon": False, "note": ""}
-        first, every = b.get("first_live_session"), b.get("look_every")
-        if not first or not every:
-            row["note"] = "its checkpoints are in its own plan" + (f" ({b.get('plan')})" if b.get("plan") else "")
+        if c.get("first_live_session") is None:
+            row["note"] = "its checkpoints are in its own plan" + (f" ({c.get('plan')})" if c.get("plan") else "")
             rows.append(row)
             continue
-        first, every = date.fromisoformat(str(first)[:10]), int(every)
-        so_far = len(cal.sessions(first, today)) if today >= first else 0
-        k = max(1, -(-so_far // every))                     # the next checkpoint, or the one reached today
-        nxt = k * every
-        ahead = cal.sessions(first, first + timedelta(days=int(nxt * 1.6) + 30))   # clamped to the calendar's end
-        row.update({"sessions_so_far": so_far, "next_checkpoint": nxt, "checkpoint_no": k, "due_in": nxt - so_far,
-                    "soon": nxt - so_far <= CHECKPOINT_SOON})
-        if len(ahead) >= nxt:
-            row["date"] = ahead[nxt - 1].date().isoformat()
+        n = c["sessions"]
+        if c["reached"] and c["reached_session"] == n:          # reached today
+            k, nxt, when = c["reached"], c["reached_session"], c["reached_date"]
+        elif c["next"] is None:
+            row.update({"sessions_so_far": n, "note": f"all {critic.LOOKS_MAX} of its checkpoints are past"})
+            rows.append(row)
+            continue
         else:
-            row["note"] = (f"its date is past the end of the exchange calendar the lab loads "
-                           f"({ahead[-1].date().isoformat()})" if len(ahead) else "no sessions in the calendar")
+            k, nxt, when = c["next"], c["next_session"], c["next_date"]
+        row.update({"sessions_so_far": n, "next_checkpoint": nxt, "checkpoint_no": k, "date": when,
+                    "due_in": nxt - n, "soon": nxt - n <= CHECKPOINT_SOON})
         rows.append(row)
     return rows
 

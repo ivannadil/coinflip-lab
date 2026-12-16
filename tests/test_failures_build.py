@@ -536,7 +536,8 @@ def test_a_shared_file_that_cannot_be_read_is_named_and_the_page_still_renders(f
         con.close()
     assert ("research/memory/not-judgeable.yaml could not be read (ValueError: not-judgeable.yaml does not hold a "
             "`refused:` list).") in page
-    assert "research/bank/checkpoints.yaml could not be read (ValueError: Invalid isoformat string: 'soon')." in page
+    (line,) = [ln for ln in page.splitlines() if ln.startswith("research/bank/checkpoints.yaml could not be read (")]
+    assert "soon" in line          # the critic's schedule (critic.checkpoints) names the date it cannot read
     assert len([ln for ln in page.splitlines() if ln.startswith("## ")]) == 6
     assert cli.main(["memory", "families", "--ledger", str(fixture_db)]) == 0
     out = capsys.readouterr().out
