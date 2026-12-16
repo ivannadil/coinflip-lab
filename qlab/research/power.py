@@ -17,22 +17,23 @@ It never computes a card's returns on real market data. A fund card is checked o
      volatility, fat tails and how the funds move together, and breaks any real link between dates and returns.
      Two more steps keep a rule from finding its own real result in the draws (BUILD-SPEC section 0; the lead's
      answers of 2026-12-16):
-     - Nights and days get the same mean, in every draw and for every rule. Each series' night moves are shifted by
-       the gap between its real mean per segment over both kinds (Window.mean) and its real mean night, and its day
-       moves the other way: a session's drift stays, the night-against-day gap goes. Without it a night/day card
-       finds the real overnight premium in every draw: on H001's window (SPY overnight, twins that compare the held
-       nights with the days not held), draws with no planted edge beat the twins in 35 of 40. The means are of raw
-       moves, as the lead set them; the engine books a session's T-bill interest on its night, so in the gate's excess
-       terms the nights then trail the days by the rate (about 2% a year on that window): for a night/day card the
-       check errs strict.
+     - Nights and days get the same mean in the gate's own terms, in every draw and for every rule. The engine books a
+       session's T-bill interest on its night (none on its day), so with the window's raw means m_n and m_d and the
+       mean interest booked on a night r (from engine.segment_returns), each series' nights are shifted to average
+       (m_n + m_d + r) / 2 and its days (m_n + m_d - r) / 2 (Window.target_night, Window.target_day): a night less
+       its interest equals a day, and a session's mean is unchanged. Without it a night/day card finds the real
+       overnight premium in every draw: on H001's window (SPY overnight, twins that compare the held nights with the
+       days not held), draws with no planted edge beat the twins in 35 of 40. With raw means made equal instead, the
+       nights trailed the days by the rate (about 2% a year there) and none of 100 such draws did: a bias, which the
+       lead ruled out on 2026-12-16 (the check's forecast must match the gates' pass rate).
      - A rule that reads the prices it trades (its positions change from one draw to the next: reads_prices) also
        gets a random sign on each segment's move. Blocks of ten real sessions keep the order of moves inside each
        block, and with it the very pattern such a rule trades on. On H017's window (a Bollinger band rule), plain draws
        with no planted edge earned about 5% a year and beat the coin-flip twins in 24 of 30 draws, close to its counted
        run (4.58% a year, twins p 0.0035); draws of single sessions beat them in 2 of 30. So each segment's move takes
-       a random sign around the series' common mean, the same sign for every fund in the segment (draw_signs): sizes,
-       calm and wild stretches, fat tails and co-movement stay; which way the next move goes no longer follows from
-       the past. Calendar and event rules keep the plain draws.
+       a random sign around its kind's target mean (above), the same sign for every fund in the segment (draw_signs):
+       sizes, calm and wild stretches, fat tails and co-movement stay; which way the next move goes no longer follows
+       from the past. Calendar and event rules keep the plain draws.
   3. The card's own strategy chooses its positions on that synthetic panel.
   4. The planted edge is added afterwards to the synthetic returns of exactly the segments the rule holds, in proportion
      to the weight held, scaled so that the rule's extra P&L is edge_annual a year (costs are unchanged, because the
@@ -150,19 +151,30 @@ class Window:
     factor: np.ndarray             # adjusted close / unadjusted close on each real date (dividends stay on their dates)
     first_open: np.ndarray         # the real first opens, where every synthetic path starts
     pool: np.ndarray               # the sessions a draw takes from: every resampled series has a night and a day
-    mean_night: np.ndarray         # (resampled series,) the real mean night return over the pool
-    mean_day: np.ndarray           # the real mean day return over the pool
-    mean: np.ndarray               # (mean_night + mean_day) / 2: the series' mean per segment over both kinds
+    mean_night: np.ndarray         # (resampled series,) the real mean night return over the pool (raw)
+    mean_day: np.ndarray           # the real mean day return over the pool (raw)
+    night_interest: float          # the mean T-bill interest the engine books on a night over the pool (none on a day)
+
+    @property
+    def target_night(self) -> np.ndarray:
+        """The mean a draw gives each series' nights: (mean_night + mean_day + night_interest) / 2."""
+        return (self.mean_night + self.mean_day + self.night_interest) / 2.0
+
+    @property
+    def target_day(self) -> np.ndarray:
+        """The mean a draw gives each series' days: (mean_night + mean_day - night_interest) / 2. A night less its
+        interest then equals a day, in the gate's own terms, and a session's mean is unchanged."""
+        return (self.mean_night + self.mean_day - self.night_interest) / 2.0
 
     @property
     def shift_night(self) -> np.ndarray:
-        """What a draw adds to each night move, so that nights and days have the same mean (`mean`)."""
-        return self.mean - self.mean_night
+        """What a draw adds to each night move."""
+        return self.target_night - self.mean_night
 
     @property
     def shift_day(self) -> np.ndarray:
         """What a draw adds to each day move, its high and its low: minus shift_night, so a session's drift stays."""
-        return self.mean - self.mean_day
+        return self.target_day - self.mean_day
 
 
 def data_only(symbols) -> list[str]:
@@ -209,8 +221,9 @@ def window_source(panel: Panel, keep_real=()) -> Window:
     if len(pool) < 2 or T < 3:
         raise ValueError(f"the window has {len(pool)} whole sessions to draw from: too few to resample")
     mean_night, mean_day = night[pool].mean(axis=0), day[pool].mean(axis=0)
+    rf_seg = engine.segment_returns(panel, res)[1]          # the engine's own cash interest per segment (nights only)
     return Window(panel, res, keep, night, day, high, low, factor, o[0].copy(), pool, mean_night, mean_day,
-                  (mean_night + mean_day) / 2.0)
+                  float(rf_seg[0::2][pool].mean()))
 
 
 def draw(win: Window, rng: np.random.Generator) -> np.ndarray:
@@ -240,12 +253,13 @@ def synthetic(win: Window, src: np.ndarray, night_add: np.ndarray | None = None,
               day_add: np.ndarray | None = None, signs: np.ndarray | None = None) -> Panel:
     """The made-up panel of one draw: the same sessions and symbols as the window, each resampled series rebuilt from
     the drawn sessions' returns from its real first open. Every night move is shifted by win.shift_night and every day
-    move (with its high and low) by win.shift_day, so that a series' nights and days have the same mean (win.mean): a
-    session's drift stays, and the real gap between nights and days, which a night-against-day rule would find in
-    every draw, goes. With `signs` ((T, 2), from draw_signs), each segment's move also takes the sign given for its
-    distance from that common mean (every series in the segment the same sign): the size of each move, how the funds
-    move together and when markets are calm or wild stay; which way the next move goes no longer follows from the
-    past. A mirrored day mirrors its high and low as well. night_add and day_add, a planted edge, are added last.
+    move (with its high and low) by win.shift_day, so that a series' nights average win.target_night and its days
+    win.target_day: a night less the T-bill interest the engine books on it equals a day, a session's drift stays, and
+    the real gap between nights and days, which a night-against-day rule would find in every draw, goes. With `signs`
+    ((T, 2), from draw_signs), each segment's move also takes the sign given for its distance from its kind's target
+    mean (every series in the segment the same sign): the size of each move, how the funds move together and when
+    markets are calm or wild stay; which way the next move goes no longer follows from the past. A mirrored day
+    mirrors its high and low as well. night_add and day_add, a planted edge, are added last.
     Session 0 has no night (no close before it in the window), as in the real window. Highs and lows keep the drawn
     session's ratios to the open (never inside the open and close), and unadjusted prices the real date's adjustment.
     Every other field, every kept series and the aux series are the window's own."""
@@ -255,10 +269,10 @@ def synthetic(win: Window, src: np.ndarray, night_add: np.ndarray | None = None,
     up = win.high[src] - 1.0 + win.shift_day                      # the session's high and low, as returns from its open
     down = win.low[src] - 1.0 + win.shift_day
     if signs is not None:
-        sn, sd, m = signs[:, 0:1], signs[:, 1:2], win.mean
-        rn = m + sn * (rn - m)
-        rd = m + sd * (rd - m)
-        up, down = np.where(sd > 0, up, 2.0 * m - down), np.where(sd > 0, down, 2.0 * m - up)
+        sn, sd, mn, md = signs[:, 0:1], signs[:, 1:2], win.target_night, win.target_day
+        rn = mn + sn * (rn - mn)
+        rd = md + sd * (rd - md)
+        up, down = np.where(sd > 0, up, 2.0 * md - down), np.where(sd > 0, down, 2.0 * md - up)
     if night_add is not None:
         rn = rn + night_add
     if day_add is not None:
@@ -568,12 +582,13 @@ def check(card, edge_annual, sims: int = DEFAULT_SIMS, seed: int = 0, ledger=Non
     first, last = str(panel.sessions[0].date()), str(panel.sessions[-1].date())
     reason = _reason(out["p_all"], out["g1_ok"], out["trades_median"], out["years"], sims, seed)
     signs = (" and, because the rule reads the prices it trades, gives each segment's move a random sign around that "
-             "mean (so the rule's own real pattern in the order of moves is gone)") if signed else ""
+             "target (so the rule's own real pattern in the order of moves is gone)") if signed else ""
     method = (f"On made-up prices only: each of {sims} simulations draws whole sessions of the card's own window "
               f"({first} to {last}) in stationary blocks of about {MEAN_BLOCK:.0f} sessions, every fund together and "
-              f"never on its own date, moves each fund's nights and days to one mean (a session's drift stays, the "
-              f"real night-against-day gap goes){signs}, rebuilds the prices from the real first opens (calendar, VIX, "
-              f"rates, volume, dividends and data-only series kept real), lets the card's rule choose its positions, "
+              f"never on its own date, moves each fund's nights and days to means that match after the night's T-bill "
+              f"interest (a session's drift stays, the real night-against-day gap goes){signs}, rebuilds the prices "
+              f"from the real first opens (calendar, VIX, rates, volume, dividends and data-only series kept real), "
+              f"lets the card's rule choose its positions, "
               f"then adds {edge_value:.2%} a year to the returns of exactly the segments it holds (in proportion to "
               f"the weight held) and scores G2, G3 ({N_TWINS} {null} twins) and G9 ({n_family} trials in {family}) "
               f"with the lab's engine, costs and gate code; no real return of the rule is computed.")

@@ -134,10 +134,10 @@ class AfterDownDay(Strategy):
 
 
 def _iid_panel(T: int = 2520, seed: int = 11, symbols=("AAA",), night_sd=0.004, day_sd=0.008, extra=None,
-               night_mu=0.0, day_mu=0.0) -> object:
+               night_mu=0.0, day_mu=0.0, rf=0.0) -> object:
     """A made-up panel on the real calendar: iid normal night and day returns with means exactly night_mu and day_mu
-    over sessions 1 to T-1 (the sessions a draw takes from), the T-bill rate 0. `extra`: data-only columns {name:
-    values}, kept as given."""
+    over sessions 1 to T-1 (the sessions a draw takes from), the T-bill rate rf (a year, 0 unless given). `extra`:
+    data-only columns {name: values}, kept as given."""
     sess = cal.sessions("2000-01-03", "2014-12-31")[:T]
     rng = np.random.default_rng(seed)
     opens, closes = {}, {}
@@ -153,7 +153,7 @@ def _iid_panel(T: int = 2520, seed: int = 11, symbols=("AAA",), night_sd=0.004, 
         opens[sym], closes[sym] = o, c
     for name, values in (extra or {}).items():
         opens[name], closes[name] = np.asarray(values, dtype=float), np.asarray(values, dtype=float)
-    return panel_from_prices(sess, opens, closes, rf=0.0)
+    return panel_from_prices(sess, opens, closes, rf=rf)
 
 
 def _segments(panel, symbols) -> tuple[np.ndarray, np.ndarray]:
@@ -514,16 +514,15 @@ def test_the_manifest_marks_t10y3m_as_data_only():
     assert power.data_only(["SPY", "T10Y3M", "IEF"]) == ["T10Y3M"]
 
 
-def test_random_signs_keep_sizes_and_co_movement_around_the_common_mean():
-    win = power.window_source(_iid_panel(T=800, symbols=("AAA", "BBB"), night_mu=4e-4, day_mu=5e-5), [])
-    assert not np.allclose(win.mean_night, win.mean_day)
+def test_random_signs_keep_sizes_and_co_movement_around_each_kind_target():
+    win = power.window_source(_iid_panel(T=800, symbols=("AAA", "BBB"), night_mu=4e-4, day_mu=5e-5, rf=0.04), [])
+    assert win.night_interest > 0 and not np.allclose(win.target_night, win.target_day)
     rng = np.random.default_rng(5)
     src, signs = power.draw(win, rng), power.draw_signs(800, rng)
     syn = power.synthetic(win, src, signs=signs)
     n, d = _segments(syn, win.resampled)
-    m = win.mean
-    for got, real, kind_mean, s in ((n[1:], win.night[src][1:], win.mean_night, signs[1:, 0]),
-                                    (d, win.day[src], win.mean_day, signs[:, 1])):
+    for got, real, kind_mean, m, s in ((n[1:], win.night[src][1:], win.mean_night, win.target_night, signs[1:, 0]),
+                                       (d, win.day[src], win.mean_day, win.target_day, signs[:, 1])):
         assert np.allclose(np.abs(got - m), np.abs(real - kind_mean), rtol=0, atol=1e-12)     # sizes kept
         flipped = s < 0
         assert np.allclose(got[flipped] - m, -(real[flipped] - kind_mean), rtol=0, atol=1e-12)  # one sign, both funds
@@ -533,13 +532,19 @@ def test_random_signs_keep_sizes_and_co_movement_around_the_common_mean():
     assert (syn.fields["l"].to_numpy() <= np.minimum(o, c) + 1e-12).all()
 
 
-def test_nights_and_days_get_one_mean_and_a_session_keeps_its_drift():
-    """The lead's answer of 2026-12-16: in every draw, each fund's nights and days have the same mean (its mean per
-    segment over both kinds); the night and day shifts cancel, so a session's drift stays."""
-    win = power.window_source(_iid_panel(T=1200, symbols=("AAA", "BBB"), night_mu=4e-4, day_mu=5e-5), [])
+def test_nights_and_days_match_after_the_night_interest_and_a_session_keeps_its_drift():
+    """The lead's answers of 2026-12-16: in every draw a night less the T-bill interest the engine books on it has the
+    same mean as a day, (m_n + m_d - r) / 2, and a session's mean is unchanged (the shifts cancel)."""
+    panel = _iid_panel(T=1200, symbols=("AAA", "BBB"), night_mu=4e-4, day_mu=5e-5, rf=0.04)
+    win = power.window_source(panel, [])
+    booked = engine.segment_returns(panel, ["AAA"])[1][0::2]            # the interest the engine books on each night
+    r = booked[win.pool].mean()
+    assert r > 0 and win.night_interest == pytest.approx(r, rel=1e-12)
     nights, days = win.night[win.pool] + win.shift_night, win.day[win.pool] + win.shift_day
-    assert np.allclose(nights.mean(axis=0), win.mean) and np.allclose(days.mean(axis=0), win.mean)
-    assert np.allclose(win.mean, [2.25e-4, 2.25e-4]) and np.allclose(win.shift_night + win.shift_day, 0.0)
+    assert np.allclose((nights - booked[win.pool, None]).mean(axis=0), days.mean(axis=0), rtol=0, atol=1e-15)
+    assert np.allclose(nights.mean(axis=0), win.target_night) and np.allclose(days.mean(axis=0), win.target_day)
+    assert np.allclose(win.target_night, (4e-4 + 5e-5 + r) / 2) and np.allclose(win.target_day, (4e-4 + 5e-5 - r) / 2)
+    assert np.allclose(win.shift_night + win.shift_day, 0.0)
     src = power.draw(win, np.random.default_rng(8))
     n, d = _segments(power.synthetic(win, src), win.resampled)
     assert np.allclose(n[1:], (win.night[src] + win.shift_night)[1:], rtol=0, atol=1e-12)
@@ -548,9 +553,10 @@ def test_nights_and_days_get_one_mean_and_a_session_keeps_its_drift():
 
 @needs_stored
 def test_a_night_day_card_finds_no_overnight_premium_with_no_edge(led):
-    """H001 (SPY overnight; its twins compare the held nights with the days not held). Before nights and days got one
-    mean, 35 of 40 such draws beat the twins: the real overnight premium. p_all was 0 even then (G9 stopped it), so
-    the test pins G3 as well."""
+    """H001 (SPY overnight; its twins compare the held nights with the days not held). Before a night less its T-bill
+    interest got the mean of a day, 35 of 40 such draws beat the twins: the real overnight premium. p_all was 0 even
+    then (G9 stopped it), so the test pins G3 as well. At this setting (40 draws) seeds 0 to 9 gave G3 pass rates of 0
+    to 0.10, 22 of 400 draws in all (about the 5% chance allows), so the limit of 0.15 is not met by luck."""
     r = power.check(H001, 0.0, sims=40, seed=0, ledger=led)
     assert r["null"] == "paired_night_day" and r["random_signs"] is False
     assert r["p_all"] <= 0.10 and r["p_g3"] <= 0.15
