@@ -33,8 +33,19 @@ The owner answered, at about 11:05 Pacific:
 
 ## What they do not allow
 
-- A push.
+- A push. (He said yes to it later the same evening: see "The push" below.)
 - Any change to a gate, a threshold, a cost, a slice date, a noise test or the lockbox rule.
 - Rescuing a rejected card, or tuning anything on live results.
 - Downloads, purchases, keys, or a lockbox look.
 - Changes to a running bot, its config, the tick, launchd, or a scheduled task's own text.
+
+## The push
+
+At about 17:36 Pacific, after the build was merged, the parent session asked: "Push loop v2 to GitHub?"
+
+The owner answered, at about 17:40 Pacific:
+
+> Yes, push
+
+It covers `main` as it stood after the merge, with this note, as a fast-forward from 3a4e9f3. The `loop-v2` branches
+stay local.

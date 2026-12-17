@@ -1267,3 +1267,5 @@ ledger stays at 236 counted trials, 8 looks).
   so a night/day edge with a t above about 8.3 fails G3. Fixing it would be a gate change.
 - **Tests.** The whole suite passed twice: before the review fixes, and on the final code (5,020 passed, 4 skipped,
   5 expected failures, in 71 minutes). Its only warnings are the same 7 number warnings from an older H043 test.
+- **Pushed** on his "Yes, push" (about 17:45 Pacific; `research/drafts/loop-v2/APPROVED.md`): main from 3a4e9f3 as a
+  fast-forward, with the loop audit, the build, its tests and this note. The `loop-v2` branches stay local.

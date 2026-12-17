@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-16, about 17:40 Pacific, by the parent session. **Loop v2 is built and merged, on the owner's
+Last updated: 2026-12-16, about 17:45 Pacific, by the parent session. **Loop v2 is built and merged, on the owner's
 "No, do it tonight after it is done" (`research/drafts/loop-v2/APPROVED.md`). No gate changed, no card was run, no
 rejected card was reopened, and no bot, config or scheduled task was changed.** The Saturday sprint of 12-19 meets it
 through `prompts/weekly-research.md`:
@@ -13,8 +13,9 @@ through `prompts/weekly-research.md`:
 - every build ticks `research/memory/build-lessons.md`.
 
 Checked: tests written blind from the spec, an independent review (no breach of the rules; its findings fixed), and
-the whole test suite on the final code (5,020 passed, 4 skipped, 5 expected failures). Merged with the bots' locks held. **Not pushed: GitHub still has 3a4e9f3.** See "2026-12-16 (evening)" in
-`RESEARCH_LOG.md`.
+the whole test suite on the final code (5,020 passed, 4 skipped, 5 expected failures). Merged with the bots' locks
+held. **Pushed to GitHub on his "Yes, push" (about 17:45 Pacific; `research/drafts/loop-v2/APPROVED.md`).** See
+"2026-12-16 (evening)" in `RESEARCH_LOG.md`.
 
 Before that: 2026-12-16, about 11:00 Pacific. **The research loop was audited on the owner's request. This was
 read-only work: no run, no trial, and nothing live touched.** `research/drafts/loop-v2/` holds:
@@ -712,8 +713,8 @@ On the owner's request of 2026-12-12 ("BUILD IT AS A REAL SHADOW BOT, WHATEVER T
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
 00i. ~~The loop plan (2026-12-16)~~ Done the same evening, on his "No, do it tonight after it is done": built,
-    tested blind, reviewed and merged, with his numbers (50%, two cards a family a month). See the top. Still his:
-    - **a push**: GitHub still has 3a4e9f3;
+    tested blind, reviewed, merged and pushed (on his "Yes, push"), with his numbers (50%, two cards a family a
+    month). See the top. Still his:
     - **one older question the build turned up, not urgent**: `gates.py` reads a twins p-value of exactly 0.0 as
       missing, so a night/day edge with a t above about 8.3 fails G3. Fixing it is a gate change. Nothing waits on it.
 

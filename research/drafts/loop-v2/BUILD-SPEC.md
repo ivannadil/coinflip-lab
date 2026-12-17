@@ -35,7 +35,7 @@ this file. Blind testers write tests from this file alone. Reviewers check the b
   - Keep at least 2 GB free on disk. Delete the `pytest-*` folders your own runs leave in the system temp folder
     before you finish.
 - **Commit to your own branch with a message that says why.**
-  - Author: `Ishan Vannadil <ishanvannadil2008@gmail.com>` (already configured).
+  - Author: the owner's name and address, as already configured in git.
   - Never mention Claude or AI in a commit message.
 - **Plain words** in every message, report line and doc: short sentences, terms defined on first use, PAPER labels.
 - **Before you finish, tick `research/memory/build-lessons.md`** (it is added before the build starts). Say which items
