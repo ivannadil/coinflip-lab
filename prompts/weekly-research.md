@@ -147,7 +147,9 @@ and red-teamers the card and the data, never your conclusion.
        ratio after costs instead (`--sharpe 1.4`); it is judged on G9 alone. Never use a lab result.
      - The check runs the card's own rule on made-up prices only (it never sees the rule's real returns) and prints a
        `power:` block. Paste it into the card and fill in its `source:` with the literature note the edge comes from:
-       the card is refused without one. In the card, `edge_annual` is a fraction (0.02 means 2% a year).
+       the card is refused without one. In the card, `edge_annual` is a fraction (0.02 means 2% a year), and a fund
+       card's block must come from a full check (200 simulations, the default), never from a trial run with `--sims`.
+       Until the block is complete the card cannot run, and `Q research status` lists it under the registry.
      - Below 50%, the data cannot judge the idea. Record it with `Q power <draft card file> --edge <percent a year>
        --refuse` (it records only a full check of 200 simulations) and write no card. It is an idea, not a trial,
        and it does not raise G9's bar for anyone.

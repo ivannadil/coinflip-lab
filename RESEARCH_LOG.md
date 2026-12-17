@@ -1229,3 +1229,41 @@ ledger stays at 236 counted trials, 8 looks).
 
   All of it costs $0, takes about 14 to 20 hours of build, and changes no gate. It waits for the owner's yes, after
   his final on 12-18. **No rejected card is reopened.**
+
+## 2026-12-16 (evening): loop v2 built, on the owner's yes (no gate changed, no card run)
+
+- **His words.** Asked "Build the five loop upgrades after your 61A final?", he answered "No, do it tonight after it is
+  done" (`research/drafts/loop-v2/APPROVED.md`). The build started at 14:05 Pacific, after the bots' after-close steps.
+- **What a sprint has now** (all read-only except the refusal, which writes nothing):
+  - `qlab memory scorecard`: last week's failures and why, the counts for all weeks, G9's bar for a new card in each
+    family, the ideas the power check refused, the checkpoints coming due, and the critic's flags with no answer.
+    `qlab memory failures` and `qlab memory families` give its parts; the registry has a "Why (group)" column.
+  - `qlab power CARD --edge <percent a year>`: if the card's published edge were real, how often it would pass G2, G3
+    and G9 together on the lab's data. It runs the card's own rule on made-up prices only. A stock card is judged on G9
+    alone, from its published Sharpe ratio. Below 50% the card is not run; `--refuse` records the idea in
+    `research/memory/not-judgeable.yaml`, never in the ledger.
+  - New cards (any but H001 to H044) need a family from `research/memory/families.yaml` (18 families) or a reviewed
+    `new_family` reason, and a `power:` block from a full check. `qlab research run` refuses, with nothing recorded, a
+    card that the data cannot judge, or a third new card in one family in a calendar month.
+  - `qlab critic` reads every live bot: the fund bots, D09, the options bot (O01, O02) and the stack bot.
+    `research/bank/checkpoints.yaml` fixes each bot's yearly checkpoints, and new plans for H004, H007 and the stack bot
+    are copied from D09's, with no live result used. A checkpoint only asks the owner. A flag is answered with an
+    `Answer:` lesson, and the critic does not repeat a flag whose words have not changed.
+  - `research/memory/build-lessons.md`: 27 lessons from past reviews, ticked by every build and every review.
+- **How it was built.** Four builders in separate copies of the lab, two testers who wrote tests from the spec alone,
+  and an independent review. The spec's "Answers" record every point that was open and how it was settled.
+- **What the build found on the way.**
+  - The spec's made-up prices replayed real results. With no edge planted, H017 (a price rule) beat its twins in about
+    24 of 30 draws, and H001 and H012 (night/day rules) in 35 and 25 of 40. Random signs on each move, and one shared
+    night/day mean (after the interest booked on nights), brought both to about the 5% a coin flip gives.
+  - H001's kind of card needs an edge of about 10% a year to be judgeable (p_all 0.675 at 10%, 0.025 at 5%): it trades
+    every session, and the lab's costs take most of a small overnight edge.
+  - December 2026 already holds 3 forecast_combination and 4 volatility_risk_premium cards (league, options and stack
+    cards count too), so those families take no new card before January.
+  - The review found no breach of the rules, and three ways a new card could slip past the new refusals: an empty
+    ledger, a power block from a trial run, and an unfinished card that stopped the others from loading. All were
+    fixed and tested.
+- **Older than this build, for the owner** (not changed): `gates.py` reads a twins p-value of exactly 0.0 as missing,
+  so a night/day edge with a t above about 8.3 fails G3. Fixing it would be a gate change.
+- **Tests.** The whole suite passed twice: before the review fixes, and on the final code (5,020 passed, 4 skipped,
+  5 expected failures, in 71 minutes). Its only warnings are the same 7 number warnings from an older H043 test.

@@ -1,7 +1,23 @@
 # Project status
 
-Last updated: 2026-12-16, about 11:00 Pacific, by the parent session. **The research loop was audited on the owner's
-request. This was read-only work: no run, no trial, and nothing live touched.** `research/drafts/loop-v2/` holds:
+Last updated: 2026-12-16, about 17:40 Pacific, by the parent session. **Loop v2 is built and merged, on the owner's
+"No, do it tonight after it is done" (`research/drafts/loop-v2/APPROVED.md`). No gate changed, no card was run, no
+rejected card was reopened, and no bot, config or scheduled task was changed.** The Saturday sprint of 12-19 meets it
+through `prompts/weekly-research.md`:
+- it reads `qlab memory scorecard` first;
+- every new card needs `qlab power` (at least a 50% chance on made-up prices; a stock card is judged on G9 alone), a
+  family from `research/memory/families.yaml`, and room in it (two new cards a family a calendar month).
+  `qlab research run` refuses the rest, with nothing recorded;
+- `qlab critic` reads every live bot, with yearly checkpoints (`research/bank/checkpoints.yaml`) that only ask the
+  owner;
+- every build ticks `research/memory/build-lessons.md`.
+
+Checked: tests written blind from the spec, an independent review (no breach of the rules; its findings fixed), and
+the whole test suite on the final code (5,020 passed, 4 skipped, 5 expected failures). Merged with the bots' locks held. **Not pushed: GitHub still has 3a4e9f3.** See "2026-12-16 (evening)" in
+`RESEARCH_LOG.md`.
+
+Before that: 2026-12-16, about 11:00 Pacific. **The research loop was audited on the owner's request. This was
+read-only work: no run, no trial, and nothing live touched.** `research/drafts/loop-v2/` holds:
 - the stage-by-stage audit (`AUDIT.md`);
 - a memo grouping all 67 failed cards by why they failed (`FAILURES.md`): 28 no better than their twins, 23 with no
   edge even before costs, 8 with too little data, 6 lost to costs, and one each to market exposure and G9 alone.
@@ -9,7 +25,7 @@ request. This was read-only work: no run, no trial, and nothing live touched.** 
 - a five-part plan (`PLAN.md`): a power check before any card, a family budget for G9, a weekly reading of every live
   bot with fixed checkpoints, a failure scorecard and build lessons.
 
-**The plan waits for his yes, after his 61A final on 12-18. Nothing is built.**
+**The plan waited for his yes. He gave it the same day, and it was built that evening (above).**
 
 Before that: 2026-12-14, about 15:45 Pacific, by the parent session. **The stack bot (card H043, Stack 2's long-short
 stock stack; SHADOW, UNPROVEN, paper only) is merged into this folder and switched on** (ef438dd merged at 15:19:57,
@@ -695,12 +711,11 @@ On the owner's request of 2026-12-12 ("BUILD IT AS A REAL SHADOW BOT, WHATEVER T
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
-00i. **The loop plan (2026-12-16). Not before his 61A final on 12-18.** `research/drafts/loop-v2/PLAN.md`.
-    - Five upgrades: $0, about 14 to 20 hours of build, no gate changes.
-    - It waits for his yes, to all five or to some, and for his numbers. Suggested: a 50% power threshold, and two
-      cards per family per month.
-    - Items 1 to 4 change `prompts/weekly-research.md`, which the Saturday sprint reads.
-    - The sprint of 12-19 runs on today's loop.
+00i. ~~The loop plan (2026-12-16)~~ Done the same evening, on his "No, do it tonight after it is done": built,
+    tested blind, reviewed and merged, with his numbers (50%, two cards a family a month). See the top. Still his:
+    - **a push**: GitHub still has 3a4e9f3;
+    - **one older question the build turned up, not urgent**: `gates.py` reads a twins p-value of exactly 0.0 as
+      missing, so a night/day edge with a t above about 8.3 fails G3. Fixing it is a gate change. Nothing waits on it.
 
 00a. ~~The stock-gate ruling~~ Done: "Yes, option A" (2026-12-04); built, calibrated and used on H037 (rejected). One
     optional question it left, not urgent: for stock rules that hold stocks over their own earnings reports, should
