@@ -1,4 +1,4 @@
-# Options research, overnight 2026-12-18 to 19: selling options for the premium (drafts for January)
+# Options research, overnight 2026-12-18 to 19: selling options for the premium (drafts, none registered)
 
 PAPER research only, on the owner's pasted request of 2026-12-18 (night). Its limits, quoted: "Save for my yes in the
 morning (write them down, don't do them): any push, purchase or download, sign-up or key, lockbox look, gate or
@@ -6,55 +6,61 @@ threshold change, registering or running a counted trial, and any change to the 
 tick, launchd or the scheduled tasks." And: "committed only on its own branch. Merge nothing into the live folder
 tonight."
 
-**Nothing here is registered, nothing ran as a trial, nothing from 2022 on was read, and the live folder was not
-changed.** The branch is `vrp-research`.
+**Nothing here is registered, nothing ran as a trial, and the live folder was not changed.** No lab market data from
+2022 on was read (every script cuts at 2022-01-01). What was read from after 2021: the options bots' own December
+2026 cycles (read-only) and published figures in the literature (for example SVXY's 10-year record to November 2026).
 
 The owner's read-through is `~/Desktop/Claude/coinflip-lab/options/2026-12-19-selling-options-overnight.md`. This file
 is the record: what was done, where the numbers come from, and what waits for him.
 
 ## What was done
 
-1. **The literature.** The lab's notes of 12-04 and 12-11 already covered SPY put-writing, costs and the tail. A
-   scout filled the gaps (other underlyings, the call side, VIX futures, expiry, strike, timing, early assignment,
-   data sources) in `research/papers/2026-12-19-option-premium-underlyings-calls-vix-futures.md`. It read web pages
-   only; four links turned out to be PDFs, which the fetch tool saved automatically, unread and unused, outside the lab.
+1. **The literature.** The 12-04 and 12-11 notes already covered SPY put-writing, costs and the tail. A scout filled
+   the gaps in `research/papers/2026-12-19-option-premium-underlyings-calls-vix-futures.md`: other underlyings, the
+   call side, VIX futures, expiry, strike, timing, early assignment and data sources. It read web pages only; four links
+   turned out to be PDFs, which the fetch tool saved automatically, unread and unused, outside the lab.
 2. **The lab's own numbers**, read only:
-   - O01 and O02 from `var/optionsbot/state.db` (opened read-only): O01, 1 cycle, lead -0.28%; O02, 9 cycles, -0.29%
-     in all (t -0.3). Median cost 0.0094% and 0.0045% of the book a cycle. Nothing was tuned on them.
+   - O01 and O02 from `var/optionsbot/state.db`, opened read-only: O01 1 cycle, lead -0.28%; O02 9 cycles, -0.29% in
+     all (t -0.3). Cost a cycle: O01 0.0094% of the book (one cycle); O02 mean 0.0060%, median 0.0045% (about 1.5% a
+     year). Nothing was tuned on them.
    - H040 from `research/reports/H040/prelock.md` (rejected 12-11).
    - The modelled put series before 2022: `analysis/describe_putmodel.py` and its output.
-3. **The noise of a sold put against a daily delta control**, which sets how long any put card needs:
-   `analysis/hedge_noise.py` (SPY on the lab's model) and `analysis/hedge_noise_assets.py` (other funds, with a
-   stand-in for implied volatility). Both read the cache to 2021 only and write nothing. Monthly 2.15% a year, weekly
-   3.32%, one session 6.22%; within 10 years at 2.4% a year: monthly 76%, weekly 29%, one session about 1%.
-4. **Three drafts** (`J1`, `J2`, `J3` below), none registered.
+3. **The noise of a sold put against a control re-set to its delta every session**, which sets how long any put card
+   needs to prove anything: `analysis/hedge_noise.py` (SPY on the lab's model) and `analysis/hedge_noise_assets.py`
+   (other funds, with the fund's own past volatility x 1.10 standing in for implied volatility). Both read the cache
+   to 2021 only and write nothing. Noise a year: monthly 2.15%, weekly 3.32%, one session 6.22%. At PUT's long-run alpha
+   (2.4% a year, 1986-2018, before costs; Bondarenko, a measure against a fixed market mix, not this daily control),
+   looked at once in year ten: monthly 76%, weekly (t 2.84) 29%, one session (O02's t 3.64) about 1%.
+4. **Three drafts** (below), none registered.
 5. **The pullback reel check** added to `RESEARCH_LOG.md` (on this branch), re-run and matched.
+6. **An independent review** of the report, this record and the drafts against their sources. It found no breach of
+   the limits and a set of errors, all corrected before the final commit: J2's trade count (G1 counts runs), J1's odds,
+   the yearly costs, the source of the 2.4%, J3's registration and its assumption, and plain-language wording.
 
 ## The drafts
 
 | Draft | What | Power | Status |
 |---|---|---|---|
-| `J1-half-size-short-vix-futures-in-contango.md` | Half-size short of 1-month VIX futures, only when the front future is above the VIX | Not computable tonight (no data); on published numbers near the 50% line (G9's bar 0.80 over 16 years against an always-short Sharpe of about 0.4) | Draft for January; needs data |
-| `J2-vix-high-put-write-model.md` | The modelled monthly put, only when VIX is above its one-year median | **The tool: p_all 0.13** at the published 0.9% a year (58% at 3%); G1 fails on made-up prices | **Refused**: `research/memory/not-judgeable.yaml` entry 1 (this branch) |
-| `J3-monthly-tlt-put-forward.md` | A monthly TLT put against its delta control, forward like O01 | The lab's arithmetic (the tool knows no options cards): about 63% within 10 years if the hedged put earns half the published Treasury Sharpe; 32% at three-eighths | Draft for January; needs a bot build (or a data purchase and a backtester) |
+| `J1-half-size-short-vix-futures-in-contango.md` | Half-size short of 1-month VIX futures, only while the front future is above the VIX | Not computable (no data). On published numbers far below 50%: G9's bar 0.80 over 16 years (higher for crash-tailed returns) against published Sharpe ratios of 0.36 to 0.4 | Not recommended; the data question is listed only in case the owner wants the check run |
+| `J2-vix-high-put-write-model.md` | The modelled monthly put, only when VIX is above its one-year median | **The tool: p_all 0.11** at the published 0.7% a year; **G1 fails on the real VIX at any edge** (48 runs in 29 years, under 60) | **Refused**: `research/memory/not-judgeable.yaml` entry 1 (this branch, on committed code) |
+| `J3-monthly-tlt-put-forward.md` | A monthly TLT put against its delta control, forward like O01 | The lab's arithmetic (the tool knows no options cards): about 63% by year ten if the hedged put earns half the published Treasury Sharpe; 32% at three-eighths | Cannot be registered as written: loop v2 asks for `qlab power` at 50% or more, which cannot check options cards. Needs the owner's exception or a power check for options cards, then a bot build and a watched session |
 
-The family `volatility_risk_premium` takes at most two new cards a calendar month, so J1 and J3 are the two January
-candidates. Each runs only after its power check passes and the owner says yes.
+The family `volatility_risk_premium` takes at most two new cards a calendar month.
 
 ## Code on this branch (for the power check only)
 
 `qlab/strategies/vrp_drafts.py` holds J2's rule (`vix_high_put_write`), imported from the end of
-`qlab/strategies/slate4.py`. It is not wired to any bot and has no tests of its own. The 529 tests of the strategy
-modules (`test_slate2_build`, `test_slate3_build`, `test_slate4_build`, `test_slate4_spec`, `test_h044_build`) pass;
-the full suite was not run tonight.
+`qlab/strategies/slate4.py`. It is not wired to any bot and has no tests of its own. The strategy-module tests
+(`test_slate2_build`, `test_slate3_build`, `test_slate4_build`, `test_slate4_spec`, `test_h044_build`: 529 tests with
+their parameter cases) pass; the log is `analysis/strategy-tests.txt`. The full suite was not run.
 
 ## Waits for the owner
 
-1. Merging this branch into the live folder (with the bot locks, after the sprint, outside 12:20-14:00 on a trading
-   day, after a full test run).
-2. J1's data: Cboe's VIX futures history (licence question), or SVXY and VIX3M.
-3. J3's path: TLT in the options bot (a build and a watched session), or option history (a purchase) and an options
-   backtester.
-4. Registering J1 or J3 in January, each a counted trial, after a passing power check.
+1. Merging this branch into the live folder (after a full test run; with the bot locks, after the sprint, outside
+   12:20-14:00 on a trading day).
+2. J3: an exception to the power-check rule for options cards, or a power check for them; then TLT in the options bot
+   and a watched session. Or option history (a purchase) and an options backtester.
+3. J1, only if wanted: VIX futures history from Cboe (free files seen from 2013 only; licence question).
+4. Registering anything in January, each a counted trial.
 5. Whether the lab's existing VIX file, from Cboe's site, needs a licence (not legal advice).
 6. Any push.

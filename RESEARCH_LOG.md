@@ -1276,18 +1276,19 @@ ledger stays at 236 counted trials, 8 looks).
   just above a down day's high when three moving averages are stacked and volatility is calm, a stop just below its
   low and a target of twice the risk. Its evidence was a balance curve "since 2017", with no trade count, costs or
   held-back years.
-- **The check** (a side chat; files in `~/Desktop/Claude/coinflip-lab/reels/2026-12-18-pullback-reel/`). His entry
-  and exit rules exactly, but on **coin-flip signal days**, on the lab's 27 cached funds, 2,000 runs a fund, 1% risk a
+- **The check** (a side chat; files in `~/Desktop/Claude/coinflip-lab/reels/2026-12-18-pullback-reel/`). His entry and
+  exit rules exactly, but on **coin-flip signal days**, on the lab's 27 cached funds, 2,000 runs a fund, 1% risk a
   trade, the lab's costs, every same-day tie counted against the trade. The reel's own signal was never computed, so
   the idea is not spent. Nothing was written to the lab or the ledger, and nothing from 2022 on was read.
-- **Result.** In 2017-2021 the coin flips made money on SPY, QQQ, XLK and DIA (median +3.9% a year on SPY at 1% risk),
-  about the slope of his curve. Over each fund's full history to 2021 they made about nothing on every stock fund
-  (SPY +0.0% a year, win rate about 40%) while holding made 8-11% a year; with each fund's own rise taken out they lost
-  on all 27, and at double costs every fund shown was below zero. **His curve is what random entries with his rules
-  got from a strong market.** His filters would still have to beat coin flips like these over years with bad markets,
-  which would be a counted trial (loop v2: a published source and a power check first).
-- **Re-run on 2026-12-19** from the saved script into a scratch folder: every number matched `results.json` (0
-  differences). No card, no trial, no ledger entry.
+- **Result.** In 2017-2021 the coin flips made money on SPY, QQQ, XLK and DIA (median +3.9% a year on SPY at 1% risk;
+  +7.5% at 2% risk, about the slope of his curve). Over each fund's full history to 2021 they made about nothing on
+  every stock fund (SPY +0.0% a year, win rate about 40%) while just holding SPY, QQQ, XLK, DIA, IWM or GLD made 8-11%
+  a year; with each fund's own rise taken out they lost on all 27, and at double costs every fund shown was below
+  zero. **His curve is what random entries with his rules got from a strong market.** His filters would still have to
+  beat coin flips like these over years with bad markets, which would be a counted trial (loop v2: a published source
+  and a power check first).
+- **Re-run that night** (2026-12-18, about 23:41 Pacific) from the saved script into a scratch folder: every number
+  matched `results.json` (0 differences). No card, no trial, no ledger entry.
 
 ## 2026-12-19: weekly sprint (the first under loop v2); no card run; two ideas refused by the power check
 

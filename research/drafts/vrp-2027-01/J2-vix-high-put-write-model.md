@@ -35,34 +35,30 @@ memory_checked: [H040, H006, H022, O01, O02, O03]
 drafted: '2026-12-19'
 registered: not registered (a draft for January; an H number is given only at registration, on the owner's yes)
 power:
-  checked_on: '2026-12-18'
+  checked_on: '2026-12-19'
   sims: 200
-  p_all: 0.13
+  p_all: 0.11
   verdict: not_judgeable
-  edge_annual: 0.009
-  source: "Bondarenko 2019 via Cboe (research/papers/2026-12-11-option-selling-tail-and-cboe-indexes.md, fact 12): PUT's raw monthly return about 0.6% in the lowest VIX fifth to about 1.1% in the highest, 1990-2018, gross, read from a chart; spaced evenly, a rule on in the top two fifths earns about 0.19% a month more than random months in about 4.6 months a year, about 0.9% a year"
+  edge_annual: 0.007
+  source: "Bondarenko 2019 via Cboe (research/papers/2026-12-11-option-selling-tail-and-cboe-indexes.md, section 3.1): PUT's mean monthly return by VIX fifth at the start of the month, about 0.61, 0.67, 0.79, 0.78 and 1.11%, 1990-2018, gross; a rule on in the top two fifths (0.945%) against random months (0.792%) gains about 0.15% a month in about 4.6 on-months a year, about 0.7% a year"
 ---
 
 ## Status, first
 
-**A draft, not a card, and the power check refused it.** It is not in `research/hypotheses/` and not in the
-ledger, and no return of its rule has been computed. Its rule exists in code (`qlab/strategies/vrp_drafts.py`, branch
-`vrp-research` only) so that the power check could run it on made-up prices, as loop v2 asks before any card.
+**A draft, not a card, and refused.** It is not in `research/hypotheses/` and not in the ledger, and no return of its
+rule has been computed. Its rule exists in code (`qlab/strategies/vrp_drafts.py`, branch `vrp-research` only) so that
+the power check could run it on made-up prices, as loop v2 asks before any card.
 
-The check (2026-12-18, about 23:46 Pacific; 200 simulations, seed 0; the family's 5 trials in the ledger plus this
-draft's 5):
+- **G1 fails on the real data, at any edge.** G1 counts runs of holding, not switches. On the real VIX before 2022 the
+  rule holds the series in **48 separate runs** (95 switches) in 29 years, under G1's 60. The power check keeps VIX
+  real, so every simulation shows the same 48. This is the lab's own lesson from H040 ("count runs from positions
+  before carding a regime rule"), which this draft should have applied before it was written; the check caught it.
+- **And the chance of passing G2, G3 and G9 together is 11%** at the published reading of 0.7% a year over the twins
+  (2026-12-19; 200 simulations, seed 0; the family's 5 trials in the ledger plus this draft's 5): G3 16%, G9 18%.
 
-| Edge over the twins (a year) | G3 | G9 | All three (p_all) | G1 on made-up prices |
-|---|---|---|---|---|
-| 0.9%, the published reading | 18% | 20% | **13%** | median 48 trades: fails |
-| 2% | 38% | | 33% | fails |
-| 3% | 62% | | 58% | fails |
-| 4% | 82% | | 78% | fails |
-
-So the lab's data could judge this rule only if VIX timing added about 3% a year over random timing, more than three
-times the published reading, and even then G1 fails on made-up prices (the rule switches about 3 times a year on the
-real VIX, 95 times in all, but less often on made-up paths). **Not judgeable: an idea, not a January card.** It is
-recorded in `research/memory/not-judgeable.yaml` on this branch (entry 1), never in the ledger.
+**Not judgeable, and no edge would change it.** It is recorded in `research/memory/not-judgeable.yaml` on this branch
+(entry 1, on committed code), never in the ledger. An earlier run that night used an even-spacing reading of 0.9% a
+year (p_all 0.13) on uncommitted code; it was replaced by this one before anything was merged.
 
 ## Why this draft exists
 
@@ -104,7 +100,7 @@ cycles pay more than other cycles.
 
 ## Expected activity (from VIX alone; no return looked at)
 
-From 1993-02-19 to 2021-12-31: on in 38% of sessions; 95 switches (about 3.3 a year), so G1's 60 trades are met.
+From 1993-02-19 to 2021-12-31: on in 38% of sessions, in 48 separate runs (95 switches). G1 needs 60 runs: it fails.
 
 ## Costs
 
@@ -113,10 +109,10 @@ switches a year, which is negligible.
 
 ## The edge put into the power check, and where it comes from
 
-Spacing Bondarenko's 0.6% and 1.1% evenly across the five VIX fifths gives 0.6, 0.725, 0.85, 0.975 and 1.1% a month,
-0.85% on average. A rule on in about the top two fifths earns about 1.04% in its months; twins on in as many random
-months earn 0.85%. That is 0.19% a month over about 4.6 on-months a year: **about 0.9% a year over the twins, gross**.
-This is a reading of a chart, not a measured number, and it assumes even spacing.
+Bondarenko's chart, as the 12-11 note reads it, gives PUT's mean monthly return by the VIX fifth at the start of the
+month: about 0.61, 0.67, 0.79, 0.78 and 1.11%, 0.79% on average. A rule on in about the top two fifths earns about
+0.945% in its months; twins on in as many random months earn 0.79%. That is about 0.15% a month over about 4.6
+on-months a year: **about 0.7% a year over the twins, gross**. It is a reading of a chart, not a measured number.
 
 ## Why it may fail
 

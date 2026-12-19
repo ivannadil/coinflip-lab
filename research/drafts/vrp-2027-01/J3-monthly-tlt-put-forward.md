@@ -46,17 +46,19 @@ registered: not registered (a draft for January; an O number is given only at re
 
 ## Status, first
 
-**A draft for January, forward-only, like O01.** The lab has no TLT option prices, so nothing can be backtested
-tonight. **The power check tool does not handle options cards** (it knows fund and stock cards only), so its power
-below is the lab's own arithmetic, stated with its assumption. Building it means adding TLT to the options bot and a
-session the owner watches, both on his yes.
+**A draft, forward-only like O01, and the only one of the three that might pass, on a generous assumption.** The lab
+has no TLT option prices, so nothing can be backtested. **The power check tool does not handle options cards** (it
+knows fund and stock cards only), so its power below is the lab's own arithmetic, stated with its assumption. The
+lab's rules (CLAUDE.md, loop v2) ask for `qlab power` at 50% or more before any new card is registered, so this draft
+**cannot be registered as written**: it needs either a power check for options cards (a build) or the owner's explicit
+exception. Running it also needs TLT added to the options bot and a session the owner watches.
 
 ## Why this draft exists
 
 The newest cross-asset evidence says the option premium is **more reliable outside the S&P 500**: in 2006-2020 most
 of 20 futures markets carried a significant variance premium and the S&P 500 did not (Heston and Todorov). Treasuries
-have the strongest published number that survives costs: shorting Treasury variance had a Sharpe of almost two after
-costs and margin (Choi, Mueller and Vedolin). The lab's options bot sells only SPY puts. TLT options are among the most
+have the strongest published number that survives costs: shorting Treasury variance had a Sharpe of almost two, still
+highly significant after costs and margin (Choi, Mueller and Vedolin; read from the abstract, sample not seen). The lab's options bot sells only SPY puts. TLT options are among the most
 traded ETF options and settle in shares like SPY's, so O01's whole machinery carries over.
 
 ## Mechanism (as the sources give it)
@@ -76,7 +78,7 @@ delta-matched holder would not, but in a jump that is the whole gamma loss.
 
 O01's rules word for word, with three changes: the underlying is TLT; the put is sold at 15:45 on each standard
 monthly expiry session and expires at the next (PUT's calendar, O01's neighbour 3); and a $100,000 book holds as many
-contracts as its cash secures at the strike (a TLT contract needs about $9,000 to $10,000). Fees, fills at the bid and
+contracts as its cash secures at the strike (a contract needs the strike x 100 in cash). Fees, fills at the bid and
 the ask, the fail-closed list, the self-check and the fill check are O01's.
 
 ## The control (O01's)
@@ -90,21 +92,28 @@ the control's.
 - **Noise.** A monthly at-the-money put against a control re-set to its delta every session had a lead noise of 2.15%
   a year on SPY (the lab's put model, 1993-2021). On TLT, with the fund's own past volatility x 1.10 standing in for
   its implied volatility, the figure was 2.39%. The same stand-in overstated SPY's noise by about half (3.36% against
-  2.15%), so TLT's is probably about **1.5% to 2.4%** a year.
+  2.15%), so if the model's noise is right, TLT's is somewhere between **1.5% and 2.4%** a year. The 63% below does
+  not depend on it, because it assumes the ratio of premium to noise directly.
 - **Premium.** No study sizes the premium on TLT options themselves. The draft takes Choi, Mueller and Vedolin's
   Sharpe of almost two for short Treasury variance and **assumes a delta-hedged at-the-money put earns half of it**
   (an information ratio of 1.0), because a single option's hedged result is a noisier slice of the same variance bet.
-  That is the card writer's conversion, not a lab result.
-- **The chance of proof** (t of 2.84 at a checkpoint, ten looks): at an information ratio of 1.0, about **63%** by the
-  tenth year (t grows as the ratio x the square root of the years); at 0.75, about 32%; at 0.5, about 10%. So it passes
-  the 50% line only if the conversion holds. It is fragile, and says so.
-- For comparison, the same arithmetic gives O01 (weekly, SPY) 29% and O02 (one-session) about 1% by year ten at PUT's
-  long-run 2.4% a year.
+  That is the card writer's conversion, not a lab result. Two checks on it: the lab's model gives SPY's hedged monthly
+  put a ratio of about 0.88 over 1993-2021 (1.90% against 2.15%, the model's assumed premium, when the S&P premium was
+  large); and an unverified excerpt puts short fixed-income volatility at a Sharpe of about 0.5 (Fallon, Park and Yu
+  by asset class), half of which (0.25) would give about 2%.
+- **The chance of proof** (t of 2.84, looked at once in year ten; t grows as the ratio x the square root of the
+  years): at an information ratio of 1.0, about **63%**; at 0.75, about 32%; at 0.5, about 10%. Counting all ten yearly
+  checkpoints raises these a little (about 70%, 41% and 17%). It passes the 50% line only if the conversion holds. It
+  is fragile, and says so.
+- For comparison, at PUT's long-run alpha (2.4% a year, 1986-2018, before costs) and one look in year ten, the same
+  arithmetic gives O01 (weekly, SPY, t 2.84) 29% and O02 (one session, t 3.64, its own card's bar) about 1%; net of
+  their measured costs, about 15% and well under 1%.
 
 ## A faster way to the same answer (needs a purchase)
 
 Real end-of-day TLT and SPY option history would let the lab test this rule on 2007-2021 in weeks instead of ten
-years: on the arithmetic above, about 80% power over 15 years at an information ratio of 1.0. It needs a data purchase
+years: about 80% over 15 years at an information ratio of 1.0, counting only the t bar (G1, G3 and G9 would still
+apply to a backtest card). It needs a data purchase
 (for example ORATS from 2007, $99 a month plus $599 for history, or historicaloptiondata.com from 2002, full history
 from $1,150; prices from the vendors' pages, 12-19 note) and an options backtester the lab does not have yet. Both are
 the owner's decisions; licence terms differ by vendor (one bars use for training AI models; Cboe asks for a signed
@@ -118,7 +127,8 @@ is rational when the interest on the strike exceeds the put's remaining time val
 
 ## Why it may fail
 
-- The Sharpe of almost two is for variance swaps on Treasury futures over a sample that may end in 2010; TLT options,
+- The Sharpe of almost two is for variance swaps on Treasury futures, from an abstract, over a sample that may end in
+  2010; TLT options,
   the hedged single put and the years since may pay much less.
 - Rate spikes cluster with policy surprises (the 2013 taper tantrum; 2022, which the lab has not read).
 - No published record of a TLT put-writing strategy was found (Cboe's PTLT index exists, with no figures seen).
