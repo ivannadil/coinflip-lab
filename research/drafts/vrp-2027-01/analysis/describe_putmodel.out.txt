@@ -1,0 +1,52 @@
+window 1993-02-19 to 2021-12-31, 7271 sessions (nothing from 2022-01-01 on)
+
+== PUTMODEL_ATM (monthly ATM put, cash-secured): compound 7.82% a year; over T-bills 6.09% a year, volatility 12.86%, Sharpe 0.47; beta to SPY 0.62; alpha over a beta-matched SPY+bills mix 0.09% a year (residual volatility 5.42%, information ratio 0.02); daily skewness -0.59; worst fall -37.9% (2007-12-26 to 2008-11-20)
+
+== PUTMODEL_OTM5 (monthly put 5% below): compound 4.26% a year; over T-bills 2.33% a year, volatility 9.20%, Sharpe 0.25; beta to SPY 0.38; alpha over a beta-matched SPY+bills mix -1.29% a year (residual volatility 5.93%, information ratio -0.22); daily skewness -0.64; worst fall -28.2% (2018-12-03 to 2020-03-23)
+
+== PUTMODEL_SPREAD10 (ATM put, 10%-below wing bought): compound 6.28% a year; over T-bills 4.22% a year, volatility 8.90%, Sharpe 0.47; beta to SPY 0.40; alpha over a beta-matched SPY+bills mix 0.39% a year (residual volatility 4.87%, information ratio 0.08); daily skewness -0.69; worst fall -36.1% (2007-12-26 to 2009-03-09)
+
+== SPY itself, same window: over T-bills 9.64% a year, volatility 18.73%, Sharpe 0.51
+
+== Monthly cycles of PUTMODEL_ATM: 346; up 275 (79%), average up month +1.86%, average down month -3.88%
+   the worst 10 months (3% of months) hold 49% of all monthly losses:
+   2020-02-21 to 2020-03-20: put-write -29.9%, SPY -31.0%, VIX at sale 17.1
+   2008-09-19 to 2008-10-17: put-write -22.0%, SPY -24.9%, VIX at sale 32.1
+   2001-08-17 to 2001-09-21: put-write -14.0%, SPY -16.4%, VIX at sale 23.8
+   2011-07-15 to 2011-08-19: put-write -12.4%, SPY -14.5%, VIX at sale 19.5
+   2002-06-21 to 2002-07-19: put-write -12.1%, SPY -14.7%, VIX at sale 27.2
+   2018-11-16 to 2018-12-21: put-write -10.0%, SPY -11.6%, VIX at sale 18.1
+   2001-02-16 to 2001-03-16: put-write -9.5%, SPY -11.6%, VIX at sale 22.1
+   2007-12-21 to 2008-01-18: put-write -9.0%, SPY -10.8%, VIX at sale 18.5
+   2002-05-17 to 2002-06-21: put-write -8.5%, SPY -10.2%, VIX at sale 17.7
+   2008-10-17 to 2008-11-21: put-write -7.3%, SPY -14.7%, VIX at sale 70.3
+
+== Worst days of PUTMODEL_ATM:
+   2020-03-16: put-write -10.71%, SPY -10.94%, VIX 82.69
+   2008-10-15: put-write -9.48%, SPY -9.84%, VIX 69.25
+   2020-03-12: put-write -9.37%, SPY -9.57%, VIX 75.47
+   2020-03-09: put-write -7.52%, SPY -7.81%, VIX 54.46
+   2008-11-20: put-write -6.84%, SPY -7.42%, VIX 80.86
+   2008-10-09: put-write -6.72%, SPY -6.98%, VIX 63.92
+   2008-09-29: put-write -6.48%, SPY -7.84%, VIX 46.72
+   2011-08-08: put-write -6.29%, SPY -6.51%, VIX 48.0
+
+== SPY overnight gaps (open against previous close), 7270 nights: 72 gaps of -2% or worse, 19 of -3% or worse
+   2020-03-16: opened -10.45%
+   2008-10-24: opened -8.32%
+   2001-09-17: opened -8.22%
+   2020-03-09: opened -7.45%
+   2020-03-12: opened -6.69%
+   2020-03-18: opened -6.55%
+
+== The model's ATM volatility (VIX / 1.15) against SPY's next-21-session realized volatility, 346 months: average gap +1.64 vol points; positive in 75% of months; raw VIX minus realized +4.21 points
+   2020-02-27: VIX 39.2, realized next month 89.3, gap -55.3
+   2008-09-22: VIX 33.9, realized next month 81.0, gap -51.6
+   2011-07-22: VIX 17.5, realized next month 43.0, gap -27.7
+   2008-10-21: VIX 53.1, realized next month 70.3, gap -24.1
+   1997-10-14: VIX 20.0, realized next month 38.2, gap -20.8
+
+== PUTMODEL_ATM over T-bills by era:
+   1993-2002: +4.92% a year, Sharpe 0.42, beta 0.57, alpha +1.35% a year
+   2003-2012: +5.73% a year, Sharpe 0.40, beta 0.64, alpha +1.07% a year
+   2013-2021: +7.79% a year, Sharpe 0.65, beta 0.66, alpha -2.79% a year

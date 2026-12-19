@@ -1,0 +1,10 @@
+Monthly ATM put, cash-secured, against a control re-set to its delta every session (cycle leads), to 2021:
+  SPY (VIX model)    from 1993-03-19 (28.7 y, 345 cycles): noise 2.15% a year; premium sold 1.91% of strike a month; worst cycle 2020-02-21 lead -5.05%; power for t 2.84 within 10 years at a 2.4% / 1.2% premium: 76% / 14%
+  SPY (proxy)        from 1993-03-19 (28.7 y, 345 cycles): noise 3.36% a year; premium sold 1.98% of strike a month; worst cycle 2020-02-21 lead -5.75%; power for t 2.84 within 10 years at a 2.4% / 1.2% premium: 28% / 4%
+  QQQ (proxy)        from 1999-04-16 (22.7 y, 272 cycles): noise 4.49% a year; premium sold 2.88% of strike a month; worst cycle 1999-12-17 lead -5.98%; power for t 2.84 within 10 years at a 2.4% / 1.2% premium: 13% / 2%
+  IWM (proxy)        from 2000-07-21 (21.4 y, 257 cycles): noise 3.73% a year; premium sold 2.66% of strike a month; worst cycle 2020-02-21 lead -6.75%; power for t 2.84 within 10 years at a 2.4% / 1.2% premium: 21% / 3%
+  TLT (proxy)        from 2002-09-20 (19.2 y, 231 cycles): noise 2.39% a year; premium sold 1.68% of strike a month; worst cycle 2020-02-21 lead -5.71%; power for t 2.84 within 10 years at a 2.4% / 1.2% premium: 63% / 11%
+  GLD (proxy)        from 2005-01-21 (16.9 y, 203 cycles): noise 3.00% a year; premium sold 2.05% of strike a month; worst cycle 2008-08-15 lead -5.56%; power for t 2.84 within 10 years at a 2.4% / 1.2% premium: 38% / 6%
+  EEM (proxy)        from 2003-05-16 (18.6 y, 223 cycles): noise 4.54% a year; premium sold 3.02% of strike a month; worst cycle 2008-09-19 lead -3.56%; power for t 2.84 within 10 years at a 2.4% / 1.2% premium: 12% / 2%
+  XLE (proxy)        from 1999-02-19 (22.8 y, 274 cycles): noise 4.90% a year; premium sold 3.23% of strike a month; worst cycle 2020-02-21 lead -11.07%; power for t 2.84 within 10 years at a 2.4% / 1.2% premium: 10% / 2%
+  HYG (proxy)        from 2007-05-18 (14.6 y, 175 cycles): noise 2.49% a year; premium sold 1.25% of strike a month; worst cycle 2020-02-21 lead -2.55%; power for t 2.84 within 10 years at a 2.4% / 1.2% premium: 58% / 9%
