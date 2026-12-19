@@ -22,3 +22,16 @@ refused:
   p_g9: 0.37
   reason: p_all 0.21 is below the threshold 0.50; G1 holds (median 107 trades over 28.9 years) (200 simulations, seed 0)
   code_sha: fb37915-dirty
+- date: '2026-12-18'
+  card: research/drafts/vrp-2027-01/J2-vix-high-put-write-model.md
+  title: Sell the monthly at-the-money SPY put (modelled from SPY and VIX) only in cycles that begin while VIX is above its
+    one-year median
+  family: volatility_risk_premium
+  edge_annual: 0.009000000000000001
+  p_all: 0.13
+  p_g2: 0.995
+  p_g3: 0.18
+  p_g9: 0.195
+  reason: p_all 0.13 is below the threshold 0.50; G1 fails (median 48 trades over 28.9 years; it needs 60 trades and 10 years)
+    (200 simulations, seed 0)
+  code_sha: b6ac38e-dirty

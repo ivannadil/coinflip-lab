@@ -242,3 +242,5 @@ from . import stack3  # noqa: E402,F401
 
 # Slate 5 (the 2026-12-19 sprint's power checks) registers its classes the same way.
 from . import slate5  # noqa: E402,F401
+# The overnight options research of 2026-12-19 (draft J2's power check) registers vix_high_put_write the same way.
+from . import vrp_drafts  # noqa: E402,F401
