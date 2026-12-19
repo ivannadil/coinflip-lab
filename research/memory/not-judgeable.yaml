@@ -1,1 +1,24 @@
-refused: []
+refused:
+- date: '2026-12-19'
+  card: research/drafts/slate-5/H045-treasury-middle-maturity.md
+  title: Hold the middle-ranked of SHY, IEF and TLT by six-month return, re-ranked at the end of June and December
+  family: trend_following
+  edge_annual: 0.009399999999999999
+  p_all: 0.06
+  p_g2: 0.74
+  p_g3: 0.13
+  p_g9: 0.22
+  reason: p_all 0.06 is below the threshold 0.50; G1 fails (median 16 trades over 19.4 years; it needs 60 trades and 10 years)
+    (200 simulations, seed 0)
+  code_sha: fb37915-dirty
+- date: '2026-12-19'
+  card: research/drafts/slate-5/H046-fomc-bad-news-drift.md
+  title: Own SPY for 20 sessions after a scheduled FOMC decision day on which SPY fell
+  family: post_announcement_drift
+  edge_annual: 0.025
+  p_all: 0.21
+  p_g2: 0.785
+  p_g3: 0.25
+  p_g9: 0.37
+  reason: p_all 0.21 is below the threshold 0.50; G1 holds (median 107 trades over 28.9 years) (200 simulations, seed 0)
+  code_sha: fb37915-dirty

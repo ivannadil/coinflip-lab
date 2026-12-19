@@ -239,3 +239,6 @@ from . import stack1  # noqa: E402,F401
 from . import stack2  # noqa: E402,F401
 # Stack 3 (card H044) registers halloween_funds the same way.
 from . import stack3  # noqa: E402,F401
+
+# Slate 5 (the 2026-12-19 sprint's power checks) registers its classes the same way.
+from . import slate5  # noqa: E402,F401

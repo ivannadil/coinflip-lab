@@ -1269,3 +1269,40 @@ ledger stays at 236 counted trials, 8 looks).
   5 expected failures, in 71 minutes). Its only warnings are the same 7 number warnings from an older H043 test.
 - **Pushed** on his "Yes, push" (about 17:45 Pacific; `research/drafts/loop-v2/APPROVED.md`): main from 3a4e9f3 as a
   fast-forward, with the loop audit, the build, its tests and this note. The `loop-v2` branches stay local.
+
+## 2026-12-19: weekly sprint (the first under loop v2); no card run; two ideas refused by the power check
+
+- **Run.** Scheduled, unattended, Saturday from about 10:00 Pacific. Preflight: market closed (next session 12-21), no
+  `var/SPRINT_RUNNING`, last write-up 2026-12-11 (eight days), tree clean. `var/SPRINT_RUNNING` written at the start.
+  Not the first Saturday of the month: no monthly review.
+- **Checks.** Data refresh: every series usable except T10Y3M, which the quality check always marks BAD (a spread
+  goes negative) and which `data refresh` does not update (known). Bank check passed; no incident waited.
+- **Live week.** Critic `research/reviews/review-2026-12-19.md`. Fund bots flat; D09 15 of 15 clean, paper book =
+  shadow book 5 of 5, +0.77% vs control +3.38% (48th percentile of its range), live twins p 0.97; options bot 10 of 10
+  clean, O01 lead -0.28% (1 cycle), O02 -0.29% (9); stack bot 3 sessions, -0.14% vs -0.11%.
+- **H004's flag answered (lesson, 12-19).** Of +6.10% over 19 sessions, +4.97% is the night segment Fri 11-20 close to
+  Mon 11-23 open, dated 11-23, which began before the promotion (2026-11-22 01:34 UTC). The rest is about +1.1%, inside
+  -2.3% to +3.4%. `qlab.research.monitor.check_bot` counts sessions dated after the promotion day, night included. Fix
+  entry B038 (open). Last week's "the rally, not a bug" was only half right.
+- **Options bot dividend.** SPY ex-dividend 12-18, $2.337 (Alpaca: $2.34). At CLOSE_BOOK the daily file had the 12-18
+  row with dividend 0, which the bot reads as no dividend for good; the refreshed file now shows 2.337 but nothing looks
+  again; the ledger has no dividend event. Controls short about $100 each. Fix entry B039 (open). It is build lesson 13
+  in a new form (a row that exists but is not yet complete).
+- **Bank.** B038, B039 with strict-xfail regression tests in `tests/test_bank_open_fixes.py` (both fail today for the
+  stated reason, checked with --runxfail). W001-W004 at 15 sessions; W003's source re-checked (latest commit still
+  a2430f2 of 2026-09-07); W005 at 10 sessions: 95 fill checks, 84 pass, 7 fail, 4 unchecked; 6 of the 7 this week, all
+  fills better than every trade (12-16 buy-backs at $0.02; four neighbour sales on 12-18). Not banked: O01.n4's stop of
+  12-15 ($16.60 buy-back of an $8.20 sale) appears in no message (decisions messages list baselines only).
+- **Reading.** `research/papers/2026-12-19-new-evidence-on-live-effects.md` (H004 CONTESTED, H007 ALIVE low confidence,
+  short-dated ATM puts CONTESTED) and `2026-12-19-post-publication-sizes-for-fund-candidates.md` (Treasury maturity
+  rotation +0.94%/yr walk-forward; lead-lag none after 2010; drift after releases none, FOMC bad-news stocks 2.5%/yr).
+- **Power checks (200 sims, seed 0, made-up prices only).** Draft S5 cards in `research/drafts/slate-5/` (draft labels
+  H045, H046; no card committed or registered), classes in `qlab/strategies/slate5.py` with leak tests
+  (`tests/test_slate5_drafts.py`, 7 passed):
+  - Treasury middle maturity (trend_following), edge 0.94%/yr: p_all 0.06 (G2 0.74, G3 0.13, G9 0.22); G1 fails
+    (16 trades in 19.4 years). Refused, not-judgeable entry 1.
+  - SPY 20 sessions after an FOMC day SPY fell (post_announcement_drift), edge 2.5%/yr taken whole as timing edge:
+    p_all 0.21 (G2 0.785, G3 0.25, G9 0.37). Refused, entry 2.
+  Memory checked before drafting: H022, H039, H007, H024, H027, H035; H005, H006, H023, H013.
+- **Ledger.** Unchanged: no trial, no lockbox look. Cards this week: 0 of 6.
+- **Tests.** Full suite on the final code: 5027 passed, 4 skipped, 7 xfailed (1:05:36) (the result is recorded there and in the commit).

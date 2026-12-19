@@ -116,3 +116,15 @@ lessons:
       tell from a lucky six-month window in 20 seasons. G9 asks a t near 3 on a rule''s own excess return: on the
       lab''s five years of stock data that is a Sharpe of 1.3 to 1.7, which no long-only stock rule can be expected
       to show.'
+  - id: h004_month_end_rebalancing_flow_v1
+    date: '2026-12-19'
+    source: 'weekly sprint 2026-12-19: qlab.research.monitor.check_bot replayed; res.W and res.X for 11-20 to 11-23;
+      data/cache/daily/SPY.csv.gz'
+    text: 'Answer: not a bug in the rule and not mainly luck in its live trading; a window boundary in the monitor.
+      Of the +6.10% over 19 sessions, +4.97% is the night segment from the close of Fri 2026-11-20 to the open of
+      Mon 11-23 (SPY 689.81 to 724.33), dated 11-23 and so counted as live, but it began before the bot was promoted
+      (2026-11-22 01:34 UTC, Saturday 11-21 Pacific): no live bot could have bought at that close. The rest of the
+      window (day of 11-23 to 12-18) is about +1.1%, inside its range of -2.3% to +3.4%. The figure has not moved
+      since 12-11 (flat since 12-01). The engine''s positions match the card (SPY held over the last five sessions
+      of November after stocks lagged bonds). Fix-lane entry B038 proposes the monitor count only segments that start
+      after promotion; a live-reading change, for the owner.'

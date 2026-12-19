@@ -472,6 +472,50 @@ entries:
       follow some other decision that fails closed, such as an Alpaca outage. No comparison reads a reason (parity P1
       to P9, the replay equivalence and CHECK compare weights, picks, prices and money; replay --compare runs the same
       code twice).'
+  - id: B038
+    lane: fix
+    opened: '2026-12-19'
+    source: the weekly sprint's answer to the critic's flag on h004_month_end_rebalancing_flow_v1 (raised 12-04, 12-11
+      and 12-19; research/memory/lessons.yaml), replaying qlab.research.monitor.check_bot
+    what_went_wrong: 'The monitor (and the critic, which reads it) counts as "since promotion" every session dated after
+      the promotion day, and a session''s daily return includes its night segment, which starts at the previous close.
+      H004 was promoted 2026-11-22 01:34 UTC (Saturday 11-21 Pacific), so its first live session, Monday 11-23, carried
+      the night from the close of Friday 11-20, before promotion. The rule held SPY that night (+4.97%), so the live
+      record shows +6.10% over 19 sessions, above the 95th percentile of its history, when the part a live bot could
+      have earned is about +1.1%, inside its range. The flag has been raised three weeks running for this reason.'
+    one_change: check_bot counts the live window from the first segment that starts after the promotion time (the
+      night of the first session only if the promotion came before the previous close), for the realised return, the
+      band and the twins alike. No rule, fill, kill level or gate changes; only what the monitor and the critic say.
+    touches: [code:qlab/research/monitor.py]
+    test: tests/test_bank_open_fixes.py::test_the_monitor_does_not_count_a_night_that_began_before_the_promotion
+    status: open
+    note: 'The monitor is how the live side is read (qlab monitor, qlab critic, the daily report), so the sprint does not
+      change it; for a session the owner watches. It also matters at the checkpoints of 2027-11 (H004, H007), which
+      judge the live record. H007 and the controls held nothing that night (their first night segments are 0), so only
+      H004''s figure moves.'
+  - id: B039
+    lane: fix
+    opened: '2026-12-19'
+    source: 'the weekly sprint''s reading of the options bot''s alerts (the WARNING of 2026-12-18 that two sources
+      differ on SPY''s dividend) and its ledger (var/optionsbot/state.db, read only)'
+    what_went_wrong: 'SPY went ex-dividend on Friday 2026-12-18 ($2.337 a share; Alpaca''s corporate actions said
+      $2.34). At that day''s CLOSE_BOOK the lab''s daily SPY file already had a row for 12-18 but its dividend column
+      still read 0 (the source posts the bar before the dividend), and the documented rule "a session the file has
+      with no dividend is 0 for good" (docs/OPTIONS-BOT.md) booked nothing. The file refreshed on 12-19 shows 2.337,
+      but no later phase looks again. The ledger has no dividend event at all. Every control that held SPY at the
+      12-17 close (O01.control about 45 shares, O02.control about 44, and the neighbours'' controls) is short its
+      dividend, about $100 on $100,000 (0.1%), so each put book''s lead over its control reads about that much too
+      high, for good. The alert fired, as designed, but nothing corrects it.'
+    one_change: When Alpaca's guess is non-zero and the file reads 0 on an ex-date, the dividend stays unknown (as when
+      the file has no row) until the file shows a non-zero amount or a set number of sessions pass; then it is booked as
+      of its ex-date by the existing late-booking path (_resolve_dividends). The 12-18 dividend is then booked late
+      once, with its alert. No decision, fill or kill rule changes.
+    touches: [code:qlab/optionsbot/bot.py]
+    test: tests/test_bank_open_fixes.py::test_a_dividend_the_file_first_shows_as_zero_is_booked_once_it_appears
+    status: open
+    note: 'Live code, for a session the owner watches. The fund bots and D09 read dividends their own ways and were
+      not checked for the same timing here; worth one look in that session. Until it is fixed, read O01 and O02''s
+      leads as about 0.1 point too high from 12-18 on.'
   # ------------------------------------------------------------------------------------------------ watch
   - id: W001
     lane: watch
@@ -480,9 +524,9 @@ entries:
     observed: Small differences between live and stored prices change the day's picks on 2.5% to 11% of days (1 to 5
       bp of noise, re-run on 2016-21).
     status: watching
-    sessions: 10
-    checked: '2026-12-11: ten live sessions (11-30 to 12-11), no check:data_revised incident; all ten self-checks
-      matched (12-07 to 12-11: no bars revised)'
+    sessions: 15
+    checked: '2026-12-19: fifteen live sessions (11-30 to 12-18), no check:data_revised incident (qlab bank incidents:
+      none waiting); the self-checks of 12-14 to 12-18 all matched. 2026-12-11: ten sessions, all matched'
     note: Measured from now on by the nightly self-check (incidents "check:data_revised"). It moves to the rule lane
       only if it holds over 60 live sessions.
   - id: W002
@@ -491,8 +535,9 @@ entries:
     source: the D09 red-team memo, L4
     observed: The live decision has to finish by 15:50 New York time to fit a real closing-auction order.
     status: watching
-    sessions: 10
-    checked: '2026-12-11: ten sessions; this week''s decisions finished at 15:47:31 to 15:49:07 New York (12-09 the
+    sessions: 15
+    checked: '2026-12-19: fifteen sessions; the decisions of 12-14 to 12-18 finished at 15:47:43 to 15:49:08 New York
+      (var/logs/stockbot.log; 12-15 the latest, 12-17 the slowest run at 39.8 s); none late. 2026-12-11: ten sessions; this week''s decisions finished at 15:47:31 to 15:49:07 New York (12-09 the
       latest), and 12-01 at 15:49:10 is still the closest to 15:50; none late'
     note: Each decision's finish time is logged; a decision after 15:50 makes the session not clean.
   - id: W003
@@ -501,8 +546,10 @@ entries:
     source: the D09 red-team memo, L5
     observed: The S&P 500 member list ends 2026-08-18, so December's and later universes are ranked from it.
     status: watching
-    sessions: 10
-    checked: '2026-12-11: unchanged; the list still ends 2026-08-18 and the source was not re-checked this sprint (no
+    sessions: 15
+    checked: '2026-12-19: unchanged in data/reference/sp500. The source re-checked on GitHub''s commits page: its
+      latest commit is still a2430f2 of 2026-09-07, so there is still nothing newer to download before the 12-31 REFRESH.
+      2026-12-11: unchanged; the list still ends 2026-08-18 and the source was not re-checked this sprint (no
       GitHub tool on this machine). 2026-12-04 evening: the owner said "Yes, refresh it", but the source has nothing newer (fja05680/sp500 latest commit is still a2430f2 of 2026-09-07, the one already in data/reference/sp500; same 5,530,907 bytes), so nothing was downloaded. Wikipedia''s constituents table shows at least three members added since 2026-08-18 (BE 2026-09-21, VYLR 2026-10-01, TWLO 2026-10-06); its changes table was not read in full.'
     note: 'Matters at the 2026-12-31 REFRESH, which ranks January from the list''s last row. Before then, re-check the source for a commit after a2430f2; the owner''s yes of 2026-12-04 covers downloading that same file. Do not swap components.csv in place: a member that left after 2026-08-18 would change key (TICKER to TICKER_<date>), which breaks the frozen research files (top200.csv, ranks201-400.csv, the data fingerprint) and any live key still held. A refresh needs a live-only layer with tests and a dry run of the month-end ranking. Another source (Wikipedia changes, the SPY holdings file) needs a new yes.'
   - id: W004
@@ -512,8 +559,10 @@ entries:
     observed: In every stretch, D09's edge over its twins sat in one year, a few months, a handful of stocks and one
       sector.
     status: watching
-    sessions: 10
-    checked: '2026-12-11: ten sessions, live test against 500 twins better than 13% of them (p 0.87); the book -3.80%
+    sessions: 15
+    checked: '2026-12-19: fifteen sessions, live test against 500 twins better than 3% of them (p 0.97); the paper
+      book $10,098.66 against its control''s $10,360.32; the critic puts D09 at the 48th percentile of its backtest
+      range (+0.77% vs control +3.38%). Still far too few to say anything. 2026-12-11: ten sessions, live test against 500 twins better than 13% of them (p 0.87); the book -3.80%
       against its control''s -2.39%, most of it the market''s fall on 12-10; far too few to say whether the edge is
       lumpy'
     note: The weekly live test against 500 twins shows whether the live edge is spread out or lumpy. No change is made
@@ -529,7 +578,14 @@ entries:
       seconds for the contracts traded, none stamped after the decision moment. The free trades read at the decision
       were about 15 minutes old, as Alpaca documents.'
     status: watching
-    sessions: 5
+    sessions: 10
+    checked: '2026-12-19: ten sessions, 95 option fills checked in all (fill_checks, read only): 84 passed, 7 failed,
+      4 unchecked. The baselines O01 and O02: 20 passed, 1 failed, 1 unchecked (kill rule X flags above 10 failed in
+      100). Week two had 6 of the 7 failures, all fills better than every real trade in the window: 12-16 O02 and
+      O02.n4 bought back at $0.02 when 682 trades ran $0.03 to $0.06; 12-18 (quarterly expiry and SPY''s ex-dividend
+      day) four sales above every trade (O01.n3 $10.10 vs $9.87 to $10.06; O01.n1 $1.01 vs $0.93 to $0.99; O01.n2
+      $0.23 vs $0.19 to $0.20; O02.n2 $0.22 vs $0.17 to $0.21), on only 6 to 43 trades. Still gross-error only; the
+      count is rising, so it is worth reading at 20 sessions whether the free quotes run rich near expiry days.'
     note: Kill rule X (baselines only) flags above 10 failed checks in the latest 100. The fill check is one-sided by
       design (it catches fills that are too good, never too bad) and the free quotes are altered, so this measures
       only gross errors. Nothing changes from five sessions.

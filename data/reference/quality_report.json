@@ -1,26 +1,53 @@
 {
+ "BWX": {
+  "name": "BWX",
+  "rows": 4823,
+  "first": "2007-10-11",
+  "last": "2026-12-11",
+  "hard_failures": [],
+  "warnings": [],
+  "ok": true
+ },
+ "DBA": {
+  "name": "DBA",
+  "rows": 5016,
+  "first": "2007-01-05",
+  "last": "2026-12-11",
+  "hard_failures": [],
+  "warnings": [],
+  "ok": true
+ },
  "DIA": {
   "name": "DIA",
-  "rows": 7270,
+  "rows": 7275,
   "first": "1998-01-20",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
  "EEM": {
   "name": "EEM",
-  "rows": 5955,
+  "rows": 5960,
   "first": "2003-04-14",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
  "EFA": {
   "name": "EFA",
-  "rows": 6361,
+  "rows": 6366,
   "first": "2001-08-27",
+  "last": "2026-12-18",
+  "hard_failures": [],
+  "warnings": [],
+  "ok": true
+ },
+ "FXY": {
+  "name": "FXY",
+  "rows": 4990,
+  "first": "2007-02-13",
   "last": "2026-12-11",
   "hard_failures": [],
   "warnings": [],
@@ -28,71 +55,128 @@
  },
  "GLD": {
   "name": "GLD",
-  "rows": 5551,
+  "rows": 5556,
   "first": "2004-11-18",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
  "HYG": {
   "name": "HYG",
-  "rows": 4951,
+  "rows": 4956,
   "first": "2007-04-11",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
  "IEF": {
   "name": "IEF",
-  "rows": 6133,
+  "rows": 6138,
   "first": "2002-07-30",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
  "IWM": {
   "name": "IWM",
-  "rows": 6676,
+  "rows": 6681,
   "first": "2000-05-26",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
  "LQD": {
   "name": "LQD",
-  "rows": 6133,
+  "rows": 6138,
   "first": "2002-07-30",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
+ "PUTMODEL_ATM": {
+  "name": "PUTMODEL_ATM",
+  "rows": 8512,
+  "first": "1993-02-19",
+  "last": "2026-12-11",
+  "hard_failures": [],
+  "warnings": [
+   "8512 zero-volume bars"
+  ],
+  "ok": true
+ },
+ "PUTMODEL_OTM5": {
+  "name": "PUTMODEL_OTM5",
+  "rows": 8512,
+  "first": "1993-02-19",
+  "last": "2026-12-11",
+  "hard_failures": [],
+  "warnings": [
+   "8512 zero-volume bars"
+  ],
+  "ok": true
+ },
+ "PUTMODEL_SPREAD10": {
+  "name": "PUTMODEL_SPREAD10",
+  "rows": 8512,
+  "first": "1993-02-19",
+  "last": "2026-12-11",
+  "hard_failures": [],
+  "warnings": [
+   "8512 zero-volume bars"
+  ],
+  "ok": true
+ },
  "QQQ": {
   "name": "QQQ",
-  "rows": 6984,
+  "rows": 6989,
   "first": "1999-03-10",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
  "SHY": {
   "name": "SHY",
-  "rows": 6133,
+  "rows": 6138,
   "first": "2002-07-30",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
  "SPY": {
   "name": "SPY",
-  "rows": 8526,
+  "rows": 8531,
   "first": "1993-01-29",
+  "last": "2026-12-18",
+  "hard_failures": [],
+  "warnings": [],
+  "ok": true
+ },
+ "T10Y3M": {
+  "name": "T10Y3M",
+  "rows": 9305,
+  "first": "1990-01-02",
+  "last": "2026-12-11",
+  "hard_failures": [
+   "1143 bars with non-positive prices"
+  ],
+  "warnings": [
+   "1125 bars with open/close outside high-low",
+   "611 daily moves over 25% (first 1990-01-04)",
+   "9305 zero-volume bars"
+  ],
+  "ok": false
+ },
+ "TIP": {
+  "name": "TIP",
+  "rows": 5791,
+  "first": "2003-12-05",
   "last": "2026-12-11",
   "hard_failures": [],
   "warnings": [],
@@ -100,18 +184,41 @@
  },
  "TLT": {
   "name": "TLT",
-  "rows": 6133,
+  "rows": 6138,
   "first": "2002-07-30",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
+ "USO": {
+  "name": "USO",
+  "rows": 5202,
+  "first": "2006-04-10",
+  "last": "2026-12-11",
+  "hard_failures": [],
+  "warnings": [
+   "2 daily moves over 25% (first 2020-03-09)"
+  ],
+  "ok": true
+ },
+ "UUP": {
+  "name": "UUP",
+  "rows": 4979,
+  "first": "2007-03-01",
+  "last": "2026-12-11",
+  "hard_failures": [],
+  "warnings": [
+   "6 bars with high == low",
+   "1 zero-volume bars"
+  ],
+  "ok": true
+ },
  "VIX": {
   "name": "VIX",
-  "rows": 9335,
+  "rows": 9341,
   "first": "1990-01-02",
-  "last": "2026-12-10",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [
    "35 rows on days the exchange was closed (latest 2026-11-26); research panels drop them",
@@ -122,36 +229,36 @@
  },
  "XLB": {
   "name": "XLB",
-  "rows": 7036,
+  "rows": 7041,
   "first": "1998-12-22",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
  "XLE": {
   "name": "XLE",
-  "rows": 7036,
+  "rows": 7041,
   "first": "1998-12-22",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
  "XLF": {
   "name": "XLF",
-  "rows": 7036,
+  "rows": 7041,
   "first": "1998-12-22",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
  "XLI": {
   "name": "XLI",
-  "rows": 7036,
+  "rows": 7041,
   "first": "1998-12-22",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [
    "1 zero-volume bars"
@@ -160,54 +267,54 @@
  },
  "XLK": {
   "name": "XLK",
-  "rows": 7036,
+  "rows": 7041,
   "first": "1998-12-22",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
  "XLP": {
   "name": "XLP",
-  "rows": 7036,
+  "rows": 7041,
   "first": "1998-12-22",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
  "XLU": {
   "name": "XLU",
-  "rows": 7036,
+  "rows": 7041,
   "first": "1998-12-22",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
  "XLV": {
   "name": "XLV",
-  "rows": 7036,
+  "rows": 7041,
   "first": "1998-12-22",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
  "XLY": {
   "name": "XLY",
-  "rows": 7036,
+  "rows": 7041,
   "first": "1998-12-22",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true
  },
  "^IRX": {
   "name": "^IRX",
-  "rows": 9274,
+  "rows": 9279,
   "first": "1990-01-02",
-  "last": "2026-12-11",
+  "last": "2026-12-18",
   "hard_failures": [],
   "warnings": [],
   "ok": true

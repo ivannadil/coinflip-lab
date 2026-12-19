@@ -1,6 +1,14 @@
 # Project status
 
-Last updated: 2026-12-16, about 17:45 Pacific, by the parent session. **Loop v2 is built and merged, on the owner's
+Last updated: 2026-12-19, by the weekly research sprint (scheduled, unattended; write-up `reports/weekly/2026-12-19.md`).
+**The first sprint under loop v2 ran no card: the power check refused both ideas the reading produced** (Treasury
+middle-maturity rotation, p_all 0.06; SPY after FOMC days it fell, p_all 0.21), so the ledger is unchanged and both are
+in `research/memory/not-judgeable.yaml`. **The critic's H004 flag is answered**: about 5 of its +6.1 points are a night
+that began before its promotion, which the monitor counts (bank B038, open). **The options bot never booked SPY's
+dividend of 12-18** (B039, open). Nothing live was changed, promoted or pushed. Tests: full suite on the final code 5027 passed, 4 skipped, 7 xfailed (1:05:36). See
+"2026-12-19" in `RESEARCH_LOG.md`.
+
+Before that: 2026-12-16, about 17:45 Pacific, by the parent session. **Loop v2 is built and merged, on the owner's
 "No, do it tonight after it is done" (`research/drafts/loop-v2/APPROVED.md`). No gate changed, no card was run, no
 rejected card was reopened, and no bot, config or scheduled task was changed.** The Saturday sprint of 12-19 meets it
 through `prompts/weekly-research.md`:
@@ -712,6 +720,13 @@ On the owner's request of 2026-12-12 ("BUILD IT AS A REAL SHADOW BOT, WHATEVER T
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
+00j. **From the sprint of 2026-12-19** (details in `reports/weekly/2026-12-19.md`):
+    - **B038** (the monitor counts a first night that began before a bot's promotion; H004's +6.10% is about +1.1%
+      without it) and **B039** (the options bot booked SPY's $2.337 dividend of 12-18 as 0: the file's row existed with
+      the dividend still blank): live-side fixes for a session you watch; strict-xfail regression tests are in the suite.
+    - Optional: a message line when an options neighbour buys back or stops (O01.n4, your exit rule, stopped on 12-15
+      at $16.60 after an $8.20 sale, and no message said so).
+    - Data remains the lever (00d): two more ideas were too small for the lab's data at their published sizes.
 00i. ~~The loop plan (2026-12-16)~~ Done the same evening, on his "No, do it tonight after it is done": built,
     tested blind, reviewed, merged and pushed (on his "Yes, push"), with his numbers (50%, two cards a family a
     month). See the top. Still his:
