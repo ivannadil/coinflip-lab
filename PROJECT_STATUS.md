@@ -1,6 +1,18 @@
 # Project status
 
-Last updated: 2026-12-19, by the weekly research sprint (scheduled, unattended; write-up `reports/weekly/2026-12-19.md`).
+Last updated: 2026-12-19, in the afternoon, by the parent session. **The overnight options research (branch
+`vrp-research`) is merged into main, on the owner's "Yes, merge it"; it registered nothing and ran no trial.** It adds
+three drafts in `research/drafts/vrp-2027-01/` (the record and the owner's list are in its `README.md`): J1, half-size
+short VIX futures in contango (no data to check it; not recommended); J2, the modelled monthly SPY put only while VIX
+is above its one-year median (refused by `qlab power`, p_all 0.11; `research/memory/not-judgeable.yaml` entry 3); J3,
+a monthly TLT put against its delta control, forward like O01 (cannot be registered as written: `qlab power` has no
+options path). Also the scout's note `research/papers/2026-12-19-option-premium-underlyings-calls-vix-futures.md`
+and J2's rule `qlab/strategies/vrp_drafts.py` (no bot uses it). Rebased onto the sprint's commit, then the full
+suite: 5,027 passed, 4 skipped, 7 xfailed (63 min). Merged as a fast-forward with the bots' locks held;
+nothing pushed. Still for the owner: J3's path, J1's data, registering anything in January, the Cboe licence question,
+any push. See "2026-12-19 (afternoon)" in `RESEARCH_LOG.md`.
+
+Before that: 2026-12-19, by the weekly research sprint (scheduled, unattended; write-up `reports/weekly/2026-12-19.md`).
 **The first sprint under loop v2 ran no card: the power check refused both ideas the reading produced** (Treasury
 middle-maturity rotation, p_all 0.06; SPY after FOMC days it fell, p_all 0.21), so the ledger is unchanged and both are
 in `research/memory/not-judgeable.yaml`. **The critic's H004 flag is answered**: about 5 of its +6.1 points are a night

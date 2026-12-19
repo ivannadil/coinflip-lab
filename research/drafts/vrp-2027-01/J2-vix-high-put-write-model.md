@@ -46,7 +46,7 @@ power:
 ## Status, first
 
 **A draft, not a card, and refused.** It is not in `research/hypotheses/` and not in the ledger, and no return of its
-rule has been computed. Its rule exists in code (`qlab/strategies/vrp_drafts.py`, branch `vrp-research` only) so that
+rule has been computed. Its rule exists in code (`qlab/strategies/vrp_drafts.py`, no bot uses it) so that
 the power check could run it on made-up prices, as loop v2 asks before any card.
 
 - **G1 fails on the real data, at any edge.** G1 counts runs of holding, not switches. On the real VIX before 2022 the
@@ -56,9 +56,10 @@ the power check could run it on made-up prices, as loop v2 asks before any card.
 - **And the chance of passing G2, G3 and G9 together is 11%** at the published reading of 0.7% a year over the twins
   (2026-12-19; 200 simulations, seed 0; the family's 5 trials in the ledger plus this draft's 5): G3 16%, G9 18%.
 
-**Not judgeable, and no edge would change it.** It is recorded in `research/memory/not-judgeable.yaml` on this branch
-(entry 1, on committed code), never in the ledger. An earlier run that night used an even-spacing reading of 0.9% a
-year (p_all 0.13) on uncommitted code; it was replaced by this one before anything was merged.
+**Not judgeable, and no edge would change it.** It is recorded in `research/memory/not-judgeable.yaml` (entry 3,
+after the 12-19 sprint's two; on committed code 7307014, which is 3d8faf6 after the rebase), never in the ledger. An
+earlier run that night used an even-spacing reading of 0.9% a year (p_all 0.13) on uncommitted code; it was replaced
+by this one before anything was merged.
 
 ## Why this draft exists
 

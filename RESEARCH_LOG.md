@@ -1326,3 +1326,27 @@ ledger stays at 236 counted trials, 8 looks).
   Memory checked before drafting: H022, H039, H007, H024, H027, H035; H005, H006, H023, H013.
 - **Ledger.** Unchanged: no trial, no lockbox look. Cards this week: 0 of 6.
 - **Tests.** Full suite on the final code: 5027 passed, 4 skipped, 7 xfailed (1:05:36) (the result is recorded there and in the commit).
+
+## 2026-12-19 (afternoon): the overnight options research merged (three drafts; no card, no trial)
+
+- **What.** The owner's pasted request of 12-18 (night): research selling options for the premium (the volatility risk
+  premium), paper only, on its own branch, merging nothing that night. The record is
+  `research/drafts/vrp-2027-01/README.md`; the scout's note is
+  `research/papers/2026-12-19-option-premium-underlyings-calls-vix-futures.md`. No lab market data from 2022 on was
+  read.
+- **Drafts, none registered.** J1, half-size short VIX futures in contango: no data for a power check, and on
+  published numbers far below the bar; not recommended. J2, the modelled monthly put only while VIX is above its
+  one-year median: refused by `qlab power` (p_all 0.11 at the published 0.7% a year; G1 fails at any edge, 48 runs in
+  29 years), `research/memory/not-judgeable.yaml` entry 3. J3, a monthly TLT put against its delta control, forward
+  like O01: cannot be registered as written, because `qlab power` cannot check options cards.
+- **Merge**, on his "Yes, merge it" (about 08:09 Pacific). Full suite on the branch as written (ad9647f): 5,020
+  passed, 4 skipped, 5 expected failures (54 min). The weekly sprint then committed de2fa64, which changed three of
+  the same files, so the branch was rebased onto it: this log keeps both entries in date order, the register keeps the
+  sprint's refusals as entries 1 and 2 and J2's as entry 3, and `slate4.py` imports `slate5`, then `vrp_drafts` (its
+  comment no longer says branch-only). The original commits stay on the local branch `vrp-research-overnight` (J2's
+  power check ran on 7307014 there; 3d8faf6 after the rebase). Full suite on the rebased code (b93be73): 5,027 passed,
+  4 skipped, 7 expected failures (63 min). Merged with this note as a fast-forward, with the bots' locks
+  held. Not pushed.
+- **Waits for the owner:** J3's path (an exception to the power-check rule for options cards, or a power check for
+  them; or option history and a backtester), J1's data, registering anything in January, the Cboe licence question,
+  any push.
