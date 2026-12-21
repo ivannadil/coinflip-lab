@@ -2,18 +2,22 @@
 
 A research lab and paper-trading system for a small portfolio of trading bots. Each bot has to beat its coin-flip twins: bots that trade as often, hold as long and pay the same costs, but choose at random. It's all paper trading, and the code refuses to run in any other mode.
 
-## Where it stands (November 2026)
+## Where it stands (December 2026)
 
-The first batch tested twelve ideas and rejected ten, most of them before they got near the lockbox (the held-out data from 2022 on). A second batch on 28 November tested six more, mostly mean-reversion rules, and rejected all six. Two ideas are in shadow, which means they log decisions but place no orders, each next to a coin-flip control bot:
+So far 67 of 75 ideas have been rejected, all but five of them before they got near the lockbox (the held-out data from 2022 on). Two got through and are in shadow, which means they log decisions but place no orders, each next to a coin-flip control bot:
 
 - H004 leans against the month-end rebalancing that balanced funds do (SPY against IEF).
 - H007 owns long Treasuries (TLT) for the last three sessions of the month.
 
-A separate red-team agent, whose whole job is to show a result is false, rated both "weakened". Every backtest run gets counted (79 so far), so the correction for multiple testing uses the real number of tries. The lockbox has been opened three times, once for each idea that got that far. The full table is in `STRATEGY_REGISTRY.md`, and why each idea failed is in `research/reports/`.
+A separate red-team agent, whose whole job is to show a result is false, rated both "weakened". The last six haven't been decided. Two sell SPY puts and have no backtest, so only their live days count. Three are short of data, and one is waiting for its code.
+
+Two of the rejected ideas still run, marked unproven, so I can see how they do live. D09 buys the two large stocks that fell most against their sector during trading hours over the past week, and it trades on paper. H043 is a long-short stock portfolio in shadow.
+
+Every new backtest gets counted (251 so far), so the correction for multiple testing uses the real number of tries for that kind of idea. The lockbox has been opened eight times: once each for seven ideas, and once more to run D09 on a different set of stocks (the next 200 by trading volume), where it failed again. The full table is in `STRATEGY_REGISTRY.md`, and why each idea failed is in `research/reports/`.
 
 ## How it was built
 
-I set the goal and the ground rules: beat a coin flip honestly, paper money only, commit every hypothesis before testing it, and look at the lockbox once. Claude Code agents wrote the code and do the research under those rules, which are written out in `CLAUDE.md` and `docs/MASTER-PROMPT.md`. A job that runs every two minutes handles the paper book on trading days, and scheduled check-ins review it. 180 tests cover the engine, the statistics and the safety switches.
+I set the goal and the ground rules: beat a coin flip honestly, paper money only, commit every hypothesis before testing it, and look at the lockbox once per idea. Claude Code agents wrote the code and do the research under those rules, which are written out in `CLAUDE.md` and `docs/MASTER-PROMPT.md`. A job that runs every two minutes handles the paper book on trading days, and scheduled check-ins review it. About 5,000 tests cover the engine, the statistics and the safety switches.
 
 ## Where to look
 
