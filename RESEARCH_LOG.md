@@ -1465,8 +1465,10 @@ run it. Report the result, but don't change any gate because of it." It is the p
 - **What turns them away is G9, not the data.** At 5% a year 98% beat their coin-flip twins, but 51% pass G9, and in 31%
   of all cases G9 is the only gate that fails. Part of the reason is that the card's own good tries widen the spread G9
   measures luck by. With them left out 78% would pass, and still 1% without an edge.
-- **Real life is harder than this.** The planted edges never fade. And 12 of the lab's 18 families are spread at least as
-  wide as chance (the widest 6.6 times), against 0.7 to 0.9 times in these made-up ones without an edge.
+- **Real life is harder than this.** The planted edges never fade. And the lab's real families are often spread wider than
+  these made-up ones, which raises G9's bar further. The t-values of a family's tries spread about 1 by chance alone: in 8
+  of the 18 real families they spread at least that much (the widest 2.3), in the made-up ones without an edge 0.55 to
+  0.85.
 - **Longer stock history would help a lot, and still not be enough** by the plan's lines: at 5% a year 2% get through with
   the five years the lab has, 43% with 24 years. Even at 10% a year only 7% get through on five years.
 - **Found on the way:** the power check of loop v2 plants less edge than it says (the sweep list has it). None of its three
