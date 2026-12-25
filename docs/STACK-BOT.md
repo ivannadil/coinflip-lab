@@ -121,7 +121,9 @@ as the approved spec says (7.3), not those of the month-end alone (B053). A quie
 without a price (the outage rule: no 15-minute bars and under 40% of the usual volume). The half day of 2026-12-24 is such
 a day for six of the seven stocks that January's list will probably add, so without their bars every decision from the
 month-end of 2026-12-31 on would be refused, for about a year. A listed stock whose bars start later than that first
-session, because it joined the list before this repair, is caught up on the next evening.
+session, because it joined the list before this repair, is caught up on the next evening. Two rare gaps are left, the
+first from the month-end of 2027-01-29 on: a stock that comes back to the list and whose request fails on the month-end
+keeps the days it was away (`research/bank/2026-12-24-sweep.md`).
 
 ## 4. The books in one session
 

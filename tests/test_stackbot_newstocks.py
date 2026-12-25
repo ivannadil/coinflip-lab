@@ -120,6 +120,46 @@ def test_a_stock_without_a_research_file_gets_the_whole_year_even_after_a_failed
     assert _days(b, "KO") == [f"{s:%Y-%m-%d}" for s in cal.sessions("2026-01-02", ME)]
 
 
+def _all_sessions(b, key, last=ME):
+    """Whether the stock holds every session after the research files."""
+    return [d for d in _days(b, key) if d >= "2026-11-30"] == [f"{s:%Y-%m-%d}" for s in cal.sessions("2026-11-30", last)]
+
+
+def test_a_new_stock_without_an_answer_keeps_the_month_end_open(month_end):
+    """Its error counts like any listed stock's: the session is not complete, so nothing is decided on it, and the next
+    run asks for all of its sessions again."""
+    b, host = month_end
+    host.fail = "2026-11-30"
+    errors = b.provider.refresh(b, pd.Timestamp(ME), at(ME))["errors"]
+    assert "KO: a multi-symbol request failed after retries" in errors and not b.provider.complete(b, ME)[0]
+    b.wanted_keys = type(b).wanted_keys.__get__(b)                          # KO is on the bot's own list by now
+    b.reset_top()
+    host.fail = None
+    assert b.provider.refresh(b, pd.Timestamp(ME), at(ME, "18:30"))["errors"] == []
+    assert _all_sessions(b, "KO") and b.provider.complete(b, ME)[0]
+
+
+def test_a_month_end_that_runs_late_leaves_no_stock_without_a_session(month_end):
+    """The Mac slept from 2026-12-28 on and wakes on Saturday 2027-01-02: that run still does 2026-12-31, and the evenings
+    it slept through belong to the stocks that were listed already as much as to the new one."""
+    import json
+    from qlab.stockbot import feed
+    b, _ = month_end
+    slept, m = ("2026-12-29", "2026-12-30"), b.cache.manifest()
+    for d in slept:
+        m["sessions"].pop(d)
+        for key in [*DECEMBER, *feed.FUNDS]:
+            p = b.cache.bars_path(key, 2026)
+            t = pd.read_csv(p)
+            t[t["t"].str[:10] != d].to_csv(p, index=False)
+    b.cache.manifest_path.write_text(json.dumps(m))
+    assert not _all_sessions(b, "AAPL")
+    assert b.provider.refresh(b, pd.Timestamp(ME), pd.Timestamp("2027-01-02 12:00", tz=NY))["errors"] == []
+    for key in [*JANUARY, "SPY"]:
+        assert _all_sessions(b, key), key
+    assert all(b.provider.complete(b, d)[0] for d in (*slept, ME))
+
+
 def test_a_year_that_is_there_is_not_asked_for_again(month_end):
     b, host = month_end
     b.provider.refresh(b, pd.Timestamp(ME), at(ME))
@@ -132,7 +172,7 @@ def test_a_year_that_is_there_is_not_asked_for_again(month_end):
 def _joined_the_old_way(b, research_file: bool, tmp_path):
     """2026-12-31 as it ran before the repair: January's list is made, and the new stock has its bars of that day only."""
     from qlab.stockbot import feed, universe
-    if research_file:                                                       # as six of January's seven new stocks have
+    if research_file:                                                       # as all seven of January's new stocks have
         (tmp_path / "no-research" / "KO").mkdir(parents=True)
         pd.DataFrame({"t": ["2026-11-27T14:30:00Z"], "o": [1.0]}).to_csv(tmp_path / "no-research/KO/2026.csv.gz", index=False)
     T = pd.Timestamp(ME)
