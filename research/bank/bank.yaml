@@ -714,6 +714,22 @@ entries:
     test: tests/test_backup_kept.py::test_a_restored_stack_bot_has_the_same_totals_and_goes_on_the_same_way
     status: fixed
     closed: '2026-12-25'
+  - id: B053
+    lane: fix
+    opened: '2026-12-25'
+    source: the independent review of B049 (its first finding), checked on the bot's own records
+    what_went_wrong: 'A stock new on the month''s list got its 15-minute bars from the month-end on only, though the approved
+      spec (7.3) asks for every session after the research files. A quiet day without 15-minute bars counts as a day
+      without a price, so six of January''s seven likely new stocks would have lost the half day of 2026-12-24.'
+    one_change: The month's new stocks get the bars of every session after the research files, and a listed stock that
+      lacks the first of those sessions is caught up on the next evening. A year the backfill still owes is no longer
+      taken for stored because the nightly download has begun its file.
+    touches: [code:qlab/stackbot/data.py]
+    test: tests/test_stackbot_newstocks.py::test_a_stock_new_on_the_months_list_keeps_its_price_of_the_half_day
+    status: fixed
+    closed: '2026-12-25'
+    note: 'It changes what a month-end''s decision reads, so it waited for the owner''s yes. No live stock had lost a year:
+      checked 2026-12-25, both bots'' December lists have their 2026 files.'
   - id: B054
     lane: fix
     opened: '2026-12-25'
@@ -728,8 +744,7 @@ entries:
     status: fixed
     closed: '2026-12-25'
     note: The owner allowed this bot, and only this bot, to refuse when prices are missing (2026-12-25). On whole data
-      nothing changes (55 evenings run with and without it by a reviewer). B053 is on a branch and waits for the owner's
-      yes.
+      nothing changes (55 evenings run with and without it by a reviewer).
   # ------------------------------------------------------------------------------------------------ watch
   - id: W001
     lane: watch

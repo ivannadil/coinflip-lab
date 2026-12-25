@@ -12,10 +12,11 @@ merged. No rule, gate or threshold changed.** See the entries of "2026-12-25" in
   (`docs/BACKUPS.md`). Cboe's VIX file is no longer downloaded.
 - **Missed edges** (`research/reports/planted_edge.md`, made-up prices): mixed. Of rules that really earn 5% a year,
   43.3% get through every gate before the lockbox; at 10% a year, 88.0%.
-- **Waiting for the owner.** (1) Before the run of 2026-12-31 (13:17 Pacific): January's new stocks have no 15-minute
-  bars for the half day of 12-24, so that month-end and every decision after it, each Friday's too, are refused until
-  the owner lets the bot fetch them (branch `december-five-newstocks`; `docs/STACK-BOT.md`, section 3). (2) The
-  sample. (3) By 2026-12-30: the newer S&P 500 list for D09's January ranking (W003).
+- **January's new stocks, on the owner's yes (B053):** the month's new stocks get the 15-minute bars of every session
+  after the research files, as the approved spec says. Without them the half day of 12-24 would have had no price for
+  six of January's seven, and every decision from 2026-12-31 on would have been refused (`docs/STACK-BOT.md`,
+  section 3).
+- **Waiting for the owner.** (1) The sample. (2) By 2026-12-30: the newer S&P 500 list for D09's January ranking (W003).
 
 Before that: 2026-12-24, about 23:30 Pacific, by the parent session. **The whole lab was reviewed on the owner's
 request, and thirteen plain bugs were repaired and merged on his "fix only the bugs on the list that change no gate or

@@ -116,13 +116,12 @@ end two months later); none of its first four live decisions had a gap.
 **A day the vendor never repairs** stops every decision until it is more than 252 sessions old: about 59 decisions,
 twelve month-ends among them. The sleeves keep their last choices for that year, unless the owner says to accept the day.
 
-**The month's new stocks** (open, waits for the owner's yes). A stock that is new on the month's list gets its 15-minute
-bars from the month-end on only. A quiet day before it then counts as a day without a price (the outage rule: no
-15-minute bars and under 40% of the usual volume). The half day of 2026-12-24 is such a day for six of the seven stocks
-that January's list will probably add, more than the 4 of 200 the check allows. So **from the month-end of 2026-12-31 on
-every decision is refused, each Friday's too, until those bars are fetched**: that day stays in the stretch for a year,
-and each later month's new stocks lack it as well. Without the check the bot would have decided without them and said
-nothing. Fetching them changes what the decision reads, so the repair waits on a branch of its own.
+**The month's new stocks** get the 15-minute bars of every session after the research files (which end on 2026-11-27),
+as the approved spec says (7.3), not those of the month-end alone (B053). A quiet day without them counts as a day
+without a price (the outage rule: no 15-minute bars and under 40% of the usual volume). The half day of 2026-12-24 is such
+a day for six of the seven stocks that January's list will probably add, so without their bars every decision from the
+month-end of 2026-12-31 on would be refused, for about a year. A listed stock whose bars start later than that first
+session, because it joined the list before this repair, is caught up on the next evening.
 
 ## 4. The books in one session
 

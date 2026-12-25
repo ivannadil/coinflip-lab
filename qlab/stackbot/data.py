@@ -1050,6 +1050,26 @@ class SyntheticProvider:
         return self.frames
 
 
+def _has_year(path, year: int) -> bool:
+    """Whether the bot's own file of 15-minute bars holds what the backfill stores for that year. In the research
+    files' last year the nightly download writes the same file from the day after they end, so the file being there says
+    nothing: it must hold a session the research files should have had."""
+    from ..stockbot import feed
+    if not path.exists():
+        return False
+    if int(year) < feed.RESEARCH_END.year:
+        return True
+    t = pd.read_csv(path, usecols=["t"])["t"]
+    first = pd.to_datetime(t, utc=True, format="ISO8601").min()
+    return bool(len(t)) and first.tz_convert("America/New_York").tz_localize(None).normalize() <= feed.RESEARCH_END
+
+
+def _has_day(path, day) -> bool:
+    """Whether the bot's own file of 15-minute bars holds a session. (A bar of the regular session has the same date in
+    UTC, as stored, and in New York.)"""
+    return path.exists() and bool((pd.read_csv(path, usecols=["t"], dtype=str)["t"].str[:10] == f"{day:%Y-%m-%d}").any())
+
+
 class AlpacaProvider:
     """The live feeds (7.3): Alpaca's market data through D09's feed functions and the fence, into the bot's own cache;
     the stored fund files and ^IRX read only. `get` replaces qlab.data.minute._get (tests: a fake that records paths)."""
@@ -1181,7 +1201,7 @@ class AlpacaProvider:
         errors = []
         for r in plan.itertuples():
             for year in r.years:
-                if bot.cache.bars_path(r.key, int(year)).exists():
+                if _has_year(bot.cache.bars_path(r.key, int(year)), int(year)):
                     continue
                 first = cal.sessions(f"{year}-01-01", f"{year}-12-31")
                 if not len(first):
@@ -1204,10 +1224,13 @@ class AlpacaProvider:
         start = self.requests
         wanted = set(bot.wanted_keys(T))
         lacking = [s for s in bot.cache.missing_history(T)]
-        bars_from = pd.Timestamp(lacking[0]) if lacking else T
-        if bars_from <= feed.RESEARCH_END:
-            bars_from = pd.Timestamp(cal.next_session(feed.RESEARCH_END))
-        errors = self._store(bot, T, wanted, now, bars_from=bars_from)
+        first_live = pd.Timestamp(cal.next_session(feed.RESEARCH_END))          # after the research files
+        bars_from = max(pd.Timestamp(lacking[0]) if lacking else T, first_live)
+        # a listed stock whose bars start later (it joined before B053 was repaired) gets the sessions before them too
+        late = {k for k in wanted if bars_from > first_live
+                and not _has_day(bot.cache.bars_path(k, first_live.year), first_live)}
+        errors = self._store(bot, T, wanted - late, now, bars_from=bars_from)
+        errors += self._store(bot, T, late, now, bars_from=first_live)
         errors += self._fund_bars(bot, T, now, bars_from)
         errors += self._signal_funds(bot, T, now)
         member_errors: list = []
@@ -1222,7 +1245,9 @@ class AlpacaProvider:
                     universe.ensure_month(month, bot.cache, bot.top200_live)
                 bot.reset_top()
                 newcomers = bot.universe_keys(nxt) - wanted
-                errors += self._store(bot, T, newcomers, now, bars_from=bars_from)
+                # every session after the research files, not the month-end alone (7.3): a quiet day without its
+                # 15-minute bars counts as a day without a price (B053)
+                errors += self._store(bot, T, newcomers, now, bars_from=first_live)
                 wanted |= newcomers
                 errors += self._backfill(bot, now)
         for s in [*lacking, f"{T:%Y-%m-%d}"]:
