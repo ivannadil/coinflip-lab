@@ -68,6 +68,8 @@ Behaviour worth knowing:
     Q data second-source     # compare Yahoo's raw prices with nasdaq.com for the last ten years
     Q data price-check --since 2026-11-23   # the 21 funds' stored prices beside Alpaca's, session by session; it only
                              # reads. The nightly job compares the last ten sessions (docs/BACKUPS.md, last section)
+    Q planted-edge           # how often the gates turn away a rule that really works: made-up prices, no counted
+                             # try, under a minute; the answer of 2026-12-25 is research/reports/planted_edge.md
     .venv/bin/python -m pytest   # all tests
 
 ## Start

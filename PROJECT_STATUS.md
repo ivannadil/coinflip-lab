@@ -812,6 +812,9 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
       `~/Desktop/Claude/coinflip-lab/data-sources/pre-2016-stock-history.md`. The cheapest usable one is Sharadar's
       prices with full history ($299 a year, from 1997-12-31; its licence limits what Claude may see, so scripts would
       read the files). CRSP through Berkeley's WRDS is free but academic-only, and AI use needs written approval first.
+      **Measured on 2026-12-25 with made-up prices** (`research/reports/planted_edge.md`): of stock rules that really earn
+      5% a year, 2% get through the gates on the five years the lab has, and 43% would on a file from 1998. At 10% a
+      year it is 7% and 74%.
 00h. **The stack bot (new, 2026-12-14).** Shadow, UNPROVEN, paper only; first run after the close of Tuesday 12-15.
     - Nothing to do for it to run. To stop it, move `config/stackbot.yaml` aside (`docs/STACK-BOT.md` section 10).
     - ~~Optional: its ledger is not in the nightly backup yet~~ Done on your yes (2026-12-25), with one restore tried

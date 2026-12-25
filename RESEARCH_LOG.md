@@ -1447,3 +1447,29 @@ ledger stays at 236 counted trials, 8 looks).
   are copied; nothing is removed from `kept/` on a night when one of them fails; and a restored day says what could not
   be copied that night. What is left is in the sweep file.
 - **Ledger.** Unchanged: 75 hypotheses, 251 trials, 8 lockbox looks. Sealed fingerprint `8b8a12fbec213b0b`, unchanged.
+
+## 2026-12-25: how often the gates turn a real edge away (made-up prices; no trial, no gate changed)
+
+The owner's yes: "Measuring missed edges. Write down the edge sizes and what counts as a good or bad result before you
+run it. Report the result, but don't change any gate because of it." It is the planted-edge test that section 8 of
+`docs/MASTER-PROMPT.md` asks for beside the noise test, and that was never built.
+
+- **Order of things.** Plan with sizes and marks: 5f7a1c4 and ff9eec6 (what 0% means), before any code. Code, built and
+  tried with 0% and 30% a year only: 2cf7480. The one official run came after that. A second run with the same seed
+  (f023b98) added one line about G9 and clearer wording; every count was the same.
+- **Method.** Four kinds of made-up rule (4 to 50 trades a year) on a made-up fund, 1,000 markets each, with an edge of
+  2%, 5% or 10% a year after costs, put through the lab's own gate functions. No price file is read.
+- **Result: mixed, by a hair.** Share that gets through every gate before the lockbox, averaged over the four kinds: 0.3%
+  without an edge, 6.2% at 2% a year, 49.9% at 5% (the line for good was 50%), 94.4% at 10% (the line was 80%). Gates v2
+  give 50.1% at 5%.
+- **What turns them away is G9, not the data.** At 5% a year 98% beat their coin-flip twins, but 51% pass G9, and in 31%
+  of all cases G9 is the only gate that fails. Part of the reason is that the card's own good tries widen the spread G9
+  measures luck by. With them left out 78% would pass, and still 1% without an edge.
+- **Real life is harder than this.** The planted edges never fade. And 12 of the lab's 18 families are spread at least as
+  wide as chance (the widest 6.6 times), against 0.7 to 0.9 times in these made-up ones without an edge.
+- **Longer stock history would help a lot, and still not be enough** by the plan's lines: at 5% a year 2% get through with
+  the five years the lab has, 43% with 24 years. Even at 10% a year only 7% get through on five years.
+- **Found on the way:** the power check of loop v2 plants less edge than it says (the sweep list has it). None of its three
+  refusals would change.
+- **Nothing changes because of this.** G9's spread and the power check are questions for the owner after 4 January. No
+  rejected card is reopened.
