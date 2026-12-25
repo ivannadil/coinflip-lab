@@ -243,7 +243,11 @@ def _last_kept(dest: Path) -> dict:
     """{path: its entry} of the kept files any stored day names that are there, each as in the newest day that names it:
     where the good copy of a file lies that cannot be copied tonight."""
     out: dict = {}
-    for p in sorted(p for p in dest.iterdir() if DAY.match(p.name)):
+    try:
+        days = sorted(p for p in dest.iterdir() if DAY.match(p.name))
+    except OSError:                                              # unknown tonight; the ledgers are copied all the same
+        return out
+    for p in days:
         try:
             files = ((_manifest(p) or {}).get("kept") or {}).get("files") or {}
             out |= {rel: x for rel, x in files.items() if os.path.exists(dest / "kept" / x["stored"])}

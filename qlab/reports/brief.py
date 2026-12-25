@@ -957,8 +957,8 @@ def evening(paths: Paths | None = None, session=None, now=None, spy: pd.DataFram
     look = _look(paths, session, now, "evening", spy)
     p = _gather(look, morning=False)
     moved = look.market.day(session)
-    missed = set(p.missed)
-    ran = _count(sum(1 for r in p.rows if r.name not in missed), len(p.rows))
+    idle = ["Stack 2" if r.name == "Stack" else r.name for r in p.rows if r.name in set(p.missed)]
+    ran = _count(len(p.rows) - len(idle), len(p.rows)) + (f" (not {' or '.join(idle)})" if 0 < len(idle) < 3 else "")
     short = " (short day)" if cal.is_early_close(session) else ""
     title = f"{day_words(session, True)}{short}: {ran}, " + (f"SPY {pct(moved)}%" if moved is not None else
                                                             "SPY's close is missing")

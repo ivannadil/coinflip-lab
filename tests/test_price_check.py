@@ -268,6 +268,23 @@ def test_sessions_no_fund_has_yet_wait_for_the_next_night(two, asleep, last):
     assert price_check.summary(line).startswith(f"21 funds over {10 - len(asleep)} sessions to {pd.Timestamp(last).day} Dec")
 
 
+def test_a_mac_asleep_over_all_ten_closes_is_no_disagreement(two):
+    _, _, told = two
+    for f in store.UNIVERSE:
+        store.load(f).loc[:"2026-12-10"].to_csv(store._path(f), compression="gzip", float_format="%.8f")
+    line = night(two)
+    assert line["error"] == "the lab has fetched none of these sessions yet" and told.sent == []
+
+
+def test_files_that_are_all_unreadable_are_one_line(two):
+    _, _, told = two
+    for f in store.UNIVERSE:
+        store._path(f).write_text("not a price file")
+    night(two)
+    assert len(told.sent) == 1 and told.sent[0][2].split("\n")[0] == (
+        "The lab's file has no price of SPY, QQQ, IWM and 18 more for 24 Dec; Alpaca has.")
+
+
 def test_a_session_one_fund_lacks_is_no_reason_to_wait(two):
     drop("XLF", THU)
     line = night(two)

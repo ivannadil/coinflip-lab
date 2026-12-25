@@ -130,9 +130,13 @@ def compare(days: pd.DatetimeIndex, get=None, now=None) -> dict:
     except feed.FeedError as exc:
         raise PriceCheckError(str(exc)) from None
     lab = {f: _ours(f) for f in funds}
-    while len(days) > 1 and not any(days[-1] in x.index for x in lab.values()):
+    stored = [x for x in lab.values() if len(x)]
+    days = days if stored else days[-1:]        # none of the lab's files can be read: one line says it
+    while len(days) and stored and not any(days[-1] in x.index for x in stored):
         days = days[:-1]                        # not fetched yet (the Mac just woke up): the tick does that, and says so
-    gaps, apart, dividends = [], [], 0          # when it cannot
+    if not len(days):                           # when it cannot
+        raise PriceCheckError("the lab has fetched none of these sessions yet")
+    gaps, apart, dividends = [], [], 0
     for fund in funds:
         ours, theirs, cash = lab[fund], alpaca[fund], _paid(paid.get(fund, []), days[-1])
         for day in days:

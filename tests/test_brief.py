@@ -520,7 +520,7 @@ def test_a_bot_that_stood_aside_is_named_with_the_reason_and_did_not_run(made):
     assert "H007: stood aside at the open on 24 Dec (the prices came late)." in m.text and "five of six bots ran" in m.title
     made.said((f"{THU}T14:45+00:00", "morning"))                                          # told before the open
     m = made.evening()
-    assert "stood aside" not in m.text and "five of six bots ran" in m.title
+    assert "stood aside" not in m.text and "five of six bots ran (not H007), SPY" in m.title
 
 
 @pytest.mark.parametrize("at, session, key", [(f"{WED} 14:40", WED, "stale:PRE_OPEN"), (f"{THU} 14:40", THU, "parity")])
@@ -592,7 +592,8 @@ def test_a_price_file_or_notes_nobody_can_read_do_not_stop_the_message(made):
     assert [k for _, k in brief.recorded(made.paths)] == ["morning"]
     m = made.evening()
     t = rows(m.text)
-    assert m.title == "Thu 24 Dec (short day): four of six bots ran, SPY's close is missing" and m.level == "ERROR"
+    assert m.title == ("Thu 24 Dec (short day): four of six bots ran (not H004 or H007), SPY's close is missing") and \
+        m.level == "ERROR"
     assert t["SPY"] == ["?"] and t["D09"] == ["+1.1", "+1.6", "+0.3", "?"]
     assert "SPY's stored prices could not be read (" in m.text
     assert "SPY   ?" in made.morning(NEXT, f"{NEXT} 08:35").text
@@ -672,7 +673,7 @@ def test_a_missing_decision_is_said_even_when_the_bot_raised_no_warning(made):
         book.close()
         assert f"{who}: no decision on 24 Dec, so everything was kept." in made.evening().text
     m = made.evening()
-    assert "three of six bots ran" in m.title and m.level == "WARNING"
+    assert "three of six bots ran, SPY" in m.title and m.level == "WARNING"                 # the text names all three
 
 
 # --------------------------------------------------------------------------------------------- the stack bot
@@ -787,7 +788,7 @@ def test_a_stack_bot_whose_records_or_settings_are_lost_keeps_its_row(made):
     (made.paths.var / "stackbot" / "state.db").unlink()
     m = made.evening()
     assert "Needs you: Stack 2: its records (var/stackbot/state.db) are gone." in m.text and m.level == "ERROR"
-    assert rows(m.text)["Stack"] == ["?"] * 4 and "five of six bots ran" in m.title
+    assert rows(m.text)["Stack"] == ["?"] * 4 and "five of six bots ran (not Stack 2), SPY" in m.title
 
 
 def test_the_stack_bots_own_status_has_the_words_the_message_reads(tmp_path):
@@ -836,9 +837,10 @@ def test_the_morning_is_not_ready_while_the_prices_are_late(made):
 
 
 def test_the_morning_says_when_the_decision_has_not_run(made):
-    assert "has not run" not in made.morning(NEXT, f"{NEXT} 08:35").text
-    m = made.morning(NEXT, f"{NEXT} 08:46")
-    assert "H004 and H007: the decision for the open has not run yet." in m.text and m.level == "WARNING"
+    assert "has not run" not in made.morning(NEXT, f"{NEXT} 08:39").text
+    for first in ("08:40", "08:46"):                                     # from the first minute the message is made
+        m = made.morning(NEXT, f"{NEXT} {first}")
+        assert "H004 and H007: the decision for the open has not run yet." in m.text and m.level == "WARNING"
 
 
 @pytest.mark.parametrize("state, said", [

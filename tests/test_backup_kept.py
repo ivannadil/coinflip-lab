@@ -608,6 +608,28 @@ def test_a_folder_nobody_can_look_into_costs_itself_alone(bots, tmp_path, monkey
         assert ("could not be copied that night" in capsys.readouterr().out) is incomplete
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lists every folder")
+def test_a_folder_of_copies_that_cannot_be_listed_still_gets_the_ledgers(bots, tmp_path, monkeypatch):
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    (tmp_path / "dest").chmod(0o300)
+    try:
+        _night(bots, tmp_path, "2026-12-29", monkeypatch)
+    finally:
+        (tmp_path / "dest").chmod(0o755)
+    assert _count(tmp_path / "dest/2026-12-29/lab.db") == _count(tmp_path / "mirror/2026-12-29/lab.db") == 5
+    assert _night(bots, tmp_path, "2026-12-30", monkeypatch) == (0, [])
+
+
+@pytest.mark.parametrize("odd", ["[]", '{"kept": []}', '{"kept": {"files": ["a"]}}', '{"kept": {"files": {"a": "b"}}}',
+                                 '{"kept": {"files": {"a": {}}}}'])
+def test_an_odd_manifest_of_an_older_day_costs_the_night_nothing(bots, tmp_path, monkeypatch, odd):
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    (tmp_path / "dest/2026-12-28/manifest.json").write_text(odd)
+    assert _night(bots, tmp_path, "2026-12-29", monkeypatch)[0] == 0
+    m = json.loads((tmp_path / "dest/2026-12-29/manifest.json").read_text())
+    assert m["ok"] and _count(tmp_path / "dest/2026-12-29/lab.db") == 5 and QUOTES in m["kept"]["files"]
+
+
 def test_whatever_goes_wrong_with_the_kept_files_the_ledgers_are_copied(bots, tmp_path, monkeypatch):
     assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
     before = sorted(p.relative_to(tmp_path) for p in tmp_path.glob("*/kept/**/*") if p.is_file())
@@ -685,6 +707,22 @@ def test_a_failing_file_is_named_as_in_the_newest_day(bots, tmp_path, monkeypatc
         new.chmod(0o644)
     m = json.loads((tmp_path / "dest/2026-12-30/manifest.json").read_text())
     assert new.relative_to(bots).as_posix() in m["kept"]["files"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+def test_a_failing_file_that_had_changed_is_named_with_its_newest_copy(bots, tmp_path, monkeypatch):
+    path = bots / QUOTES
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    _write(path, b"the same day's quotes, written again")
+    _night(bots, tmp_path, "2026-12-29", monkeypatch)
+    path.chmod(0)
+    try:
+        assert _night(bots, tmp_path, "2026-12-30", monkeypatch)[0] == 1
+    finally:
+        path.chmod(0o644)
+    named = [json.loads((tmp_path / f"dest/{d}/manifest.json").read_text())["kept"]["files"][QUOTES]
+             for d in ("2026-12-28", "2026-12-29", "2026-12-30")]
+    assert named[2] == named[1] != named[0]
 
 
 def test_the_mirrors_whole_days_are_known_when_icloud_has_taken_their_manifests(bots, tmp_path, monkeypatch):
