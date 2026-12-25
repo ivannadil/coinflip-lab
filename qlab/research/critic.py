@@ -151,8 +151,8 @@ def _stock_rows(root: Path | None = None) -> list[dict]:
                 hist, _ = daily_returns(r.id)
             except Exception:  # noqa: BLE001 - no stored series: the row says so
                 hist = None
-            out.append(stock_row(r.id, live, ctl, hist, st["stops"].get(r.id, []), st["live_twins"].get(r.id),
-                                 st.get("clean")))
+            out.append({**stock_row(r.id, live, ctl, hist, st["stops"].get(r.id, []), st["live_twins"].get(r.id),
+                                    st.get("clean")), "stage": st["stage"]})
         return out
     finally:
         bot.close()
@@ -504,7 +504,7 @@ def line(r: dict) -> str:
         return _options_line(r)
     if r.get("kind") == "stack bot":
         return _stack_line(r)
-    head = f"{r['id']} [stock bot, shadow]"
+    head = f"{r['id']} [stock bot, {r.get('stage') or 'shadow'}]"
     if r.get("realised") is None:
         return f"{head}: {r['status']}"
     vs = "" if r.get("vs_control") is None else (f"; its coin-flip control {r['control']:+.2%}, so "

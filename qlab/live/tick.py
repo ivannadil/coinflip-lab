@@ -64,6 +64,11 @@ from .state import StateStore
 NY = "America/New_York"
 ORDER_PHASES = ("PRE_OPEN", "PRE_CLOSE")
 RETRY_BACKOFF_MIN = 30
+RECENT_SESSIONS = 30        # a price missing in here is checked for: could it change a bot's choice? (over a month's worth)
+MISSING_MOVE = 0.05         # ... with that day ending level with the day before it, and this far above and below it
+DIVIDEND_LOOKBACK = 10      # sessions whose dividends are read again: a file can show a day before its dividend
+CATCH_UP_SESSIONS = 15      # at most this many sessions without a run are booked late
+PRICES_UNTIL = pd.Timedelta(minutes=50)     # after the close: the stack bot waits for its funds until 55 minutes after it
 SLOW_TICK_SECONDS = 180     # a run longer than this sends a warning, at most once a day
 
 
@@ -161,6 +166,7 @@ class Runtime:
     costs: CostModel
     log: logging.Logger
     mirror: object = None
+    fetch: object = None       # callable (symbols): download only these again; None in tests and replays
     now: pd.Timestamp | None = None
     live_clock: object = None  # callable on a live run; None on a replay or in a test (time stands still)
     _strategies: dict = field(default_factory=dict)
@@ -194,24 +200,28 @@ class Runtime:
         self.state.close()
 
 
-def _default_refresh() -> None:
-    store.refresh(None, verbose=False)
+def _default_refresh() -> dict:
+    return store.refresh(None, verbose=False)
+
+
+def _default_fetch(symbols: list[str]) -> dict:
+    return store.refresh(symbols, verbose=False)
 
 
 def _once(fn):
     """Run a refresh at most once per tick; later phases reuse its outcome (or its failure)."""
     result: dict = {}
 
-    def run() -> None:
+    def run():
         if "error" in result:
             raise result["error"]
         if "done" not in result:
             try:
-                fn()
+                result["done"] = fn()
             except Exception as exc:  # noqa: BLE001
                 result["error"] = exc
                 raise
-            result["done"] = True
+        return result["done"]
 
     return run
 
@@ -227,8 +237,10 @@ def build_runtime(paths: Paths, settings: Settings, quotes=None, refresh="defaul
                             trade_batch_max=int(system["notifications"]["trade_batch_max"]))
     if quotes is None:
         quotes = qmod.YahooQuotes()
+    fetch = None
     if refresh == "default":
         refresh = _default_refresh if (system["data"]["refresh_on_tick"] and not paths.sandbox) else None
+        fetch = _default_fetch if refresh is not None else None
     if refresh is not None:
         refresh = _once(refresh)
     mirror = None
@@ -239,7 +251,7 @@ def build_runtime(paths: Paths, settings: Settings, quotes=None, refresh="defaul
             # a non-paper URL or key in the config is someone trying to leave paper mode: stop
             raise SystemExit(f"paper-broker configuration refused: {exc}") from None
     rt = Runtime(paths, settings, broker, state, RiskManager(settings.limits), notifier, quotes, refresh, costs,
-                 _logger(paths), mirror)
+                 _logger(paths), mirror, fetch)
     broker.clock = rt.clock
     state.clock = rt.clock
     return rt
@@ -250,6 +262,40 @@ def _alert(rt: Runtime, session: str, severity: str, title: str, body: str = "",
     if rt.state.record_alert(session, severity, title, body, key):
         rt.log.log(logging.WARNING if severity != "INFO" else logging.INFO, "%s %s | %s", severity, title, body)
         rt.notifier.send(severity, title, body)
+
+
+def _news(rt: Runtime, session: str, kind: str, parts: list[str]) -> str:
+    """The key for a warning about `parts` (funds, or funds and days), or "" when this session's warnings of that kind
+    have named them all: after the close the lab asks again for fewer and fewer funds, and a shorter list is no news."""
+    said = {p for a in rt.state.alerts(session) if (a["key"] or "").startswith(kind + " ")
+            for p in a["key"][len(kind) + 1:].split("|")}
+    return "" if set(parts) <= said else f"{kind} {'|'.join(sorted(parts))}"
+
+
+def _say_kept(rt: Runtime, session: str, refreshed) -> None:
+    """A warning when a download lacked days the stored files had (store.refresh put them back), one when a download was
+    refused altogether, and one when a stored file could not be read and was replaced. Each is said once a session, and
+    again only when it is about a fund or a day that was not named before."""
+    entries = refreshed if isinstance(refreshed, dict) else {}
+    lost: dict[str, list[str]] = {}
+    for name, entry in entries.items():
+        for day in entry.get("kept_sessions") or []:
+            lost.setdefault(day, []).append(name)
+    refused = {name: entry["refused"] for name, entry in entries.items() if entry.get("refused")}
+    if key := _news(rt, session, "refresh:refused", list(refused)):
+        _alert(rt, session, "WARNING", f"The price download was refused for {', '.join(sorted(refused))}",
+               "; ".join(refused[name] for name in sorted(refused)) + ". The other funds were stored as usual. A bot that "
+               "needs a day the kept file lacks stands aside.", key=key)
+    broken = {name: entry["unreadable"] for name, entry in entries.items() if entry.get("unreadable")}
+    if key := _news(rt, session, "refresh:unreadable", list(broken)):
+        _alert(rt, session, "WARNING", f"A stored price file could not be read: {', '.join(sorted(broken))}",
+               "; ".join(f"{name}: {why}" for name, why in sorted(broken.items())) + ". The new download has replaced it. "
+               "If it happens again, the disk needs a look.", key=key)
+    if key := _news(rt, session, "refresh:kept", [f"{name} {day}" for day, names in lost.items() for name in names]):
+        which = "; ".join(f"{day}: {', '.join(sorted(names))}" for day, names in sorted(lost.items()))
+        _alert(rt, session, "WARNING", f"The price download is missing {', '.join(sorted(lost))}",
+               which + ". The days stored earlier were kept, so the bots read whole files. It usually heals by the next "
+               "download; if it does not, the source needs a look.", key=key)
 
 
 # ---------------------------------------------------------------------- prices
@@ -287,18 +333,51 @@ def _held_symbols(rt: Runtime) -> set[str]:
     return {sym for (_, sym) in rt.broker.positions()}
 
 
-def _fresh_base_panel(strat, prev: pd.Timestamp) -> Panel | None:
-    """Cached bars up to the previous session, or None when the last bar is not that session."""
+def _base_panel(strat, prev: pd.Timestamp) -> tuple[Panel | None, str]:
+    """Cached bars up to the previous session, or None and why not. Every fund needs its close for that session, both as
+    traded and adjusted (the rules read the adjusted one)."""
     try:
         panel = build_panel(strat.symbols).truncate(prev)
-    except Exception:  # noqa: BLE001
-        return None
-    if not len(panel.sessions) or panel.sessions[-1] != prev:
-        return None
-    last = panel.fields["raw_c"].loc[prev]
-    if not all(math.isfinite(float(last[s])) for s in strat.symbols):
-        return None
-    return panel
+    except Exception as exc:  # noqa: BLE001
+        return None, f"the stored prices could not be read ({type(exc).__name__})"
+    if not len(panel.sessions) or panel.sessions[-1] != prev or \
+            not all(np.isfinite(panel.fields[f].loc[prev, strat.symbols].to_numpy(dtype=float)).all() for f in ("raw_c", "c")):
+        return None, f"last bar is not {_d(prev)} (data is stale)"
+    return panel, ""
+
+
+def _carried(base: Panel, moved: dict[str, float] | None = None) -> Panel:
+    """`base` with every price missing in the last RECENT_SESSIONS filled by the close before it: a day without a move.
+    `moved` puts the missing prices of a fund that much higher (0.05) or lower (-0.05) instead."""
+    out = base.copy()
+    recent = out.sessions[-RECENT_SESSIONS:]
+    for closes, others in (("c", ("o", "h", "l")), ("raw_c", ("raw_o",))):
+        filled = out.fields[closes].ffill().loc[recent]
+        for sym, move in (moved or {}).items():
+            filled[sym] = filled[sym] * (1.0 + move)
+        for name in (closes, *others):
+            out.fields[name].loc[recent] = out.fields[name].loc[recent].fillna(filled)
+    return out
+
+
+def _choice(strat, base: Panel, weigh) -> tuple[dict[str, float], str]:
+    """What the bot wants to hold, and why that cannot be trusted ("" when it can).
+
+    `weigh(panel)` gives the weights. A day the price files lack (2026-12-23: they held that day but not the 22nd) can
+    change a rule that adds up a month's returns, because it starts counting again after the hole. So the choice is
+    worked out again with that day's prices carried over from the day before, and then with one fund's at a time
+    MISSING_MOVE higher and lower; if any of these differ, the bot stands aside. A rule that only reads the calendar
+    never differs, so its purchases and sales go on. Inside a month every one of the filled prices gives the month's
+    return exactly; the higher and lower ones are for a missing month-end, where the count starts at the price nobody
+    has."""
+    desired = weigh(base)
+    recent = [base.fields[f][list(strat.symbols)].iloc[-RECENT_SESSIONS:] for f in ("c", "o", "raw_c", "raw_o")]
+    whole = np.logical_and.reduce([np.isfinite(f.to_numpy(dtype=float)).all(axis=1) for f in recent])
+    tries = [{}, *({sym: move} for sym in strat.symbols for move in (MISSING_MOVE, -MISSING_MOVE))]
+    if whole.all() or all(weigh(_carried(base, moved)) == desired for moved in tries):
+        return desired, ""
+    days = ", ".join(_d(day) for day in recent[0].index[~whole])
+    return desired, f"the stored prices lack {days}, and that can change what it would hold"
 
 
 def _panel_with_today(strat, base: Panel, session: pd.Timestamp, opens: dict, latest: dict, divs: dict,
@@ -366,6 +445,13 @@ class _PhaseBook:
             existing_order_ids=set(self.existing), mode=config.EXECUTION_MODE)
 
 
+def _exit_only(rt: Runtime, book: _PhaseBook, bot: BotSpec) -> bool:
+    """This bot may only sell, whatever its rule wants (the kill switch, its own suspension or its stage). A shadow bot
+    never sells: it writes down its choice, so it always needs one."""
+    return bot.stage != "shadow" and (bot.stage in ("suspended", "retired") or book.kill
+                                      or bool(rt.state.bot_risk(bot.id)["suspended"]))
+
+
 def _route(rt: Runtime, book: _PhaseBook, bot: BotSpec, strat, tif: TIF, segment: str, target_session: str,
            desired: dict[str, float], ref: dict[str, float], proxy_syms: set[str], before_cutoff: bool) -> None:
     """Turn one bot's weights into decisions and (for trading stages) risk-checked orders."""
@@ -387,7 +473,7 @@ def _route(rt: Runtime, book: _PhaseBook, bot: BotSpec, strat, tif: TIF, segment
                           weights=desired)
         return
 
-    exit_only = bot.stage in ("suspended", "retired") or bool(risk_state["suspended"]) or book.kill
+    exit_only = _exit_only(rt, book, bot)
     effective = {s: 0.0 for s in desired} if exit_only else dict(desired)
     size_mult = float(risk_state["size_mult"])
 
@@ -517,56 +603,77 @@ def _notify_fills(rt: Runtime, session: str, phase: str, fills: list) -> None:
 # ---------------------------------------------------------------------- phases
 def _retry(rt: Runtime, session: str, phase: str, why: str, severity: str = "WARNING") -> dict:
     rt.state.set_phase(session, phase, "RETRY", reason=why)
-    _alert(rt, session, severity, f"{phase} waiting: {why}", "No orders are sent until this clears.",
+    _alert(rt, session, severity, f"{phase} waiting: {why}",
+           "No orders are sent until this clears." if phase in ORDER_PHASES else
+           "The day's books are not closed until this clears; it is tried again on the next runs.",
            key=f"retry:{phase}:{why[:60]}")
     return {"status": "PENDING", "reason": why}
+
+
+def _refresh_failed(exc: Exception) -> str:
+    return f"data refresh failed ({type(exc).__name__}): {str(exc)[:200]}"
 
 
 def _pre_open(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp, w: dict) -> dict:
     S, prev = _d(T), cal.previous_session(T)
     if rt.refresh is not None:
         try:
-            rt.refresh()
+            _say_kept(rt, S, rt.refresh())
         except Exception as exc:  # noqa: BLE001 - any refresh failure means: do not trade on old data
-            return _retry(rt, S, "PRE_OPEN", f"data refresh failed ({type(exc).__name__})", "ERROR")
+            return _retry(rt, S, "PRE_OPEN", _refresh_failed(exc), "ERROR")
     bots = rt.settings.bots
     universe = sorted({s for b in bots for s in _safe_symbols(rt, b)} | _held_symbols(rt))
     book = _PhaseBook(rt, S, "PRE_OPEN", _prev_closes(universe, prev))
-    stale: list[str] = []
+    stale: dict[str, str] = {}
     for bot in bots:
         try:
             strat = rt.strategy(bot)
         except Exception as exc:  # noqa: BLE001
             _alert(rt, S, "ERROR", f"{bot.id}: strategy could not be built", str(exc), key=f"build:{bot.id}")
             continue
-        base = _fresh_base_panel(strat, prev)
+        base, why = _base_panel(strat, prev)
         if base is None:
-            stale.append(bot.id)
+            stale[bot.id] = why
             continue
-        ext = base.extend(1)
-        if ext.sessions[-1] != T:
-            stale.append(bot.id)
+        if base.extend(1).sessions[-1] != T:
+            stale[bot.id] = "the calendar and the stored prices disagree"
             continue
-        _, wd = strat.weights(ext)
-        desired = {s: _clean_weight(wd.loc[T, s]) for s in strat.symbols}
+
+        def weigh(panel, strat=strat):
+            _, wd = strat.weights(panel.extend(1))
+            return {s: _clean_weight(wd.loc[T, s]) for s in strat.symbols}
+
+        desired, why = _choice(strat, base, weigh)
+        if why and not _exit_only(rt, book, bot):            # a doubtful choice never holds up a sale of everything
+            stale[bot.id] = why
+            continue
         ref = {s: float(base.fields["raw_c"].loc[prev, s]) for s in strat.symbols}
         _route(rt, book, bot, strat, TIF.OPG, "day", S, desired, ref, set(), rt.time_now(now) <= w["pre_open"][1])
     if bots and len(stale) == len(bots):
-        return _retry(rt, S, "PRE_OPEN", f"last bar is not {_d(prev)} (data is stale)")
+        return _retry(rt, S, "PRE_OPEN", _reasons(stale))
     if stale:
         _alert(rt, S, "WARNING", f"Stale data: {len(stale)} bot(s) stood aside at the open",
-               ", ".join(stale), key="stale:PRE_OPEN")
+               _reasons(stale, names=True), key="stale:PRE_OPEN")
     _mirror_targets(rt, book, TIF.OPG)
     detail = {"orders": len(book.accepted), "rejected": len(book.rejected), "decisions": book.decisions,
-              "stale_bots": stale, "bots": len(bots), "kill": book.kill}
+              "stale_bots": list(stale), "bots": len(bots), "kill": book.kill}
     rt.state.set_phase(S, "PRE_OPEN", "DONE", **detail)
     stages = {st: sum(1 for b in bots if b.stage == st) for st in ("paper", "control", "shadow", "suspended")}
     rt.notifier.send(
         "INFO", f"Pre-open check passed, {S}",
-        f"Data is current through {_d(prev)}. Bots: " + ", ".join(f"{n} {st}" for st, n in stages.items() if n)
+        f"Data is current through {_d(prev)}" + (f", except for {', '.join(stale)}, which stood aside" if stale else "")
+        + ". Bots: " + ", ".join(f"{n} {st}" for st, n in stages.items() if n)
         + f". Orders queued for the open: {len(book.accepted)}; rejected: {len(book.rejected)}."
         + (" KILL SWITCH IS ON." if book.kill else ""))
     return {"status": "DONE", **detail}
+
+
+def _reasons(stale: dict[str, str], names: bool = False) -> str:
+    """Why bots stood aside, each reason once (with the bots it stopped)."""
+    by: dict[str, list[str]] = {}
+    for bot, why in stale.items():
+        by.setdefault(why, []).append(bot)
+    return "; ".join(f"{', '.join(ids)}: {why}" if names else why for why, ids in by.items())
 
 
 def _safe_symbols(rt: Runtime, bot: BotSpec) -> list[str]:
@@ -625,7 +732,7 @@ def _pre_close(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp, w: dict) -> dict
                "Exits still go through.", key="daily_loss")
 
     vix = None
-    stale: list[str] = []
+    stale: dict[str, str] = {}
     for bot in bots:
         try:
             strat = rt.strategy(bot)
@@ -633,27 +740,35 @@ def _pre_close(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp, w: dict) -> dict
             _alert(rt, S, "ERROR", f"{bot.id}: strategy could not be built", str(exc), key=f"build:{bot.id}")
             continue
         need = set(strat.symbols) | set(rt.broker.positions(bot.id))
-        base = _fresh_base_panel(strat, prev)
-        if base is None or any(s not in fresh for s in need) or any(s not in opens for s in strat.symbols):
-            stale.append(bot.id)
+        base, why = _base_panel(strat, prev)
+        if base is not None and (any(s not in fresh for s in need) or any(s not in opens for s in strat.symbols)):
+            why = "quotes are missing or older than the limit"
+        if why:
+            stale[bot.id] = why
             continue
         if strat.near_close_proxy and vix is None:
             vix = rt.quotes.aux_latest("VIX", T, now)
-        panel = _panel_with_today(strat, base, T, opens, fresh, divs, vix)
-        wn, _ = strat.weights(panel)
-        desired = {s: _clean_weight(wn.loc[nxt, s]) for s in strat.symbols}
+
+        def weigh(panel, strat=strat):
+            wn, _ = strat.weights(_panel_with_today(strat, panel, T, opens, fresh, divs, vix))
+            return {s: _clean_weight(wn.loc[nxt, s]) for s in strat.symbols}
+
+        desired, why = _choice(strat, base, weigh)
+        if why and not _exit_only(rt, book, bot):            # a doubtful choice never holds up a sale of everything
+            stale[bot.id] = why
+            continue
         ref = {s: fresh[s].price for s in need}
         proxy = set(strat.symbols) if strat.near_close_proxy else set()
         _route(rt, book, bot, strat, TIF.CLS, "night", _d(nxt), desired, ref, proxy,
                rt.time_now(now) <= w["close_cutoff"])
     if bots and len(stale) == len(bots):
-        return _retry(rt, S, "PRE_CLOSE", "quotes are missing or older than the limit")
+        return _retry(rt, S, "PRE_CLOSE", _reasons(stale))
     if stale:
-        _alert(rt, S, "WARNING", f"Stale quotes: {len(stale)} bot(s) stood aside at the close",
-               ", ".join(stale), key="stale:PRE_CLOSE")
+        _alert(rt, S, "WARNING", f"{len(stale)} bot(s) stood aside at the close",
+               _reasons(stale, names=True), key="stale:PRE_CLOSE")
     _mirror_targets(rt, book, TIF.CLS)
     detail = {"orders": len(book.accepted), "rejected": len(book.rejected), "decisions": book.decisions,
-              "stale_bots": stale, "day_pnl_frac": day_frac, "quote_source": getattr(rt.quotes, "name", "?")}
+              "stale_bots": list(stale), "day_pnl_frac": day_frac, "quote_source": getattr(rt.quotes, "name", "?")}
     rt.state.set_phase(S, "PRE_CLOSE", "DONE", **detail)
     return {"status": "DONE", **detail}
 
@@ -745,6 +860,34 @@ def _open_reconciliation(rt: Runtime, S: str, bars: dict) -> list[dict]:
     return out
 
 
+def _credit_dividends(rt: Runtime, day: pd.Timestamp) -> list[dict]:
+    """Credit the dividends with ex-date `day` to whoever held the fund at the close before it; each one once.
+
+    Nothing is asked of the broker when nothing was held at that very close: it looks back to the last session
+    anything was held, however long ago, and would pay a bot that had sold since (found 2026-12-24: IEF's dividends of
+    2026-12-01 and 2026-12-18 would have gone to a coin that sold on 2026-11-30, had the file shown them in time)."""
+    before = _d(cal.previous_session(day))
+    held = {r["symbol"] for r in rt.broker.conn.execute("SELECT symbol FROM positions_eod WHERE session=?", (before,))}
+    bars = _official_bars(sorted(held), day)
+    paid = {s: b["dividend"] for s, b in bars.items() if b is not None and b["dividend"] > 0}
+    return rt.broker.credit_dividends(_d(day), paid) if paid else []
+
+
+def _late_dividends(rt: Runtime, T: pd.Timestamp) -> list[dict]:
+    """Credit what the stored prices now show for the last DIVIDEND_LOOKBACK sessions and did not when each was booked:
+    a file can carry a session's prices before its dividend (SPY on 2026-12-18)."""
+    S = _d(T)
+    credited = []
+    for day in cal.sessions(T - pd.Timedelta(days=30), cal.previous_session(T))[-DIVIDEND_LOOKBACK:]:
+        credited += [{**c, "session": _d(day)} for c in _credit_dividends(rt, day)]
+    if credited:
+        _alert(rt, S, "WARNING", f"{len(credited)} dividend(s) booked late",
+               "; ".join(f"{c['symbol']} of {c['session']}: ${c['amount']:,.2f} to {c['bot_id']}" for c in credited)
+               + ". The price file showed no dividend when that day was booked. It is counted in today's result.",
+               key="dividend:late")
+    return credited
+
+
 def _post_close(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp) -> dict:
     from ..reports import daily as daily_report
     from ..reports import dashboard
@@ -752,9 +895,9 @@ def _post_close(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp) -> dict:
     S = _d(T)
     if rt.refresh is not None:
         try:
-            rt.refresh()
+            _say_kept(rt, S, rt.refresh())
         except Exception as exc:  # noqa: BLE001
-            return _retry(rt, S, "POST_CLOSE", f"data refresh failed ({type(exc).__name__})")
+            return _retry(rt, S, "POST_CLOSE", _refresh_failed(exc))
     bots = rt.settings.bots
     need = {o.symbol for o in rt.broker.open_orders(session=S)} | _held_symbols(rt) \
         | {d["symbol"] for d in rt.state.decisions(S)}
@@ -775,7 +918,8 @@ def _post_close(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp) -> dict:
     closes = {s: b["close"] for s, b in bars.items()}
     fills = rt.broker.fill_auction(S, TIF.CLS, closes)
     expired = rt.broker.expire_open(S, "not filled by the end of the session")
-    credited = rt.broker.credit_dividends(S, {s: b["dividend"] for s, b in bars.items()})
+    late = _late_dividends(rt, T)
+    credited = _credit_dividends(rt, T)
     snap = rt.broker.snapshot_eod(S, closes)
     risk_events = _update_risk(rt, S)
     for bot in bots:
@@ -789,7 +933,7 @@ def _post_close(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp) -> dict:
                "; ".join(f"{r['symbol']} {r['bps']:+.1f} bps" for r in recon[:8]), key="open_recon")
     _notify_fills(rt, S, "POST_CLOSE", fills)
 
-    detail = {"fills": len(fills), "expired": len(expired), "dividends": len(credited),
+    detail = {"fills": len(fills), "expired": len(expired), "dividends": len(credited), "late_dividends": len(late),
               "equity": snap["portfolio"]["equity"], "pnl_day": snap["portfolio"]["pnl_day"],
               "risk_events": risk_events, "parity_checked": parity["checked"],
               "parity_mismatches": len(parity["mismatches"]), "max_proxy_bps": parity["max_proxy_bps"],
@@ -810,13 +954,46 @@ def _post_close(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp) -> dict:
 
 # ---------------------------------------------------------------------- the tick
 def _backoff(rt: Runtime, S: str, phase: str, now: pd.Timestamp) -> bool:
-    """After three failed attempts, try a bookkeeping phase only every half hour."""
+    """After three failed attempts, try a bookkeeping phase only every half hour; every five minutes while another bot
+    still waits for this download (PRICES_UNTIL)."""
     p = rt.state.phase(S, phase)
     if not p or p["status"] != "RETRY" or p["attempts"] < 3 or not p["at"]:
         return False
     last = pd.Timestamp(p["at"])
     last = last.tz_localize("UTC") if last.tzinfo is None else last
-    return (now.tz_convert("UTC") - last) < pd.Timedelta(minutes=RETRY_BACKOFF_MIN)
+    wait = 5 if now <= cal.session_close(pd.Timestamp(S)) + PRICES_UNTIL else RETRY_BACKOFF_MIN
+    return (now.tz_convert("UTC") - last) < pd.Timedelta(minutes=wait)
+
+
+def _unbooked(rt: Runtime, before: pd.Timestamp) -> list[str]:
+    """Earlier sessions whose close was never booked: those a run started, and those no run touched at all (the Mac was
+    off all day), which leave no row and are found from the exchange calendar."""
+    out = set(rt.state.unfinished_sessions(before=_d(before)))
+    booked = rt.state.last_booked(before=_d(before))
+    if booked and not rt.paths.sandbox and (rt.settings.bots or rt.broker.positions()):
+        days = [_d(x) for x in cal.sessions(cal.next_session(pd.Timestamp(booked)), before) if x < before]
+        for day in [x for x in days[-CATCH_UP_SESSIONS:] if not rt.state.phases_for(x)]:
+            out.add(day)
+            _alert(rt, day, "WARNING", f"No run at all on {day}", "Nothing was recorded that day: the Mac was off or "
+                   "asleep, or the program could not start. No decision was made and no order was sent; the day's close "
+                   "is booked now, late.", key="missed_day")
+    return sorted(out)
+
+
+def _late_prices(rt: Runtime, T: pd.Timestamp, now: pd.Timestamp, w: dict) -> None:
+    """The close is booked as soon as the fund bots' own funds have today's bar. The stack bot decides on others too,
+    and waits for them until 55 minutes after the close: keep asking for those still behind until PRICES_UNTIL."""
+    if rt.fetch is None or not w["post_close_from"] <= now <= w["close"] + PRICES_UNTIL:
+        return
+    try:
+        behind = store.behind(T)
+        if not behind:
+            return
+        _say_kept(rt, _d(T), rt.fetch(behind))
+        left = store.behind(T)
+        rt.log.info("late prices: asked again for %s; still behind: %s", ", ".join(behind), ", ".join(left) or "none")
+    except Exception as exc:  # noqa: BLE001 - asked again on the next run; the other bots still start after this
+        rt.log.warning("late prices: %s: %s", type(exc).__name__, str(exc)[:200])
 
 
 def _run_phase(rt: Runtime, S: str, phase: str, fn, out: dict) -> None:
@@ -864,7 +1041,7 @@ def _tick_locked(rt: Runtime, now: pd.Timestamp, clock=None) -> dict:
     rt.state.set_flag("last_tick", now.isoformat())
 
     # 1) bookkeeping for earlier sessions that never had their close booked (e.g. the Mac was asleep)
-    for s in rt.state.unfinished_sessions(before=_d(today)):
+    for s in _unbooked(rt, today):
         t = current()
         if not _backoff(rt, s, "POST_CLOSE", t):
             _run_phase(rt, s, "POST_CLOSE", lambda s=s, t=t: _post_close(rt, pd.Timestamp(s), t), out)
@@ -881,7 +1058,7 @@ def _tick_locked(rt: Runtime, now: pd.Timestamp, clock=None) -> dict:
     w = windows(today, rt.sched())
     # if an earlier close is still unbooked, the book does not show what is really held:
     # no new orders until it is (bookkeeping phases carry on)
-    behind = rt.state.unfinished_sessions(before=S)
+    behind = _unbooked(rt, today)
 
     def order_phase(phase: str, fn):
         if behind:
@@ -908,6 +1085,8 @@ def _tick_locked(rt: Runtime, now: pd.Timestamp, clock=None) -> dict:
         t = current()
         if t >= w["post_close_from"] and not _backoff(rt, S, "POST_CLOSE", t):
             _run_phase(rt, S, "POST_CLOSE", lambda: _post_close(rt, today, t), out)
+    else:
+        _late_prices(rt, today, current(), w)
     out["now"] = current().isoformat()
     return out
 
@@ -1021,6 +1200,19 @@ def _stack_bot_first_today(now, text: str) -> bool:
     return True
 
 
+def _resend(rt: Runtime) -> None:
+    """Offer Discord again what it did not take earlier, from any bot (qlab.notify.discord.resend)."""
+    resend = getattr(rt.notifier, "resend", None)
+    if resend is None:
+        return
+    try:
+        res = resend()
+        if res["sent"] or res["given_up"]:
+            rt.log.info("messages sent late: %(sent)d; still waiting: %(left)d; given up: %(given_up)d", res)
+    except Exception as exc:  # noqa: BLE001 - a message must never stop the tick
+        rt.log.warning("sending late messages failed: %s", type(exc).__name__)
+
+
 def _check_speed(rt: Runtime, out: dict, started: float) -> None:
     """Warn, at most once a day, when one run took minutes: the scheduler starts no other run meanwhile."""
     took = max(0.0, time.time() - started)
@@ -1057,12 +1249,14 @@ def tick(now=None, *, paths: Paths | None = None, settings: Settings | None = No
                     _stock_bot(rt, _as_ny(now), out)
                     _options_bot(rt, _as_ny(now), out)
                     _stack_bot(rt, _as_ny(now), out)
+                    _resend(rt)
                     return out
                 out = _tick_locked(rt, _wall_clock(), clock=_wall_clock)
                 _check_speed(rt, out, started)          # the fund bots' own time; the stock bot's comes after
                 _stock_bot(rt, _wall_clock(), out)
                 _options_bot(rt, _wall_clock(), out)
                 _stack_bot(rt, _wall_clock(), out)
+                _resend(rt)
                 return out
             finally:
                 rt.close()

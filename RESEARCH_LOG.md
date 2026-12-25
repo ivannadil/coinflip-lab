@@ -1350,3 +1350,59 @@ ledger stays at 236 counted trials, 8 looks).
 - **Waits for the owner:** J3's path (an exception to the power-check rule for options cards, or a power check for
   them; or option history and a backtester), J1's data, registering anything in January, the Cboe licence question,
   any push.
+
+
+## 2026-12-24 (night): the whole lab reviewed; thirteen plain bugs repaired
+
+- **What.** The owner asked for a full review from 2026-11-21 to today, read-only, with a ranked fix list, and then:
+  "After the report, fix only the bugs on the list that change no gate or threshold, on a branch, with the full suite
+  run, and merge". The report and its register of 180 faults are his copies, in
+  `~/Desktop/Claude/coinflip-lab/review/` (2026-12-24-full-review.md, 2026-12-24-bug-register.md).
+- **What the review says, in short.** Nothing has been shown to beat a coin flip. The gates stop junk (at most 3% of
+  fake rules pass), and nobody has measured how often they turn away a real edge. The fund cards sat an easier final
+  exam than the stock rules. The weak part is everything around the testing: price files, alerts, and what the owner
+  is told each day.
+- **23 December, explained.** The daily download came back without the row of 12-22 and replaced good files. The fund
+  bots refused all day, which was right, but the alert blamed "quotes". H004's coin, H007's coin and H004 (log only)
+  were due that afternoon. That evening the file had 12-23 but still not 12-22, and the check looked at the last row
+  only: one more such night would have put H004 in cash instead of the Treasury fund, with no alert.
+- **Repaired** (details and tests in `research/bank/bank.yaml`; none changes a gate, a threshold, a bot's rule, its
+  fills or its kill rules):
+  - B038: the monitor counts from the first moment a bot could hold anything. H004 since promotion reads +1.02%
+    (it showed +6.05%), its coin +0.21%, H007's coin +1.07%.
+  - B039: the options bot looks back ten sessions for a dividend that arrived late and books it on its own date.
+  - B033: the options week counts every book's fill checks.
+  - B035: a stock with no official close is "not known", never a blank price that stops the next morning.
+  - B040: a price download is compared with the stored file. Lost days are put back and a clearly worse file is
+    refused, one fund at a time. The row of a day that is still going on is never stored. When one of the last 30
+    sessions is still missing, a month-end bot works out its choice again with that day's price filled in (level with
+    the day before, and 5% above and below it), and stands aside if any of them differs. `qlab status` no longer calls
+    a file with a blank day "current".
+  - B041: every refusal names its own cause; a message that fails is kept and sent later, marked late, and one that
+    Discord refuses for good never holds up the others.
+  - B042: D09's month-change download writes its record with each file, so the two cannot disagree.
+  - B043: raw closes are never written over adjusted ones, and an empty answer never empties a stored file.
+  - B044: the fund account pays a dividend only to who held the fund at the previous close, also when it comes late.
+  - B045: a session with no run at all is booked and reported late.
+  - B046: a broken program file raises one alert instead of silence.
+  - B047: after the close the download goes on until every fund has its price, or 50 minutes have passed.
+  - B048: wrong words (D09's label, the critic's stage, a two-day move shown as one, a line cut off every day).
+- **One change in when a bot acts, by design:** the month-end bots' 30-session check in B040. It can make a bot skip a
+  purchase or a sale, and then it says so. It never stops a rule that reads only the calendar, nor the sale of a bot
+  that may only sell (kill switch, suspension).
+- **Older entries now known to be wrong.** H004's +6.1% was put down to the market ("luck in the market, not a
+  bug", 12-04; the entry of 12-11 agrees): about 5 of those points were the counting fault of B038. Entry B001 of the
+  bank said D07 was withdrawn: it ran in round 2 and failed its twins (p 0.126). Entry B002 credited the clean-room
+  audits: the builder found it, before round 1.
+- **Not repaired, and why:** `research/bank/2026-12-24-sweep.md` (what waits for his yes, and smaller weak spots).
+  B034 stays open: it is a change to a scheduled task's prompt.
+- **Checked.** Three independent reviewers. One recomputed the report's numbers (24 findings), one checked its bug
+  register (45), and one tried to break the repaired code. The last one found three serious faults, all in the new
+  price guard: a lost ex-date's dividend counted twice, a price from the middle of a day booked as its close, and a
+  stored file nobody can read keeping every good download out. It also found more than a dozen small ones. All were
+  repaired before the merge except two small ones, which are in the sweep file: up to 29 messages at once after two
+  weeks with the Mac off, and a dividend that goes wrong when two faults meet. The reviewer found no gate, threshold,
+  rule, fill or kill rule changed, and the same fingerprints. Full suite on the final code, in 102 parts: 5,092
+  passed, 4 skipped, 2 expected failures (both open before this and still open), none failed.
+- **Ledger.** Unchanged: 75 hypotheses, 251 trials, 8 lockbox looks. Nothing registered, no card run, nothing
+  downloaded, nothing pushed.

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 
@@ -37,6 +38,7 @@ RESEARCH_END = pd.Timestamp(stocks.END)                    # the research caches
 OVERLAP_FROM = pd.Timestamp("2026-11-13")                  # the bot's daily downloads start here (ten sessions back)
 BARS_COLUMNS = ["t", "o", "h", "l", "c", "v", "n", "vw"]
 ACTION_TYPES = "cash_dividend,forward_split,reverse_split,spin_off"
+log = logging.getLogger("qlab.stockbot")
 SECTOR_FUNDS = panel_mod.SECTOR_FUNDS
 FUNDS = panel_mod.FUNDS
 
@@ -403,10 +405,28 @@ class BotCache:
         return df["c_all"] if "c_all" in df else None
 
     def store_daily(self, key: str, raw: pd.DataFrame, split: pd.DataFrame, div: pd.DataFrame, all_: pd.DataFrame) -> None:
+        """One stock's daily rows, raw and adjusted, replacing its file. An answer with no row at all (a ticker that
+        was renamed or delisted) never replaces a stored history: the file stays as it was, one line in the log."""
+        if not len(raw) and self.daily_path(key).exists():
+            log.warning("%s: no daily rows came back; the stored ones were kept", key)
+            return
         out = raw.merge(split[["t", "c"]].rename(columns={"c": "c_split"}), on="t", how="left") \
                  .merge(div[["t", "c"]].rename(columns={"c": "c_div"}), on="t", how="left")
         _write_csv(out, self.daily_path(key))
         _write_csv(all_[["t", "c"]].rename(columns={"c": "c_all"}), self.all_path(key))
+
+    def store_raw(self, key: str, raw: pd.DataFrame) -> None:
+        """Raw daily rows alone (a member outside the month's list: it only ranks next month). The adjusted closes
+        stored while it was on the list are kept, session by session; a session without one takes its raw close. (Raw
+        closes used to be written over all of them, and the stock's dividends and splits were gone from the record.)"""
+        def closes(path: Path, column: str) -> pd.DataFrame:
+            rows = raw[["t", "c"]].copy()
+            old = pd.read_csv(path) if path.exists() else pd.DataFrame()
+            if len(old) and column in old:
+                rows["c"] = rows["t"].map(old.drop_duplicates("t", keep="last").set_index("t")[column]).fillna(rows["c"])
+            return rows
+        daily = self.daily_path(key)
+        self.store_daily(key, raw, closes(daily, "c_split"), closes(daily, "c_div"), closes(self.all_path(key), "c_all"))
 
     # 15-minute bars
     def store_bars(self, name: str, df: pd.DataFrame) -> None:

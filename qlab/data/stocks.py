@@ -550,16 +550,29 @@ def download_bars15(plan: pd.DataFrame | None = None, verbose: bool = True, firs
                 mins = ny.dt.hour * 60 + ny.dt.minute
                 df = df[(mins >= 570) & (mins < 960)].reset_index(drop=True)
             path.parent.mkdir(parents=True, exist_ok=True)
-            df.to_csv(path, index=False, compression={"method": "gzip", "mtime": 0})
-            done[name] = {"rows": int(len(df)), "asof": asof if isinstance(asof, str) else None,
-                          "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "feed": "sip", "adjustment": "raw",
-                          "retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-            if n % 25 == 0 or n == len(jobs):
-                MANIFEST15.write_text(json.dumps(done, indent=1, sort_keys=True))
-                if verbose:
-                    print(f"  15-minute {n}/{len(jobs)} {key} {year}: {len(df)} bars", flush=True)
-    MANIFEST15.write_text(json.dumps(done, indent=1, sort_keys=True))
+            # the record goes in just before the file takes its name: a run stopped at any point leaves either both, or
+            # no file, which is simply fetched again. (A file without its record was never fetched again and the panel
+            # did not see it: D09 would have stopped buying until someone repaired it by hand.)
+            scratch = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+            try:
+                df.to_csv(scratch, index=False, compression={"method": "gzip", "mtime": 0})
+                done[name] = {"rows": int(len(df)), "asof": asof if isinstance(asof, str) else None,
+                              "sha256": hashlib.sha256(scratch.read_bytes()).hexdigest(), "feed": "sip",
+                              "adjustment": "raw", "retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+                _write_record15(done)
+                os.replace(scratch, path)
+            finally:
+                scratch.unlink(missing_ok=True)
+            if verbose and (n % 25 == 0 or n == len(jobs)):
+                print(f"  15-minute {n}/{len(jobs)} {key} {year}: {len(df)} bars", flush=True)
     return {"jobs": len(jobs), "refused": refused}
+
+
+def _write_record15(done: dict) -> None:
+    """manifest15.json, whole or not at all."""
+    scratch = MANIFEST15.with_name(f".{MANIFEST15.name}.{os.getpid()}.tmp")
+    scratch.write_text(json.dumps(done, indent=1, sort_keys=True))
+    os.replace(scratch, MANIFEST15)
 
 
 def load_bars15(key: str, start: str | None = None, end: str | None = None) -> pd.DataFrame:

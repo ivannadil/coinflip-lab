@@ -1794,10 +1794,12 @@ def test_a3_with_or_without_the_hook_the_fund_side_is_byte_for_byte_the_same(tmp
     assert norm(results[0][0]) == norm(results[1][0])
 
 
-def test_a4_a_sandbox_never_starts_the_stack_bot(monkeypatch):
+def test_a4_a_sandbox_never_starts_the_stack_bot(monkeypatch, tmp_path):
     import logging
     from types import SimpleNamespace
+    from qlab import config as lab_config
     from qlab.live import tick as tick_mod
+    monkeypatch.setattr(lab_config, "LOGS", tmp_path)       # the hook keeps the day's errors there: never the live folder
     monkeypatch.setattr(R, "launch", lambda *a, **k: (_ for _ in ()).throw(AssertionError("launched")))
     out = {}
     tick_mod._stack_bot(SimpleNamespace(paths=SimpleNamespace(sandbox=True), log=logging.getLogger("t")),

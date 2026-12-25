@@ -479,6 +479,25 @@ def _stackbot_unavailable(exc: BaseException) -> None:
         logging.getLogger("qlab").warning(msg)
 
 
+def _live_unavailable(exc: BaseException) -> None:
+    """The live commands (`tick`, `status` and the rest) could not be registered, so no bot runs: say so on stderr, in
+    the log and, once a day, on Discord. The command itself then ends with an error."""
+    import contextlib
+    msg = f"qlab's live commands are unavailable ({type(exc).__name__}: {str(exc)[:200]}): no bot runs until it is fixed"
+    print(msg, file=sys.stderr)
+    with contextlib.suppress(Exception):         # reporting must not fail either
+        from .live.paths import Paths
+        paths = Paths.live()
+        paths.logs.mkdir(parents=True, exist_ok=True)
+        log = paths.logs / "live-import.log"
+        told = log.exists() and any(line.startswith(time.strftime("%Y-%m-%d")) for line in log.read_text().splitlines()[-1000:])
+        with open(log, "a", encoding="utf-8") as fh:
+            fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+        if not told:
+            from .notify.discord import Notifier
+            Notifier(paths).send("ERROR", "No bot can run: the lab's own program does not load", msg)
+
+
 def main(argv: list[str] | None = None) -> int:
     _guard()
     ap = argparse.ArgumentParser(prog="qlab", description="Coin-Flip Lab (paper trading only)")
@@ -558,8 +577,8 @@ def main(argv: list[str] | None = None) -> int:
     try:  # live / operations commands
         from .live import cli_live
         cli_live.register(sub)
-    except ImportError:
-        pass
+    except Exception as exc:  # noqa: BLE001 - the other commands still run
+        _live_unavailable(exc)
 
     try:  # league 4's daily stock bot (shadow, no orders): a broken stockbot package must never stop other commands
         from .stockbot import cli as stockbot_cli

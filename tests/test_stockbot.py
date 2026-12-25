@@ -402,32 +402,32 @@ def test_what_is_due_and_what_is_skipped():
 def test_message_texts_are_fixed_and_name_an_unproven_rule():
     cfg = _config(("D08", "D09"))
     d08, d09 = cfg.rules
-    assert d09.title == "D09 UNPROVEN (failed the final: t of at least 3)" and d08.title == "D08"
+    assert d09.title == "D09 UNPROVEN (failed these tests in the final: t of at least 3)" and d08.title == "D08"
     sev, title, body = messages.decide("2026-11-25", d09, [("GEV", "fell most against its sector over trading hours")],
                                        [("CRWD", "its holding period ended")], 20, None, cfg.rules)
     assert sev == "INFO"
-    assert title == "Stock bot [SHADOW]: D09 UNPROVEN (failed the final: t of at least 3), decisions for the close, 2026-11-25"
+    assert title == "Stock bot [SHADOW]: D09 UNPROVEN (failed these tests in the final: t of at least 3), decisions for the close, 2026-11-25"
     assert body == ("Buy at the close (1):\n  GEV: fell most against its sector over trading hours\n"
                     "Sell at the close (1):\n  CRWD: its holding period ended\nHolding 20 after the close.\n\n"
-                    "D09 is UNPROVEN (failed the final: t of at least 3).")
+                    "D09 is UNPROVEN (failed these tests in the final: t of at least 3).")
     sev, title, body = messages.decide("2026-11-25", d08, [], [], 19, "the sector fund XLE has no bar or open today",
                                        cfg.rules)
     assert sev == "WARNING" and title == "Stock bot [SHADOW]: D08, decisions for the close, 2026-11-25"
     assert body == ("No new entries today: the sector fund XLE has no bar or open today.\n"
-                    "No change. Holding 19 after the close.\n\nD09 is UNPROVEN (failed the final: t of at least 3).")
+                    "No change. Holding 19 after the close.\n\nD09 is UNPROVEN (failed these tests in the final: t of at least 3).")
     assert messages.open_book("2026-11-25", {}, cfg.rules) is None
     sev, title, body = messages.open_book("2026-11-25", {"D08": {"rule": [("AAPL", 190.5)], "control": [("MSFT", 410.0)]}},
                                           cfg.rules)
     assert title == "Stock bot [SHADOW]: sold at the open, 2026-11-25"
     assert body == ("D08: sold 1 at the open: AAPL $190.50\nD08 coin-flip control: sold 1: MSFT $410.00\n\n"
-                    "D09 is UNPROVEN (failed the final: t of at least 3).")
+                    "D09 is UNPROVEN (failed these tests in the final: t of at least 3).")
     sev, title, body = messages.close_book("2026-11-25", {"D09": {
         "bought": [("GEV", 600.0)], "sold": [], "pnl": -12.5, "ret": -0.0025, "equity": 4987.5, "control_pnl": 3.0,
         "control_ret": 0.0006, "control_equity": 5003.0, "held": ["GEV", "GOOG"]}}, cfg.rules)
     assert title == "Stock bot [SHADOW]: the close, 2026-11-25"
-    assert body == ("D09 UNPROVEN (failed the final: t of at least 3):\n  bought 1 at the close: GEV $600.00\n"
+    assert body == ("D09 UNPROVEN (failed these tests in the final: t of at least 3):\n  bought 1 at the close: GEV $600.00\n"
                     "  today -12.50 dollars (-0.25%), equity $4,987.50; coin-flip control +3.00 (+0.06%), equity "
-                    "$5,003.00\n  holding 2: GEV, GOOG\n\nD09 is UNPROVEN (failed the final: t of at least 3).")
+                    "$5,003.00\n  holding 2: GEV, GOOG\n\nD09 is UNPROVEN (failed these tests in the final: t of at least 3).")
     sev, title, body = messages.alert("WARNING", "no new entries on 2026-11-25", "x.", cfg.rules)
     assert title == "Stock bot [SHADOW]: no new entries on 2026-11-25" and body.endswith("t of at least 3).")
 
@@ -442,7 +442,7 @@ def test_every_message_of_a_replayed_day_is_labelled(replayed):
     assert {m["phase"] for m in msgs} >= {"OPEN_BOOK", "DECIDE", "CLOSE_BOOK"}
     for m in msgs:
         assert m["title"].startswith("Stock bot [SHADOW]")
-        assert "UNPROVEN (failed the final: t of at least 3)" in m["title"] + m["body"]
+        assert "UNPROVEN (failed these tests in the final: t of at least 3)" in m["title"] + m["body"]
     close = next(m for m in msgs if m["phase"] == "CLOSE_BOOK")
     assert "D06:" in close["body"] and "D08:" in close["body"] and "D09 UNPROVEN" in close["body"]
     assert "coin-flip control" in close["body"]
@@ -468,13 +468,13 @@ def test_the_configuration_refuses_what_it_does_not_understand(tmp_path):
         parse({"rules": [{**good, "failed_conditions": ["x"]}]})
     unproven = parse({"rules": [{**good, "proven": False, "failed_conditions": ["matched twins p at most 0.05",
                                                                               "t of at least 2"]}]}).rules[0]
-    assert unproven.label == "UNPROVEN (failed the final: matched twins p at most 0.05; t of at least 2)"
+    assert unproven.label == "UNPROVEN (failed these tests in the final: matched twins p at most 0.05; t of at least 2)"
     from qlab.stockbot.config import load
     real = load(Path(__file__).resolve().parents[1] / "config" / "stockbot.yaml")    # the owner's fallback: D09 only
     assert real.stage == "shadow" and real.capital == 10000.0 and real.control_seed == 11
     assert [(r.id, r.strategy, r.capital_fraction, r.proven) for r in real.rules] == \
         [("D09", "trading_hours_residual_reversal", 1.0, False)]
-    assert real.rules[0].title == ("D09 UNPROVEN (failed the final: beat its coin-flip twins (p 0.078); "
+    assert real.rules[0].title == ("D09 UNPROVEN (failed these tests in the final: beat its coin-flip twins (p 0.078); "
                                    "t of at least 3 (t 1.44))")
 
 
@@ -504,7 +504,7 @@ def test_status_and_promotion_with_an_empty_configuration(tmp_path, capsys):
     bot = sb.StockBot(cfg, sb.BotPaths(tmp_path / "b"), FakeNotifier(), sb.ReplayProvider(None))
     try:
         text = sb.format_status(bot.status())
-        assert "D09 UNPROVEN (failed the final: t of at least 3)" in text
+        assert "D09 UNPROVEN (failed these tests in the final: t of at least 3)" in text
     finally:
         bot.close()
 
@@ -1249,6 +1249,18 @@ def test_the_nightly_self_check_matches_the_replays_and_finds_a_live_decision_th
         assert any("self-check" in m[1] for m in note.sent)
         assert bot.ledger.session_record(T)["clean"] is False
         assert any(i["cause"] == "check:mismatch" for i in bot.ledger.incidents())
+        body = next(m[2] for m in note.sent if "self-check" in m[1])
+        assert "so this may be a bug" in body and "likely cause" not in body
+        # a decision that had failed closed on data that arrived later: that is the likely cause (2026-12-23's message
+        # said "may be a bug" with nothing about it)
+        bot.ledger.set_phase(T, "DECIDE", "DONE", {**det, "fail_closed": "the sector funds were not current"})
+        bot.ledger.con.execute("DELETE FROM phases WHERE session=? AND phase='CHECK'", (f"{T:%Y-%m-%d}",))
+        bot.ledger.con.execute("DELETE FROM alerts WHERE cause='check:mismatch'")
+        bot.ledger.con.commit()
+        bot.run_phase(T, "CHECK", clock.times(T)["CHECK"])
+        body = [m[2] for m in note.sent if "self-check" in m[1]][-1]
+        assert "failed closed (the sector funds were not current)" in body and "likely cause and not a bug" in body
+        assert "may be a bug" not in body and bot.ledger.session_record(T)["clean"] is False
         # a decision made before the self-check existed (no book in its record): its picks are compared
         del det["D09"]["book"], det["D09"]["entries"]
         bot.ledger.set_phase(T, "DECIDE", "DONE", det)
@@ -1707,7 +1719,7 @@ def test_the_portfolio_message_text_is_fixed():
         "    IEF for the month end rebalancing flow coin-flip control: 21.71 shares bought at $91.31 on average, "
         "$92.22 at the close (+1.0%)\n"
         "\n"
-        "D09 is UNPROVEN (failed the final: t of at least 3).")
+        "D09 is UNPROVEN (failed these tests in the final: t of at least 3).")
     _, _, body = messages.portfolio("2026-12-01", books[:1], {"missing": True}, cfg.rules)
     assert "Fund account (the fund bots and their coin-flip controls):\n  its report for today is not written yet" in body
     assert "coin-flip control (the same rules" not in body and "ahead of" not in body      # one book: no comparison

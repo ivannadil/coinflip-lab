@@ -7,13 +7,18 @@ mistaken for a real one.
 
 With no webhook configured (or inside a replay sandbox) the same payload is
 appended to logs/notifications.jsonl and nothing leaves the machine.
+
+A message Discord did not take (no answer, too many messages, or its own error) is
+kept in logs/unsent.jsonl, and the tick offers it again on every run (`resend`).
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 SEVERITIES = ("INFO", "WARNING", "ERROR", "CRITICAL")
 COLORS = {"INFO": 0x4C8BF5, "WARNING": 0xE8A317, "ERROR": 0xD64545, "CRITICAL": 0x7A0C0C}
@@ -25,6 +30,8 @@ FOOTER = "PAPER TRADING: simulated money only. Not real profit or loss."
 # Discord's documented limits
 MAX_CONTENT, MAX_EMBEDS, MAX_TITLE, MAX_DESC = 2000, 10, 256, 4096
 MAX_FIELDS, MAX_FIELD_NAME, MAX_FIELD_VALUE, MAX_FOOTER, MAX_TOTAL = 25, 256, 1024, 2048, 6000
+UNSENT_HOURS = 48           # a message Discord did not take is offered again for this long
+REFUSED = (400, 413)        # Discord will never take this very message (any other refusal is about the webhook: all wait)
 
 
 def _cut(text, limit: int) -> str:
@@ -85,6 +92,17 @@ def build_payload(severity: str, title: str, body: str = "", fields: list[dict] 
     if fields:
         embed["fields"] = fields
     return clamp_payload({"content": f"[PAPER] {severity}: {title}", "embeds": [embed]})
+
+
+def _packed(name: str, lines: list[str]) -> list[dict]:
+    """Fields that hold every line whole: as many as it takes, each inside Discord's limit. (One field for all of them
+    cut the fourth bot's line off every day of December 2026.)"""
+    parts: list[list[str]] = [[]]
+    for line in (_cut(x, MAX_FIELD_VALUE) for x in lines):
+        if parts[-1] and len("\n".join([*parts[-1], line])) > MAX_FIELD_VALUE:
+            parts.append([])
+        parts[-1].append(line)
+    return [{"name": f"{name} (continued)" if i else name, "value": "\n".join(x)} for i, x in enumerate(parts) if x]
 
 
 def _read_env_file(path) -> dict[str, str]:
@@ -168,7 +186,64 @@ class Notifier:
         payload = build_payload(severity, title, body, fields)
         delivered, status, attempts = self._deliver(payload)
         self._log(severity, title, payload, delivered, status)
+        if attempts and not delivered and (status is None or status == 429 or status >= 500):
+            self._keep(severity, title, payload)        # it may well go through in two minutes: `resend`
         return {"delivered": delivered, "status": status, "attempts": attempts, "payload": payload}
+
+    # ------------------------------------------------------------------ messages Discord did not take
+    @property
+    def unsent_file(self):
+        return self.paths.logs / "unsent.jsonl"
+
+    def _keep(self, severity: str, title: str, payload: dict) -> None:
+        row = {"first_tried": datetime.now(timezone.utc).isoformat(timespec="seconds"), "severity": severity,
+               "title": title, "payload": payload}
+        with open(self.unsent_file, "a", encoding="utf-8") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)              # each bot's process writes here, and the tick rewrites it
+            fh.write(json.dumps(row, sort_keys=True) + "\n")
+
+    def resend(self, now: datetime | None = None) -> dict:
+        """Offer Discord again what it did not take, oldest first, each marked with when it was first tried. The tick
+        calls this on every run. It stops at the first message that fails again and keeps the rest; a message Discord
+        refuses for itself (REFUSED) or older than UNSENT_HOURS is given up (notifications.jsonl has them all). The file
+        is rewritten after each message, so a run that dies repeats at most one. Returns {"sent", "left", "given_up"}."""
+        out = {"sent": 0, "left": 0, "given_up": 0}
+        path = self.unsent_file
+        if not path.exists() or not path.stat().st_size or not self.webhook_configured():
+            return out
+        now = now or datetime.now(timezone.utc)
+        with open(path, "r+", encoding="utf-8") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            lines = [x for x in fh.read().splitlines() if x.strip()]
+            while lines:
+                try:
+                    row = json.loads(lines[0])
+                    first = datetime.fromisoformat(row["first_tried"])
+                    old = now - first > timedelta(hours=UNSENT_HOURS)
+                    severity, title, payload = row["severity"], row["title"], dict(row["payload"])
+                except (KeyError, TypeError, ValueError):   # cut off while it was written, or not ours: it must not hold
+                    old = True                              # up the rest
+                if old:
+                    out["given_up"] += 1
+                else:
+                    at = first.astimezone(ZoneInfo("America/New_York"))
+                    late = clamp_payload({**payload, "content": f"{payload.get('content', '')} (sent late: first tried "
+                                          f"{at:%Y-%m-%d %H:%M} New York time)"})
+                    delivered, status, _ = self._deliver(late)
+                    if delivered:
+                        self._log(severity, title, late, True, status)
+                        out["sent"] += 1
+                    elif status in REFUSED:
+                        out["given_up"] += 1
+                    else:
+                        break
+                lines.pop(0)
+                fh.seek(0)
+                fh.truncate()
+                fh.write("".join(f"{x}\n" for x in lines))
+                fh.flush()
+        out["left"] = len(lines)
+        return out
 
     # ------------------------------------------------------------------ message shapes
     def trades(self, session: str, phase: str, fills: list[dict]) -> dict | None:
@@ -202,22 +277,17 @@ class Notifier:
         ]
         fields = []
         for group, label in (("bots", "Bots"), ("controls", "Coin-flip controls")):
-            rows = report.get(group) or []
-            if rows:
-                text = "\n".join(
-                    f"{b['id']} [{b['stage']}] day ${b.get('pnl_day', 0):+,.2f}, total ${b.get('pnl_total', 0):+,.2f}, "
-                    f"dd {b.get('drawdown', 0):.1%}, fills {b.get('fills_today', 0)}" for b in rows)
-                fields.append({"name": label, "value": text})
+            fields += _packed(label, [
+                f"{b['id']} [{b['stage']}] day ${b.get('pnl_day', 0):+,.2f}, total ${b.get('pnl_total', 0):+,.2f}, "
+                f"dd {b.get('drawdown', 0):.1%}, fills {b.get('fills_today', 0)}" for b in report.get(group) or []])
         fwd = report.get("forward") or []
         if fwd:
             from ..reports.daily import forward_line
-            fields.append({"name": "Each bot as if it had traded since promotion (engine, net of costs, over cash)",
-                           "value": "\n".join(forward_line(x) for x in fwd)[:1000]})
+            fields += _packed("Each bot as if it had traded since promotion (engine, net of costs, over cash)",
+                              [forward_line(x) for x in fwd])
         decided = [f"{b['id']} [{b['stage']}]: {b['decided_night']}"
                    for group in ("bots", "controls") for b in (report.get(group) or []) if b.get("decided_night")]
-        if decided:
-            fields.append({"name": "Held overnight by each bot's rules (shadow = logged only)",
-                           "value": "\n".join(decided)[:1000]})
+        fields += _packed("Held overnight by each bot's rules (shadow = logged only)", decided)
         trades = report.get("trades") or []
         fields.append({"name": "Trades today", "value": f"{len(trades)} fill(s); {len(report.get('rejected_orders') or [])} order(s) rejected"})
         risk = report.get("risk", {})
@@ -229,7 +299,8 @@ class Notifier:
         phases = report.get("system", {}).get("phases", {})
         if phases:
             fields.append({"name": "System", "value": ", ".join(f"{k}: {v}" for k, v in phases.items())})
-        severity = "WARNING" if (par.get("mismatches") or risk.get("events")) else "INFO"
+        missed = any(v in ("FAILED", "SKIPPED") for v in phases.values())
+        severity = "WARNING" if (par.get("mismatches") or risk.get("events") or missed) else "INFO"
         return self.send(severity, f"Daily paper report, {report.get('session', '')}", "\n".join(lines), fields)
 
 

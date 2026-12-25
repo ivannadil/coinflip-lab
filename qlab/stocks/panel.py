@@ -650,8 +650,8 @@ def _file_stamp(path: Path) -> list:
 
 
 def _recorded15() -> dict:
-    """The 15-minute manifest. The downloader rewrites it in place, so a read that lands on a half-written file is
-    tried again a few times before it counts as an error."""
+    """The 15-minute manifest. The downloader swaps in a whole new file each time; a read that still meets a half-written
+    one (an older downloader rewrote it in place) is tried again a few times before it counts as an error."""
     if not stocks.MANIFEST15.exists():
         return {}
     for attempt in range(5):

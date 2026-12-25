@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from .. import config
+from .. import cal, config
 from ..backtest import stats
 from ..backtest.engine import CostModel, run_backtest
 from ..strategies import incubator
@@ -35,13 +35,39 @@ def _strategy(entry: dict):
     return base
 
 
-def _window_returns(x: np.ndarray, n: int, n_boot: int, seed: int) -> np.ndarray:
+def _window_returns(x: np.ndarray, n: int, n_boot: int, seed: int, first: np.ndarray | None = None) -> np.ndarray:
+    """Returns over n sessions resampled from x. With `first`, each window's first session earns first[i] in place of
+    x[i]: the same session without its night (see _night_counts)."""
     rng = np.random.default_rng(seed)
     out = np.empty(n_boot)
     for b in range(n_boot):
         idx = stats.stationary_bootstrap_indices(len(x), 10.0, rng)[:n]
-        out[b] = float(np.prod(1.0 + x[idx]) - 1.0)
+        window = x[idx]
+        if first is not None:
+            window[0] = first[idx[0]]
+        out[b] = float(np.prod(1.0 + window) - 1.0)
     return out
+
+
+def _night_counts(promoted: str, first_session: pd.Timestamp) -> bool:
+    """Whether the night into the first live session belongs to the live record (bank B038).
+
+    A session's return is its night (from the previous close) and then its day. The bot could hold that night only if
+    it was promoted before the previous close. A promotion known only by its date may have come after that day's
+    close, so its first night is left out."""
+    when = pd.Timestamp(promoted)
+    if len(promoted.strip()) <= 10:
+        return False
+    when = when.tz_localize("UTC") if when.tzinfo is None else when
+    return bool(when <= cal.session_close(cal.previous_session(first_session)))
+
+
+def _day_only(res) -> pd.Series:
+    """Each session's excess return after costs for a bot that starts at that session's open: the day alone, with the
+    cost of buying what the rule holds that day."""
+    side = np.array([CostModel().side_cost(s) for s in res.symbols])
+    held = res.W[1::2]
+    return pd.Series((held * res.X[1::2]).sum(axis=1) - np.abs(held) @ side, index=res.sessions)
 
 
 def promoted_date(entry: dict, bots: list[dict]) -> str | None:
@@ -81,10 +107,16 @@ def check_bot(entry: dict, since: str | None = None, n_boot: int = 4000, promote
     res = run_backtest(wn, wd, panel, CostModel())
     listed = str(promoted or entry.get("promoted") or "")[:10]
     start = pd.Timestamp(since or listed or panel.sessions[-1]).tz_localize(None)
-    live = res.daily_excess[res.daily_excess.index > start]
+    live = res.daily_excess[res.daily_excess.index > start].copy()
     hist = res.daily_excess[res.daily_excess.index <= start]
+    # the live record starts with the first segment after the promotion, for the bot, its range and its twins alike
+    whole = not len(live) or bool(since) or _night_counts(str(promoted or entry.get("promoted") or ""), live.index[0])
+    day_only = _day_only(res)
+    if not whole:
+        live.iloc[0] = day_only[live.index[0]]
     out = {"id": entry["id"], "stage": entry.get("stage"), "since": str(start.date()), "sessions": int(len(live)),
            "through": str(pd.Timestamp(res.daily_excess.index[-1]).date()) if len(res.daily_excess) else None,
+           "first_night_counted": bool(whole),
            "tier": "T5: after promotion, engine-computed (paper fills are reported separately)"}
     if len(live) < MIN_SESSIONS:
         out["status"] = f"too early: {len(live)} sessions since promotion (need {MIN_SESSIONS})"
@@ -93,7 +125,8 @@ def check_bot(entry: dict, since: str | None = None, n_boot: int = 4000, promote
         return out
     x = live.to_numpy()
     realised = float(np.prod(1.0 + x) - 1.0)
-    band = _window_returns(hist.to_numpy(), len(x), n_boot, seed=17)
+    band = _window_returns(hist.to_numpy(), len(x), n_boot, seed=17,
+                           first=None if whole else day_only[hist.index].to_numpy())
     sl = res.slice(live.index[0], None)
     # twins: the same position pattern slid in time, scored on the live sessions only
     rng = np.random.default_rng(23)
@@ -102,6 +135,8 @@ def check_bot(entry: dict, since: str | None = None, n_boot: int = 4000, promote
     twin = np.empty(1000)
     for i, k in enumerate(rng.integers(5, T - 5, size=len(twin))):
         seg = (np.roll(res.W, 2 * int(k), axis=0)[live_seg] * res.X[live_seg]).sum(axis=1)
+        if not whole:
+            seg[0] = 0.0                            # the same night left out
         twin[i] = float(np.prod(1.0 + (1.0 + seg[0::2]) * (1.0 + seg[1::2]) - 1.0) - 1.0)
     eq = np.cumprod(1.0 + x)
     out.update({

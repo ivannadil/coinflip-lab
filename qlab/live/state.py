@@ -87,6 +87,12 @@ class StateStore:
         out = [r["session"] for r in rows if not self.phase_final(r["session"], "POST_CLOSE")]
         return sorted(out)
 
+    def last_booked(self, before: str) -> str | None:
+        """The latest session before `before` whose close was booked."""
+        r = self.conn.execute("SELECT MAX(session) AS s FROM phases WHERE phase='POST_CLOSE' AND status='DONE' AND "
+                              "session<?", (before,)).fetchone()
+        return r["s"] if r else None
+
     def last_session(self) -> str | None:
         r = self.conn.execute("SELECT MAX(session) AS s FROM phases").fetchone()
         return r["s"] if r else None

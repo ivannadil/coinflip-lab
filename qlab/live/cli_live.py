@@ -94,7 +94,10 @@ def _calendar_lines(now: pd.Timestamp, schedule: dict) -> tuple[list[str], pd.Ti
 
 
 def _data_line(settings, expected: pd.Timestamp) -> str:
-    """The oldest last-bar date among the symbols the listed bots use, against what should exist."""
+    """The oldest last priced day among the symbols the listed bots use, against what should exist, and any day without
+    a price in the month and a half before it. A row without a price does not count: on 2026-12-23 the files held a blank
+    row for the 22nd, this line read its date and said "current", and the tick was refusing to trade on it. Both closes
+    count, as they do for the tick: the one traded and the adjusted one the rules read."""
     symbols: set[str] = set()
     for b in settings.bots:
         try:
@@ -104,9 +107,13 @@ def _data_line(settings, expected: pd.Timestamp) -> str:
     if not symbols:
         return "data through:  no bot symbols to check"
     last: dict[str, pd.Timestamp | None] = {}
+    holes: set[pd.Timestamp] = set()
+    recent = cal.sessions(expected - pd.Timedelta(days=60), expected)[-tick_mod.RECENT_SESSIONS:]
     for sym in sorted(symbols):
         try:
-            last[sym] = pd.Timestamp(store.load(sym).index[-1]).tz_localize(None).normalize()
+            priced = store.load(sym)[["close", "adj_close"]].dropna().index
+            last[sym] = pd.Timestamp(priced[-1])
+            holes |= set(recent[(recent > priced[0]) & (recent < priced[-1])].difference(priced))
         except Exception:  # noqa: BLE001 - no cache for a symbol is a finding, not a crash
             last[sym] = None
     missing = [s for s, d in last.items() if d is None]
@@ -114,6 +121,9 @@ def _data_line(settings, expected: pd.Timestamp) -> str:
         return f"data through:  MISSING for {', '.join(missing)}"
     oldest = min(last.values())
     verdict = "current" if oldest >= expected else f"BEHIND: the last completed session is {expected:%Y-%m-%d}"
+    if holes:
+        verdict = (verdict if oldest < expected else "NOT WHOLE") + "; no price for " + ", ".join(
+            f"{d:%Y-%m-%d}" for d in sorted(holes))
     return f"data through:  {oldest:%Y-%m-%d} for {', '.join(sorted(symbols))} ({verdict})"
 
 

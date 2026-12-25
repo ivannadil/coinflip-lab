@@ -5,6 +5,8 @@ fails today because the flaw is still there, so the suite stays green, and the m
 xfail turns that into a failure until the marker is removed and the entry is closed as fixed. Written by the weekly
 research sprint of 2026-12-12 (run 2026-12-11), which never edits live code: the fixes are for a session the owner
 watches.
+
+B033, B038 and B039 were fixed on 2026-12-24 and lost their mark. B034 is still open: it waits for the owner's yes.
 """
 from __future__ import annotations
 
@@ -21,8 +23,6 @@ from .optionsbot_fixtures import make_bot, run_days
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.xfail(strict=True, reason="bank B033 (open): the options bot's weekly summary counts the baselines' fill "
-                                        "checks only, so a neighbour's failed check never reaches Discord")
 def test_the_week_reports_a_neighbours_failed_fill_check(tmp_path):
     bot, m, note = make_bot(tmp_path)
     try:
@@ -60,9 +60,6 @@ def _h004_entry():
 
 
 @pytest.mark.skipif(not (ROOT / "data" / "cache" / "daily" / "SPY.csv.gz").exists(), reason="no daily data cache")
-@pytest.mark.xfail(strict=True, reason="bank B038 (open): the monitor counts the first live session's night segment, "
-                                        "which began at a close before the promotion (H004: Fri 2026-11-20 close to "
-                                        "Mon 11-23 open, +4.97%)")
 def test_the_monitor_does_not_count_a_night_that_began_before_the_promotion(monkeypatch):
     from qlab.research import monitor
     real = monitor.panel_for
@@ -76,8 +73,6 @@ def _dividends_booked(bot, session):
     return [e for e in bot.ledger.events(session=session) if e["kind"] == "dividend"]
 
 
-@pytest.mark.xfail(strict=True, reason="bank B039 (open): a daily-file row for the ex-date that still reads 0 is taken "
-                                        "as no dividend for good, as on 2026-12-18 ($2.337 never booked)")
 def test_a_dividend_the_file_first_shows_as_zero_is_booked_once_it_appears(tmp_path):
     from .optionsbot_fixtures import FakeMarket
     m = FakeMarket(dividends={"2026-12-09": 0.0})

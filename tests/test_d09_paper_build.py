@@ -421,7 +421,7 @@ def test_message_examples_are_exact():
                                                                   "hours")], [("CRWD", "its holding period ended")],
                                              20, None, cfg.rules, ["Alpaca paper mirror: off."])
     assert sev == "INFO"
-    assert title == "Stock bot [PAPER]: D09 UNPROVEN (failed the final: t of at least 3), orders for the close, 2026-11-25"
+    assert title == "Stock bot [PAPER]: D09 UNPROVEN (failed these tests in the final: t of at least 3), orders for the close, 2026-11-25"
     assert body == ("Buy orders for the closing auction (1):\n"
                     "  GEV: fell most against its sector over trading hours\n"
                     "Sell orders for the closing auction (1):\n"
@@ -430,7 +430,7 @@ def test_message_examples_are_exact():
                     "These orders are in the lab's own paper simulator and fill at the official close.\n"
                     "Alpaca paper mirror: off.\n"
                     "\n"
-                    "D09 is UNPROVEN (failed the final: t of at least 3).")
+                    "D09 is UNPROVEN (failed these tests in the final: t of at least 3).")
     sev, title, body = messages.decide_paper("2026-11-25", d09, [], [], 19, "the sector fund XLE has no bar or open "
                                              "today", cfg.rules, ["Alpaca paper mirror: off."])
     assert sev == "WARNING"
@@ -438,7 +438,7 @@ def test_message_examples_are_exact():
                     "No orders today. Holding 19 after the close.\n"
                     "Alpaca paper mirror: off.\n"
                     "\n"
-                    "D09 is UNPROVEN (failed the final: t of at least 3).")
+                    "D09 is UNPROVEN (failed these tests in the final: t of at least 3).")
     lines = messages.mirror_decide_lines({"status": "sent", "sent": [{"side": "sell", "qty": 12, "ticker": "COIN"},
                                                                     {"side": "buy", "qty": 26, "ticker": "SNDK"}],
                                           "not_sent": [{"side": "buy", "ticker": "AZO", "why": mirror.WHY_SMALL}]})
@@ -454,14 +454,14 @@ def test_message_examples_are_exact():
         "equity": 4987.5, "control_pnl": 3.0, "control_ret": 0.0006, "control_equity": 5003.0, "held": ["GEV", "GOOG"],
         "paper_error": None}}, cfg.rules)
     assert title == "Stock bot [PAPER]: the close, 2026-11-25"
-    assert body == ("D09 UNPROVEN (failed the final: t of at least 3):\n"
+    assert body == ("D09 UNPROVEN (failed these tests in the final: t of at least 3):\n"
                     "  orders filled at the close, bought 1: GEV $600.00\n"
                     "  orders filled at the close, sold 1: CRWD $52.00\n"
                     "  today -12.50 dollars (-0.25%), equity $4,987.50; coin-flip control +3.00 (+0.06%), equity "
                     "$5,003.00\n"
                     "  holding 2: GEV, GOOG\n"
                     "\n"
-                    "D09 is UNPROVEN (failed the final: t of at least 3).")
+                    "D09 is UNPROVEN (failed these tests in the final: t of at least 3).")
     rows = [dict(side="buy", ticker="SNDK", qty=26, exact_qty=26.77, filled_qty=26, filled_avg_price=89.91,
                  official_close=89.83, slippage_bps=8.906, model_bps=2.3, status="filled"),
             dict(side="buy", ticker="LRCX", qty=6, exact_qty=6.40, filled_qty=3, filled_avg_price=150.10,

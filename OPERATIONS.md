@@ -26,7 +26,7 @@ Tick phases (New York time; the calendar's real close is used, so 13:00 on early
 | Pre-open | 60 to 12 min before the open | refresh data, check the last bar is the previous session, compute today's positions, queue opening-auction orders |
 | Post-open | 5+ min after the open | record opening fills |
 | Pre-close | 40 to 15 min before the close | compute tonight's positions, queue closing-auction orders |
-| Post-close | 10+ min after the close | record closing fills, mark to market, parity check, daily report, digest |
+| Post-close | 10+ min after the close | record closing fills, mark to market, parity check, daily report, digest; until 50 min after the close, ask again for funds the other bots wait for |
 
 In Pacific time on a normal day: pre-open 05:30 to 06:18, post-open from 06:35, pre-close 12:20 to 12:45,
 post-close from 13:10. A window that passes while the Mac is asleep is **skipped and logged, never chased**.
@@ -111,6 +111,8 @@ means a skipped trade, nothing worse. The daily report says which windows were m
 
 Each reads the value from the keyboard without showing it and writes `.env` readable only by you. Then
 `Q notify-test` sends a test message. Without a webhook, every message goes to `var/logs/notifications.jsonl`.
+A message Discord did not take (no network, too many messages, its own error) waits in `var/logs/unsent.jsonl` and is
+offered again on every tick for 48 hours, marked "sent late".
 
 The Discord webhook was set by the owner on 2026-11-21 and tested. What arrives in that channel, all labelled
 PAPER: a pre-open check on each trading morning, simulated fills (the control bots, until a real bot reaches
@@ -190,6 +192,12 @@ because subscription logins expire.
 | Symptom | What the system did | What to do |
 |---|---|---|
 | "data stale" alert, no orders | failed closed | `Q data refresh`; if Yahoo is down, wait: no data, no trades |
+| "The price download is missing ..." | the day was put back from the stored file, so the bots read whole files | nothing, unless it comes back every day: then the source needs a look |
+| "The price download was refused for ..." | it lacked more than five stored days, or was on another scale (a split in one file only), so the stored file was kept; the other funds went on | if it comes back every day, look at both; if the new one is right, move the stored file in `data/cache/daily/` aside and run `Q data refresh` |
+| "the stored prices lack <day>" | the month-end bot stood aside: one of its funds lacks a day of the last 30, and that day's price can change what the bot would hold | `Q data refresh` after the close; if the day stays missing, the source needs a look |
+| "A stored price file could not be read: ..." | the broken file was replaced by the new download | nothing; if it happens again, check the disk |
+| "No run at all on <day>" | the Mac was off or asleep all day, or the program could not start; the close is booked late, no order is sent | nothing, if the Mac was off; else read `var/logs/tick.err.log` |
+| "No bot can run: the lab's own program does not load" | no command of the live side works, so no bot runs | read `var/logs/live-import.log`; undo the last code change |
 | A phase shows `skipped` | the window passed (Mac asleep or job not running) | nothing; check the sleep settings |
 | "parity error" | today's orders differ from decisions recomputed on final data | read the daily report; suspend the bot (`Q kill`) until explained |
 | A bot is `halved` or `suspended` | its drawdown passed a written limit | read its report; `Q review-clear --bot <id> --note "..."` only after a written review |
@@ -197,7 +205,8 @@ because subscription logins expire.
 | Two ticks at once | the second one exits (lock file) | nothing |
 | Disk nearly full | | `du -sh data var reports`; old logs in `var/logs` can be deleted |
 
-Logs: `var/logs/tick.out.log`, `tick.err.log`, `notifications.jsonl`. The paper book is `var/paper.db`, the
+Logs: `var/logs/tick.out.log`, `tick.err.log`, `notifications.jsonl`, `unsent.jsonl` (messages waiting to go out),
+`live-import.log` (only when the program did not load). The paper book is `var/paper.db`, the
 research ledger `var/lab.db`. Back them up by copying the files while no tick is running.
 
 ## The options bot (shadow, cards O01 and O02)

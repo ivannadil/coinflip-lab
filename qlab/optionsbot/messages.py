@@ -167,8 +167,10 @@ def weekly(session: str, summary: dict, cards) -> tuple[str, str, str]:
                              f"{signed(lead + cc['half_cent'])} at no cost")
             lines.append(f"  bids below intrinsic value at a decision so far: {base.get('below_intrinsic', 0)}")
         f = summary.get("fills", {}).get(card.id) or {}
-        lines.append(f"  fill checks: {f.get('pass', 0)} passed, {f.get('fail', 0)} failed, {f.get('unchecked', 0)} "
-                     f"unchecked, {f.get('error', 0)} not read")
+        lines.append(f"  fill checks: {_checks(f)}")
+        near = summary.get("neighbour_fills", {}).get(card.id)
+        if near and near.get("books"):
+            lines.append(f"  fill checks of its {near['books']} neighbours: {_checks(near)}")
         for w in summary.get("kill", {}).get(card.id) or []:
             lines.append(f"  kill rule: {w}")
         if card.id in (summary.get("suspended") or []):
@@ -178,6 +180,11 @@ def weekly(session: str, summary: dict, cards) -> tuple[str, str, str]:
     lines.append(f"Clean sessions: {c.get('clean', 0)} of {c.get('sessions', 0)}, {c.get('clean_in_a_row', 0)} in a "
                  "row.")
     return "INFO", f"{PREFIX}: the week to {session}", _with_labels(lines, cards)
+
+
+def _checks(f: dict) -> str:
+    return (f"{f.get('pass', 0)} passed, {f.get('fail', 0)} failed, {f.get('unchecked', 0)} unchecked, "
+            f"{f.get('error', 0)} not read")
 
 
 def checkpoint(session: str, card, number: int, result: dict, cards) -> tuple[str, str, str]:

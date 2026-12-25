@@ -80,6 +80,11 @@ def _day(session) -> str:
     return str(session)[:10]
 
 
+def price_or_none(x) -> float | None:
+    """A price, or None (stored as NULL) where there is none: a stock with no official close that day."""
+    return float(x) if x is not None and float(x) > 0 else None
+
+
 class Ledger:
     def __init__(self, path: Path | str, readonly: bool = False):
         """readonly: open an existing ledger for reading only (the fund tick's look at what is due), never creating or
@@ -204,10 +209,11 @@ class Ledger:
         return {r["key"]: dict(r) for r in rows}
 
     def set_positions(self, con, rule: str, book: str, rows: dict) -> None:
+        """A position bought at a close that has no official price keeps no entry price (NULL)."""
         con.execute("DELETE FROM positions WHERE rule=? AND book=?", (rule, book))
         con.executemany("INSERT INTO positions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                         [(rule, book, k, float(v["weight"]), float(v["shares"]), v["entry_session"],
-                          float(v["entry_price"]), v.get("pair")) for k, v in rows.items()])
+                          price_or_none(v["entry_price"]), v.get("pair")) for k, v in rows.items()])
 
     def put_mark(self, con, session, rule: str, book: str, equity: float, ret: float, pnl: float, cost: float,
                  held: int, cash: float = 0.0) -> None:

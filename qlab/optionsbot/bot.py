@@ -44,6 +44,7 @@ RETIRE_T = -2.0                         # the forward test's retire flag at any 
 FUTILITY_CHECKPOINT = 3                 # t below 0 at the third checkpoint: futility
 ORD = clock.ORDER
 CENT = 0.005
+DIVIDEND_LOOKBACK = 10                  # sessions a booked "no dividend" is looked at again in the daily file (B039)
 log = logging.getLogger("qlab.optionsbot")
 
 
@@ -432,43 +433,64 @@ class OptionsBot:
             self.alert(session, "dividend:disagree", "WARNING", f"SPY's dividend of {_day(session)}: two sources differ",
                        f"Alpaca's corporate actions give {messages.money(float(guess))} a share with ex-date "
                        f"{_day(session)}; the lab's daily SPY file, the record, gives {messages.money(float(record))}. "
-                       "The file's amount is the one booked.")
+                       "The file's amount is the one booked." + (" If the file adds the dividend in the next "
+                       f"{DIVIDEND_LOOKBACK} sessions, it is booked then, as of its ex-date." if not record else ""))
+
+    def _zero_dividends(self) -> list[str]:
+        """The last DIVIDEND_LOOKBACK sessions booked with no dividend, oldest first. The daily file can show a
+        session's bar before its dividend (SPY on 2026-12-18: the file read 0 at the close and 2.337 the next day), so
+        a 0 is looked at again until then (bank B039)."""
+        booked = sorted(k.split(":", 1)[1] for k, v in self.ledger.prices("dividend:").items() if v == 0.0)
+        if not booked:
+            return []
+        recent = cal.sessions(pd.Timestamp(booked[-1]) - pd.Timedelta(days=40), pd.Timestamp(booked[-1]))
+        first = f"{recent[-DIVIDEND_LOOKBACK:][0]:%Y-%m-%d}"
+        return [d for d in booked if d >= first]
 
     def _resolve_dividends(self) -> list[str]:
-        """Each pending ex-date (its CLOSE_BOOK ran before the daily SPY file reached it): once the file reaches it,
-        the dividend is booked as of that ex-date, for every book and control that held SPY at the previous close, and
-        their daily values from then on are raised to match; one alert says it was booked late. Run at the start of
-        every bookkeeping phase. Returns the sessions still pending."""
+        """Each pending ex-date (its CLOSE_BOOK ran before the daily SPY file reached it), and each recent session
+        booked with no dividend: once the file has the amount, it is booked as of that ex-date, for every book and
+        control that held SPY at the previous close; their daily values from then on are raised to match and the cycles
+        that end there are worked out again; one alert says it was booked late. Run at the start of every bookkeeping
+        phase. Returns the sessions still pending (a session booked with 0 is not pending: its CHECK does not wait)."""
         still = []
-        for name, info in sorted(self.ledger.flags("dividend_pending:").items()):
-            if not info:
-                continue
-            day = name.split(":", 1)[1]
+        pending = [name.split(":", 1)[1] for name, info in self.ledger.flags("dividend_pending:").items() if info]
+        zeros = [d for d in self._zero_dividends() if d not in pending]
+        for day in sorted(pending + zeros):
             record = self._file_dividend(day)
+            if day in zeros and not record:
+                continue                                              # still none in the file: nothing to correct
             if record is None:
                 still.append(day)
                 continue
             prev = pd.Timestamp(cal.previous_session(_s(day)))
-            rows = []
+            rows = {}
             if record > 0 and prev >= pd.Timestamp(self.cfg.first_session):
                 for book in self.books():
                     shares = self._end_of(book, prev)["shares"]
                     if shares > 1e-9:
-                        rows.append((book, record * shares, shares))
+                        rows[book] = (record * shares, shares)
             with self.ledger.tx() as con:
-                for book, amount, shares in rows:
+                for book, (amount, shares) in rows.items():
                     self.ledger.add_events(con, day, ORD["CLOSE_BOOK"], "CLOSE_BOOK", book,
                                            [("dividend", amount, {"per_share": record, "shares": shares, "late": True})])
                     self.ledger.shift_marks(con, book, day, amount)
+                for spec in self.cfg.books:
+                    mine, its = (rows.get(b, (0.0,))[0] for b in (spec.book, control(spec.book)))
+                    if mine or its:
+                        self.ledger.shift_boundaries(con, spec.book, day, mine, its)
                 con.execute("INSERT OR REPLACE INTO prices VALUES (?, ?)", (f"dividend:{day}", float(record)))
-                self.ledger.set_flag(name, None, con=con)
+                if day in pending:
+                    self.ledger.set_flag(f"dividend_pending:{day}", None, con=con)
             if rows:
+                why = ("showed no dividend for the session" if day in zeros else "did not have the session yet")
                 self.alert(day, "dividend:late", "WARNING", f"SPY's dividend of {day} was booked late",
                            f"{messages.money(record)} a share with ex-date {day} was credited as of that day to "
                            f"{len(rows)} book(s) and control(s) holding SPY at the previous close "
-                           f"({', '.join(b for b, _, _ in rows[:6])}{' and more' if len(rows) > 6 else ''}): the lab's "
-                           "daily SPY file did not have the session yet when its close was booked. Their daily values "
-                           "from that day on were raised to match.")
+                           f"({', '.join(list(rows)[:6])}{' and more' if len(rows) > 6 else ''}): the lab's "
+                           f"daily SPY file {why} when its close was booked. Their daily values "
+                           "from that day on were raised to match, and the cycles that ended since were worked out "
+                           "again.")
             self._compare_dividend_guess(day, record)
         return still
 
@@ -1436,17 +1458,23 @@ class OptionsBot:
                                 "median_cost": float(np.median(costs)) if costs else None,
                                 "control_costs": self.control_costs(spec.book, T),
                                 "below_intrinsic": self.below_intrinsic(spec.book, T)}
-        fills, kill = {}, {}
+        fills, near, kill = {}, {}, {}
         for card in self.cfg.cards:
-            counts = {"pass": 0, "fail": 0, "unchecked": 0, "error": 0}
-            for r in self.ledger.fill_checks(card.id):
-                counts[r["result"]] = counts.get(r["result"], 0) + 1
-            fills[card.id] = counts
+            fills[card.id] = self._fill_counts(card.books[:1])
+            near[card.id] = {**self._fill_counts(card.books[1:]), "books": len(card.books) - 1}
             kill[card.id] = [f"rule {n.split(':')[2]}, {n.split(':')[3]} since {v['since']}"
                              for n, v in self.ledger.flags(f"kill:{card.id}:").items() if v]
-        return {"books": books, "fills": fills, "kill": kill, "clean": self.ledger.clean_counts(),
+        return {"books": books, "fills": fills, "neighbour_fills": near, "kill": kill, "clean": self.ledger.clean_counts(),
                 "suspended": [c.id for c in self.cfg.cards if self.ledger.get_flag(f"suspended:{c.id}")],
                 "spy": self._spy_summary(T)}
+
+    def _fill_counts(self, books) -> dict:
+        """The fill checks of these books so far, by result."""
+        counts = {"pass": 0, "fail": 0, "unchecked": 0, "error": 0}
+        for book in books:
+            for r in self.ledger.fill_checks(book):
+                counts[r["result"]] = counts.get(r["result"], 0) + 1
+        return counts
 
     def _spy_summary(self, T) -> dict | None:
         """SPY over the week and since the bot's first close (card O01's forward-test table lists SPY beside the

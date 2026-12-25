@@ -212,6 +212,25 @@ class Ledger:
             prev = new_value
         return len(rows)
 
+    def shift_boundaries(self, con, book: str, session, amount: float, control_amount: float) -> int:
+        """The same late credit in `book`'s cycles: every boundary from `session` on is raised (the book's side by
+        `amount`, its control's by `control_amount`), and each cycle that ends there is worked out again from its two
+        boundaries. Returns the cycles changed."""
+        day = _day(session)
+        con.execute("UPDATE boundaries SET book_value=book_value+?, control_value=control_value+? "
+                    "WHERE book=? AND session>=?", (float(amount), float(control_amount), book, day))
+        rows = con.execute("SELECT * FROM cycles WHERE book=? AND end>=? ORDER BY end", (book, day)).fetchall()
+        for r in rows:
+            a, b = (con.execute("SELECT book_value, control_value FROM boundaries WHERE book=? AND session=?",
+                                (book, r[k])).fetchone() for k in ("start", "end"))
+            book_ret = b["book_value"] / a["book_value"] - 1.0
+            control_ret = b["control_value"] / a["control_value"] - 1.0
+            detail = {**json.loads(r["detail"] or "{}"), "start_values": [a["book_value"], a["control_value"]],
+                      "end_values": [b["book_value"], b["control_value"]]}
+            self.put_cycle(con, book, r["start"], r["end"], book_ret, control_ret, book_ret - control_ret, r["cost"],
+                           detail)
+        return len(rows)
+
     def closes(self) -> dict:
         """SPY's official closes the bot has read: session -> close."""
         rows = self.con.execute("SELECT key, value FROM prices WHERE key LIKE 'close:%' AND value IS NOT NULL "
@@ -284,6 +303,12 @@ class Ledger:
         """(True, value) when `key` was read before (value may be None: read, and there was none); else (False, None)."""
         row = self.con.execute("SELECT value FROM prices WHERE key=?", (key,)).fetchone()
         return (True, row["value"]) if row else (False, None)
+
+    def prices(self, prefix: str) -> dict:
+        """Every price read so far whose key starts with `prefix`: key -> value (None: read, and there was none)."""
+        rows = self.con.execute("SELECT key, value FROM prices WHERE substr(key, 1, ?)=? ORDER BY key",
+                                (len(prefix), prefix)).fetchall()
+        return {r["key"]: r["value"] for r in rows}
 
     def put_price(self, key: str, value) -> None:
         if self.readonly:

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
+from .. import cal
 from ..data import store
 from ..execution.broker import OrderState
 from ..execution.sim import PORTFOLIO, SimBroker
@@ -68,8 +69,11 @@ def market_conditions(session: str) -> dict:
             i = spy.index.get_loc(day)
             row = spy.iloc[i]
             out["spy_day_return"] = _f(row["close"] / row["open"] - 1.0)
-            if i > 0:
-                prev = spy.iloc[i - 1]
+            before = cal.previous_session(day)
+            if before not in spy.index:                 # never the move since some earlier day (2026-12-23)
+                out["spy_missing"] = str(before.date())
+            else:
+                prev = spy.loc[before]
                 out["spy_night_return"] = _f((row["open"] + row["dividend"]) / prev["close"] - 1.0)
                 out["spy_close_to_close"] = _f((row["close"] + row["dividend"]) / prev["close"] - 1.0)
     except Exception:  # noqa: BLE001
@@ -364,6 +368,9 @@ def render_markdown(r: dict) -> str:
         if "spy_close_to_close" in m:
             L.append(f"- SPY: {m['spy_close_to_close']:+.2%} close to close ({m.get('spy_night_return', 0):+.2%} overnight, "
                      f"{m.get('spy_day_return', 0):+.2%} during the day)")
+        elif "spy_missing" in m:
+            L.append(f"- SPY: {m.get('spy_day_return', 0):+.2%} from the open to the close. No close-to-close move: the "
+                     f"stored prices lack {m['spy_missing']}.")
         L.append("")
     if r.get("research"):
         L += ["## Research pipeline", "", ", ".join(f"{k}: {v}" for k, v in sorted(r["research"].items())) + ".", ""]

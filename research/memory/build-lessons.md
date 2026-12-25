@@ -127,6 +127,21 @@ fix-lane entry in the improvement bank, or a commit.
       decides otherwise".
     - Check: a test reaches a checkpoint and asserts that the label, the stage and the ledger status are unchanged.
 
+## 10. Added from the full review (2026-12-24)
+
+28. [ ] Compare a download with what is already stored before it replaces it, and write every file whole or not at all.
+    - From: `research/bank/bank.yaml` B040 (on 2026-12-23 a file without the row of 12-22 replaced a good one), B042 and
+      B043 (a file without its record; raw closes over adjusted ones; an empty answer over a history).
+    - Check: a test stores a good file, offers a worse one (a lost day, an empty answer, another scale, a write that
+      dies half way) and reads the good one back.
+29. [ ] Check the whole stretch of data a rule reads, not only its last row.
+    - From: B040 (the fund tick looked at the last row only); `research/bank/2026-12-24-sweep.md` (the stack bot still
+      looks at the decision day only).
+    - Check: a test takes out one earlier day and expects a refusal that names it.
+30. [ ] Do not count a message as said until it was delivered.
+    - From: B041 (the warning of 2026-12-17 never arrived, and the lab believed it had).
+    - Check: a test cuts the connection and the message still arrives on a later run.
+
 ## Not on the list yet (real, left out to keep it short)
 
 - The list is a selection: each cited entry is real, but not every instance is listed.

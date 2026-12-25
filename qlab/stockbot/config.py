@@ -49,11 +49,11 @@ class RuleSpec:
 
     @property
     def label(self) -> str:
-        """"" for a rule that passed the final; "UNPROVEN (failed the final: ...)" otherwise."""
+        """"" for a rule that passed the final; "UNPROVEN (failed these tests in the final: ...)" otherwise."""
         if self.proven:
             return ""
         if self.failed_conditions:
-            return "UNPROVEN (failed the final: " + "; ".join(self.failed_conditions) + ")"
+            return "UNPROVEN (failed these tests in the final: " + "; ".join(self.failed_conditions) + ")"
         return "UNPROVEN"
 
     @property

@@ -1,6 +1,19 @@
 # Project status
 
-Last updated: 2026-12-19, in the afternoon, by the parent session. **The overnight options research (branch
+Last updated: 2026-12-24, about 23:30 Pacific, by the parent session. **The whole lab was reviewed on the owner's
+request, and thirteen plain bugs were repaired and merged on his "fix only the bugs on the list that change no gate or
+threshold, on a branch, with the full suite run, and merge".** The report, its ranked list of 21 fixes and the
+register of 180 faults are in `~/Desktop/Claude/coinflip-lab/review/`. Repaired: B033, B035, B038 and B039, and B040
+to B048 (price files compared before they are replaced; alerts that name the true cause and are sent again when they
+fail; late dividends; days without a run; misleading words). H004 since promotion reads +1.02%, not +6.05%. **One
+behaviour changed:** a month-end bot stands aside when one of the last 30 sessions is missing and that day's price
+could change what it would hold. No gate, threshold, bot rule, config or scheduled task was changed; no card was run;
+nothing was pushed. Full suite on the final code, in 102 parts: 5,092 passed, 4 skipped, 2 expected failures (both
+open before this and still open), none failed. Waiting for the owner: his yes list in the report (section 3), first
+the daily message (B034), a second price source and the stack bot's backup. Weak spots left open:
+`research/bank/2026-12-24-sweep.md`. See "2026-12-24 (night)" in `RESEARCH_LOG.md`.
+
+Before that: 2026-12-19, in the afternoon, by the parent session. **The overnight options research (branch
 `vrp-research`) is merged into main, on the owner's "Yes, merge it"; it registered nothing and ran no trial.** It adds
 three drafts in `research/drafts/vrp-2027-01/` (the record and the owner's list are in its `README.md`): J1, half-size
 short VIX futures in contango (no data to check it; not recommended); J2, the modelled monthly SPY put only while VIX
@@ -733,11 +746,11 @@ On the owner's request of 2026-12-12 ("BUILD IT AS A REAL SHADOW BOT, WHATEVER T
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
 00j. **From the sprint of 2026-12-19** (details in `reports/weekly/2026-12-19.md`):
-    - **B038** (the monitor counts a first night that began before a bot's promotion; H004's +6.10% is about +1.1%
-      without it) and **B039** (the options bot booked SPY's $2.337 dividend of 12-18 as 0: the file's row existed with
-      the dividend still blank): live-side fixes for a session you watch; strict-xfail regression tests are in the suite.
-    - Optional: a message line when an options neighbour buys back or stops (O01.n4, your exit rule, stopped on 12-15
-      at $16.60 after an $8.20 sale, and no message said so).
+    - ~~**B038** and **B039**~~ Done 2026-12-24, on his "fix only the bugs on the list that change no gate or
+      threshold": the monitor starts at the first moment a bot could hold anything (H004 reads +1.02%, not +6.10%), and
+      SPY's dividend of 12-18 is booked late, on its own date, at the next close.
+    - A message line when an options neighbour buys back or stops (O01.n4, your exit rule, stopped on 12-15 at $16.60
+      after an $8.20 sale, and no message said so): goes with the daily message (B034), on your yes.
     - Data remains the lever (00d): two more ideas were too small for the lab's data at their published sizes.
 00i. ~~The loop plan (2026-12-16)~~ Done the same evening, on his "No, do it tonight after it is done": built,
     tested blind, reviewed, merged and pushed (on his "Yes, push"), with his numbers (50%, two cards a family a
@@ -752,17 +765,16 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 00b. ~~Ledger backups~~ Done on your yes (2026-12-04, fc2b27d): daily at 21:30, 14 days kept (`docs/BACKUPS.md`).
 00f. **From the sprint of 2026-12-11** (details in `reports/weekly/2026-12-11.md`, Needs you):
     - ~~**D09 and the paper stage**~~ Done the same night (see "2026-12-11 (night)"): built, reviewed and merged;
-      promoted on his yes from 2026-12-14; its Alpaca paper mirror on, on his second yes. Still open from it: **B035**
-      (a missing official close freezes the next morning; older than the build, never seen live), for a session he
-      watches. The original entry follows. **D09 and the paper stage:** it meets the ten-clean-sessions condition (every
+      promoted on his yes from 2026-12-14; its Alpaca paper mirror on, on his second yes. **B035** (a missing official
+      close froze the next morning; never seen live) is fixed since 2026-12-24. The original entry follows. **D09 and the paper stage:** it meets the ten-clean-sessions condition (every
       replay matched), but `qlab stockbot promote-to-paper` always refuses in this build ("this build has no order code at all, so there is nothing to
       promote to"; `promotion_check` in `qlab/stockbot/bot.py`). The paper stage first needs a build session the owner
       watches that adds the paper order path (and, if he wants, wires the Alpaca paper mirror,
       `qlab/execution/alpaca_paper.py`, with paper keys he stores himself), then his yes. It would stay UNPROVEN pretend
       money. The parent session is taking the decision up with him. (Corrected 2026-12-11 evening; the first version
       said the command needed only his word.)
-    - **B033** (options summary: the neighbours' fill checks) and **B034** (evening review calls the fund bots "stock
-      bots"; a `prompts/` change, your yes): fixes for a session you watch; regression tests already in the suite.
+    - ~~**B033** (options summary: the neighbours' fill checks)~~ Done 2026-12-24. **B034** (the evening note leaves out
+      the stock bot; a `prompts/` change) still needs your yes: 12 of 19 evening notes were wrong because of it.
     - **O03** (weekly put spread): a watched session to build a bought leg into the options bot, then your yes.
     - **Cboe's data terms:** the lab reads Cboe's VIX file daily; Cboe's index documents bar AI use of its index data
       without consent. Worth reading the VIX history's terms.

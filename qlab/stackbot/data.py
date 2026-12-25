@@ -987,9 +987,10 @@ class AlpacaProvider:
                 if tk in bad:
                     errors.append(f"{k}: a multi-symbol request failed after retries")
                     continue
-                raw = got["raw"][tk]
-                bot.cache.store_daily(k, raw, got.get("split", got["raw"])[tk], got.get("dividend", got["raw"])[tk],
-                                      got.get("all", got["raw"])[tk])            # as D09's REFRESH stores them
+                if set(adjustments) == {"raw"}:                       # as D09's REFRESH stores them
+                    bot.cache.store_raw(k, got["raw"][tk])
+                else:
+                    bot.cache.store_daily(k, *(got[adj][tk] for adj in ("raw", "split", "dividend", "all")))
                 if bars_from is not None:
                     bot.cache.store_bars(k, feed.regular_session(bars[tk]))
         return errors
@@ -1018,6 +1019,9 @@ class AlpacaProvider:
         for sym in ALPACA_FUNDS:
             if sym in bad:
                 errors.append(f"{sym}: a daily-bars request failed after retries")
+                continue
+            if not len(got["raw"][sym]):
+                errors.append(f"{sym}: no daily rows came back; the stored file was kept")
                 continue
             raw = got["raw"][sym][["t", "o", "h", "l", "c", "v"]]
             out = raw.merge(got["split"][sym][["t", "c", "v"]].rename(columns={"c": "c_split", "v": "v_split"}),

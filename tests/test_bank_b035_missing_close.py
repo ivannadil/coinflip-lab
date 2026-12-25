@@ -1,21 +1,14 @@
-"""Regression test for improvement-bank entry B035 (research/bank/bank.yaml), open.
+"""Regression test for improvement-bank entry B035 (research/bank/bank.yaml), fixed 2026-12-24.
 
-As in tests/test_bank_open_fixes.py, the test states the behaviour the fix must produce and is marked
-xfail(strict=True) while the entry is open: it fails today because the flaw is still there, and the moment a fix makes
-it pass, strict xfail turns that into a failure until the marker is removed and the entry is closed as fixed. It has a
-file of its own because it was found during D09's paper-stage build, which adds test files and edits none
-(research/drafts/d09-paper/SPEC.md section 10).
+It was written while the entry was open, marked xfail(strict=True) as in tests/test_bank_open_fixes.py, and lost the
+mark with the fix. It has a file of its own because it was found during D09's paper-stage build, which adds test files
+and edits none (research/drafts/d09-paper/SPEC.md section 10).
 """
 from __future__ import annotations
-
-import pytest
 
 from .test_stockbot import costs, research, ten_days  # noqa: F401  (fixtures)
 
 
-@pytest.mark.xfail(strict=True, raises=TypeError,
-                   reason="bank B035 (open): a stock bought at the close with no official close is stored with no "
-                          "entry price, and the next session's OPEN_BOOK fails in Ledger.set_positions")
 def test_the_session_after_a_missing_official_close_opens(tmp_path, ten_days, research, costs):  # noqa: F811
     import shutil
 

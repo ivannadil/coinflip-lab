@@ -387,9 +387,10 @@ class AlpacaProvider:
                 if t in bad:
                     errors.append(f"{k}: a multi-symbol request failed after retries")
                     continue
-                raw = got["raw"][t]
-                bot.cache.store_daily(k, raw, got.get("split", got["raw"])[t], got.get("dividend", got["raw"])[t],
-                                      got.get("all", got["raw"])[t])
+                if with_adjusted:
+                    bot.cache.store_daily(k, *(got[adj][t] for adj in adjustments))
+                else:
+                    bot.cache.store_raw(k, got["raw"][t])
                 if with_bars:
                     bot.cache.store_bars(k, feed.regular_session(b[t]))
         if funds:
@@ -1577,7 +1578,7 @@ class StockBot:
                         old = pos.pop(k, None)
                         if old and price > 0:
                             closed.setdefault((r.id, book), []).append(
-                                (self.ticker(k), old["entry_session"], float(old["entry_price"]), price,
+                                (self.ticker(k), old["entry_session"], old["entry_price"], price,
                                  _split_since(panel, d, j, old["entry_session"])))
                 for k in list(pos):
                     if k not in today:
@@ -1690,14 +1691,14 @@ class StockBot:
                 p = rows[k]
                 j = (col or {}).get(k)
                 close = float(panel.C[d, j]) if j is not None and panel.C[d, j] > 0 else None
-                paid = float(p["entry_price"])
+                paid = p["entry_price"]                  # None: it had no official close the day it was bought (B035)
                 change, split = None, False
-                if close is not None and p["entry_session"] != today and paid > 0:
+                if close is not None and p["entry_session"] != today and paid:
                     f = _split_since(panel, d, j, p["entry_session"])
                     change, split = close * f / paid - 1.0, f != 1.0
                 held.append((self.ticker(k), p["entry_session"], paid, close, change, split))
-            sold = [(t, entry, paid, at, at * f / paid - 1.0, f != 1.0)
-                    for t, entry, paid, at, f in closed.get((r.id, book), []) if paid > 0]
+            sold = [(t, entry, paid, at, at * f / paid - 1.0 if paid else None, f != 1.0)
+                    for t, entry, paid, at, f in closed.get((r.id, book), [])]
             out.append({"rule": r, "book": book, "start": self.start_equity(r), "since": since,
                         "equity": float(m["equity"]), "pnl": float(m["pnl"]), "held": held, "sold": sold})
         return out
@@ -1882,10 +1883,14 @@ class StockBot:
         elif result["differences"]:
             self._not_clean(T, "the decision differed from a replay on the stored data: " +
                             "; ".join(result["differences"])[:300])
+            closed = json.loads((self.ledger.phase(T, "DECIDE") or {}).get("detail") or "{}").get("fail_closed")
             self.alert(T, "check:mismatch", "WARNING", f"self-check: the decision of {_day(T)} differed from a replay",
-                       "; ".join(result["differences"])[:600] + ". The data the decision read were not revised "
-                       "afterwards (or were not kept), so this may be a bug. Recorded for the improvement bank "
-                       "(`qlab bank incidents`); the session does not count as clean.")
+                       "; ".join(result["differences"])[:600] +
+                       (f". The decision had failed closed ({closed}) and the replay read the same data, so that is the "
+                        "likely cause and not a bug" if closed else
+                        ". The data the decision read were not revised afterwards (or were not kept), so this may be a "
+                        "bug") + ". Recorded for the improvement bank (`qlab bank incidents`); the session does not "
+                       "count as clean.")
             self.ledger.incident(T, "check:mismatch", "the live decision differed from a replay on the stored data",
                                  result)
         extra = {}
@@ -2601,8 +2606,9 @@ def tick_hook(now, notifier, live_clock=None, deadline: float | None = None, roo
         return {"idle": True}
     paths = BotPaths(Path(root)) if root is not None else BotPaths.live()
     if root is not None and _same_path(root, BotPaths.live().root):
-        # the live run watches the lab's kill switch, which ends a paper stage (SPEC 3.6); nothing else changes
-        paths = dataclasses.replace(paths, kill_file=BotPaths.live().kill_file)
+        # the live run watches the lab's kill switch, which ends a paper stage (SPEC 3.6), and reads the fund side's
+        # daily reports for the portfolio message (which said nothing of the fund account until 2026-12-24)
+        paths = dataclasses.replace(paths, kill_file=BotPaths.live().kill_file, fund_reports=BotPaths.live().fund_reports)
     bot = StockBot(cfg, paths, notifier, AlpacaProvider())
     try:
         return bot.run_due(now, live_clock=live_clock, deadline=deadline)

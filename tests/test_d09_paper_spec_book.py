@@ -821,10 +821,6 @@ def test_T22_a_missing_official_close_expires_the_order_and_is_a_parity_error(B,
     assert (r["cause"], r["effective_session"], r["to_stage"]) == ("parity_error", "2026-11-23", "shadow")
 
 
-@pytest.mark.xfail(strict=True, raises=TypeError,
-                   reason="bank B035 (open): a stock bought at the close with no official close is booked with no "
-                          "entry price, and the next session's OPEN_BOOK fails in Ledger.set_positions; the shadow "
-                          "code before the paper build (648ca9e) fails the same way")
 def test_T22_b_the_session_after_a_missing_close_runs_in_shadow_with_no_order(B, research):
     """T22's last step (SPEC 4.7, 3.6): after the parity error, 2026-11-23 runs in shadow and places no paper order."""
     _t22_missing_close(B, research)

@@ -101,7 +101,9 @@ be read stops the run, and the runner says so once a day.
   the session by CLOSE_BOOK. If it does not yet, the session's dividend is **unknown**, never 0: every later
   bookkeeping phase looks again, and once the file has it, it is booked as of its ex-date (the ledger adds events up
   in time order, and the daily values from then on are raised to match), with one alert that it came late. A session
-  the file has with no dividend is 0 for good. Alpaca's corporate actions are only a first guess (asked for from the
+  the file has with no dividend is booked as 0 and looked at again for ten sessions, because the file can show a
+  session's bar before its dividend (it did on 2026-12-18): an amount that appears then is booked the same late way,
+  and the cycles that ended since are worked out again. Alpaca's corporate actions are only a first guess (asked for from the
   ex-date to 92 days on, as Alpaca's interval runs on the payable date, and matched on the ex-date); one alert says so
   when they disagree with the file.
 - The weekly summary also shows each baseline against its control at the lab's 1.5 bp and at no cost (description

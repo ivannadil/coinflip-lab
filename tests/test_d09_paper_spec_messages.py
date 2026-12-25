@@ -36,7 +36,7 @@ from ._d09_paper_spec_support import (D09_LABEL, D09_TITLE, FAKE_KEY, FAKE_SECRE
 from .test_stockbot import _config, _run_days, costs, research, ten_days  # noqa: F401
 
 T19 = "2026-11-19"
-LABEL_T3 = "D09 is UNPROVEN (failed the final: t of at least 3)."
+LABEL_T3 = "D09 is UNPROVEN (failed these tests in the final: t of at least 3)."
 
 
 @pytest.fixture
@@ -70,7 +70,7 @@ def test_T40_examples_1_and_2_of_the_paper_decide_message():
                                              [("CRWD", "its holding period ended")], 20, None, rules,
                                              mirror_lines=["Alpaca paper mirror: off."])
     assert sev == "INFO"
-    assert title == "Stock bot [PAPER]: D09 UNPROVEN (failed the final: t of at least 3), orders for the close, 2026-11-25"
+    assert title == "Stock bot [PAPER]: D09 UNPROVEN (failed these tests in the final: t of at least 3), orders for the close, 2026-11-25"
     assert body == ("Buy orders for the closing auction (1):\n"
                     "  GEV: fell most against its sector over trading hours\n"
                     "Sell orders for the closing auction (1):\n"
@@ -79,17 +79,17 @@ def test_T40_examples_1_and_2_of_the_paper_decide_message():
                     "These orders are in the lab's own paper simulator and fill at the official close.\n"
                     "Alpaca paper mirror: off.\n"
                     "\n"
-                    "D09 is UNPROVEN (failed the final: t of at least 3).")
+                    "D09 is UNPROVEN (failed these tests in the final: t of at least 3).")
     sev, title, body = decide_paper("2026-11-25", d09, [], [], 19,
                                              "the sector fund XLE has no bar or open today", rules,
                                              mirror_lines=["Alpaca paper mirror: off."])
     assert sev == "WARNING"
-    assert title == "Stock bot [PAPER]: D09 UNPROVEN (failed the final: t of at least 3), orders for the close, 2026-11-25"
+    assert title == "Stock bot [PAPER]: D09 UNPROVEN (failed these tests in the final: t of at least 3), orders for the close, 2026-11-25"
     assert body == ("No new entries today: the sector fund XLE has no bar or open today.\n"
                     "No orders today. Holding 19 after the close.\n"
                     "Alpaca paper mirror: off.\n"
                     "\n"
-                    "D09 is UNPROVEN (failed the final: t of at least 3).")
+                    "D09 is UNPROVEN (failed these tests in the final: t of at least 3).")
 
 
 def test_T40_the_paper_decide_message_with_buys_only_and_without_mirror_lines():
@@ -112,14 +112,14 @@ def test_T41_example_4_of_the_paper_close_message():
                         "control_equity": 5003.0, "held": ["GEV", "GOOG"], "paper_error": None}}
     sev, title, body = close_book_paper("2026-11-25", per_rule, rules)
     assert sev == "INFO" and title == "Stock bot [PAPER]: the close, 2026-11-25"
-    assert body == ("D09 UNPROVEN (failed the final: t of at least 3):\n"
+    assert body == ("D09 UNPROVEN (failed these tests in the final: t of at least 3):\n"
                     "  orders filled at the close, bought 1: GEV $600.00\n"
                     "  orders filled at the close, sold 1: CRWD $52.00\n"
                     "  today -12.50 dollars (-0.25%), equity $4,987.50; coin-flip control +3.00 (+0.06%), equity "
                     "$5,003.00\n"
                     "  holding 2: GEV, GOOG\n"
                     "\n"
-                    "D09 is UNPROVEN (failed the final: t of at least 3).")
+                    "D09 is UNPROVEN (failed these tests in the final: t of at least 3).")
 
 
 def test_T41_the_close_messages_other_lines():
@@ -131,10 +131,10 @@ def test_T41_the_close_messages_other_lines():
     today = ("  today +0.00 dollars (+0.00%), equity $5,000.00; coin-flip control +0.00 (+0.00%), equity $5,000.00\n"
              "  holding 0")
     _, _, body = close_book_paper("2026-11-25", {"D09": base}, rules)
-    assert body == f"D09 UNPROVEN (failed the final: t of at least 3):\n  no orders at the close\n{today}\n\n{LABEL_T3}"
+    assert body == f"D09 UNPROVEN (failed these tests in the final: t of at least 3):\n  no orders at the close\n{today}\n\n{LABEL_T3}"
     x = dict(base, expired=[("NVDA", "no official close today")], paper_error="disk full")
     _, _, body = close_book_paper("2026-11-25", {"D09": x}, rules, mirror_lines=["M1", "M2"])
-    assert body == ("D09 UNPROVEN (failed the final: t of at least 3):\n"
+    assert body == ("D09 UNPROVEN (failed these tests in the final: t of at least 3):\n"
                     "  order not filled: NVDA (no official close today)\n"
                     "  the paper book could not be updated (disk full); it is tried again at the self-check\n"
                     f"{today}\nM1\nM2\n\n{LABEL_T3}")
@@ -193,17 +193,18 @@ WEEKLY_SUMMARY = {
               "D08": {"growth": 0.0, "control_growth": 0.001, "sessions": 15, "equity": 5000.0,
                       "twins": {"error": "boom"}, "stop": []}},
     "checks_matched": 4, "checks": 5}
-WEEKLY_SHADOW = (  # messages.weekly of main 9b93c30 on WEEKLY_SUMMARY, captured before the build
+# messages.weekly of main 9b93c30 on WEEKLY_SUMMARY, captured before the build; the label has its words of 2026-12-24
+WEEKLY_SHADOW = (
     "INFO", "Stock bot [SHADOW]: the week to 2026-11-20",
     "D08, 15 session(s) since the start:\n  the bot +0.00% (equity $5,000.00); its coin-flip control +0.10%\n  the "
-    "test against 500 random twins could not run this week (boom)\nD09 UNPROVEN (failed the final: t of at least 3), 15 "
+    "test against 500 random twins could not run this week (boom)\nD09 UNPROVEN (failed these tests in the final: t of at least 3), 15 "
     "session(s) since the start:\n  the bot +1.23% (equity $10,123.00); its coin-flip control -0.40%\n  against 500 "
     "random twins with the same trades: it did better than 79% of them (p = 0.21). Proof needs 95% or more, held for "
     "years: at the backtest's edge, telling skill from luck takes about nine years of live data, so this is for "
     "watching.\n  stop-rule warning: it lost 12.0% over ten sessions (the flag is at 11.5%)\nSelf-checks this week: 4 "
     "of 5 matched a replay on the stored data. Clean sessions in a row: 15 (ten are needed before paper).\nSUSPENDED "
-    "since 2026-11-18: a stop rule (test). Exits only until the owner restarts it.\n\nD09 is UNPROVEN (failed the "
-    "final: t of at least 3).")
+    "since 2026-11-18: a stop rule (test). Exits only until the owner restarts it.\n\nD09 is UNPROVEN (failed these "
+    "tests in the final: t of at least 3).")
 
 
 def test_T42_the_week_in_stage_paper():

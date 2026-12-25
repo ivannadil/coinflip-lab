@@ -36,6 +36,15 @@ def _money(x: float) -> str:
     return f"${x:,.2f}"
 
 
+def _price(p: float | None) -> str:
+    """A price, or the words for one that does not exist (a stock with no official close that day)."""
+    return _money(p) if p is not None and p == p else "(no official close)"
+
+
+def _paid(p: float | None) -> str:
+    return f"at {_money(p)}" if p is not None and p == p else "with no official close"
+
+
 def _unproven_lines(rules) -> list[str]:
     return [f"{r.id} is {r.label}." for r in rules if not r.proven]
 
@@ -100,9 +109,9 @@ def close_book(session: str, per_rule: dict, rules) -> tuple[str, str, str]:
             continue
         lines.append(f"{r.title}:")
         if x["bought"]:
-            lines.append(f"  bought {len(x['bought'])} at the close: " + _list([f"{t} {_money(p)}" for t, p in x["bought"]]))
+            lines.append(f"  bought {len(x['bought'])} at the close: " + _list([f"{t} {_price(p)}" for t, p in x["bought"]]))
         if x["sold"]:
-            lines.append(f"  sold {len(x['sold'])} at the close: " + _list([f"{t} {_money(p)}" for t, p in x["sold"]]))
+            lines.append(f"  sold {len(x['sold'])} at the close: " + _list([f"{t} {_price(p)}" for t, p in x["sold"]]))
         if not x["bought"] and not x["sold"]:
             lines.append("  no trades at the close")
         lines.append(f"  today {x['pnl']:+,.2f} dollars ({x['ret']:+.2%}), equity {_money(x['equity'])}; "
@@ -133,14 +142,15 @@ def _bot_label(bot_id: str) -> str:
     return f"{name} coin-flip control" if coin else name
 
 
-def _holding(session: str, t: str, entry: str, paid: float, close: float | None, change: float | None,
+def _holding(session: str, t: str, entry: str, paid: float | None, close: float | None, change: float | None,
              split: bool) -> str:
     if entry == session:
-        return f"    {t}: bought today at {_money(paid)}"
-    if close is None or change is None:
-        return f"    {t}: bought {entry} at {_money(paid)}, no close today"
+        return f"    {t}: bought today {_paid(paid)}"
+    if close is None:
+        return f"    {t}: bought {entry} {_paid(paid)}, no close today"
     note = ", adjusted for a split" if split else ""
-    return f"    {t}: bought {entry} at {_money(paid)}, closed today at {_money(close)} ({change:+.1%}{note})"
+    since = f" ({change:+.1%}{note})" if change is not None else ""
+    return f"    {t}: bought {entry} {_paid(paid)}, closed today at {_money(close)}{since}"
 
 
 def portfolio(session: str, books: list[dict], fund: dict | None, rules, *, prefix: str = PREFIX) -> tuple[str, str, str]:
@@ -151,7 +161,8 @@ def portfolio(session: str, books: list[dict], fund: dict | None, rules, *, pref
 
     books: [{"rule": rule, "book": "rule" or "control", "start": dollars, "since": "YYYY-MM-DD" or None, "equity",
              "pnl" (today), "held": [(ticker, entry_session, price_paid, close or None, change or None, split)],
-             "sold": [(ticker, entry_session, price_paid, sold_at, change, split)]}], oldest holding first.
+             "sold": [(ticker, entry_session, price_paid, sold_at, change, split)]}], oldest holding first; a
+             price_paid of None (no official close the day it was bought) also gives no change.
     fund: None when there is no fund account to show, {"missing": True} before its report is written, else
           {"equity", "start", "pnl_day", "holdings": [{"symbol", "bot", "qty", "avg_price", "price"}]}."""
     lines = []
@@ -179,8 +190,8 @@ def portfolio(session: str, books: list[dict], fund: dict | None, rules, *, pref
                 lines.append("  holding nothing: all cash")
             for t, entry, paid, sold_at, change, split in b["sold"]:
                 note = ", adjusted for a split" if split else ""
-                lines.append(f"  sold today: {t}, bought {entry} at {_money(paid)}, sold at {_money(sold_at)} "
-                             f"({change:+.1%}{note})")
+                since = f" ({change:+.1%}{note})" if change is not None else ""
+                lines.append(f"  sold today: {t}, bought {entry} {_paid(paid)}, sold at {_money(sold_at)}{since}")
         if "rule" in pair and "control" in pair:
             gap = round(pair["rule"]["equity"], 2) - round(pair["control"]["equity"], 2)    # as the two lines show
             if abs(gap) < 0.005:
@@ -297,9 +308,9 @@ def close_book_paper(session: str, per_rule: dict, rules, mirror_lines: list[str
         bought, sold, expired = x.get("bought") or [], x.get("sold") or [], x.get("expired") or []
         if bought:
             lines.append(f"  orders filled at the close, bought {len(bought)}: "
-                         + _list([f"{t} {_money(p)}" for t, p in bought]))
+                         + _list([f"{t} {_price(p)}" for t, p in bought]))
         if sold:
-            lines.append(f"  orders filled at the close, sold {len(sold)}: " + _list([f"{t} {_money(p)}" for t, p in sold]))
+            lines.append(f"  orders filled at the close, sold {len(sold)}: " + _list([f"{t} {_price(p)}" for t, p in sold]))
         for t, why in expired:
             lines.append(f"  order not filled: {t} ({why})")
         if not bought and not sold and not expired:

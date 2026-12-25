@@ -22,12 +22,14 @@ entries:
     test: tests/test_stocks_build.py::test_a_fund_whose_bars_and_daily_prices_differ_in_scale_is_refused
     status: fixed
     closed: '2026-11-29'
-    note: Round 1 was re-run; twelve unaffected runs came out identical. D07's premise came from the bug and it was
-      withdrawn; D09 took its place as D05's second try.
+    note: 'Round 1 was re-run; twelve unaffected runs came out identical. Corrected 2026-12-24: part of D07''s premise came
+      from the bug, but it was not withdrawn. It ran in round 2 as committed and failed its twins (p 0.126). D09 was added
+      after the re-run as D05''s second try. And the error was in the funds'' prices (their bars at twice the official open
+      and close for 2016 to 2025), not in how busy they were: it flattered D01 and hurt D05.'
   - id: B002
     lane: fix
     opened: '2026-11-29'
-    source: league 4's clean-room audits
+    source: the stock engine's builder, before round 1 (corrected 2026-12-24; this said league 4's clean-room audits)
     what_went_wrong: Alpaca missed some splits and spin-offs, which showed up as fake overnight moves of -70% to +115%.
     one_change: A corrections table (data/reference/sp500/action_corrections.csv) that overrides the derived event.
     touches: [code:qlab/stocks/actions.py, data:data/reference/sp500/action_corrections.csv]
@@ -383,10 +385,11 @@ entries:
       only, as the cards say.
     touches: [code:qlab/optionsbot/bot.py, code:qlab/optionsbot/messages.py]
     test: tests/test_bank_open_fixes.py::test_the_week_reports_a_neighbours_failed_fill_check
-    status: open
-    note: 'For a session the owner watches: the sprint never edits live code. The regression test is in the suite now,
-      marked xfail(strict=True); when the fix lands it passes, strict xfail fails, and the marker comes off as the
-      entry closes. No decision, fill or kill rule changes.'
+    status: fixed
+    closed: '2026-12-24'
+    note: 'Built after the full review of 2026-12-24, whose request asked for the listed bugs to be fixed. The summary
+      now has one line for the card''s own book and one for its neighbours. Up to 12-24 that is 9 failed checks of 137,
+      where one was shown. No decision, fill or kill rule changes.'
   - id: B034
     lane: fix
     opened: '2026-12-11'
@@ -424,10 +427,12 @@ entries:
       sells does not change.
     touches: [code:qlab/stockbot/ledger.py, code:qlab/stockbot/bot.py, code:qlab/stockbot/messages.py]
     test: tests/test_bank_b035_missing_close.py::test_the_session_after_a_missing_official_close_opens
-    status: open
-    note: 'For a session the owner watches, after his finals: it touches the shadow book''s code. The regression test is
-      in the suite now, marked xfail(strict=True); the paper stage''s blind test T22 has its last step split out the
-      same way (tests/test_d09_paper_spec_book.py::test_T22_b_...).'
+    status: fixed
+    closed: '2026-12-24'
+    note: 'Built after the full review of 2026-12-24. A position bought at a close with no official price keeps no entry
+      price, the messages say "no official close", and the next morning opens. The paper stage''s own answer to such a
+      day is unchanged (the order expires, a parity error, back to shadow: SPEC C19). The blind test T22''s last step
+      passes too.'
   - id: B036
     lane: fix
     opened: '2026-12-12'
@@ -488,11 +493,12 @@ entries:
       band and the twins alike. No rule, fill, kill level or gate changes; only what the monitor and the critic say.
     touches: [code:qlab/research/monitor.py]
     test: tests/test_bank_open_fixes.py::test_the_monitor_does_not_count_a_night_that_began_before_the_promotion
-    status: open
-    note: 'The monitor is how the live side is read (qlab monitor, qlab critic, the daily report), so the sprint does not
-      change it; for a session the owner watches. It also matters at the checkpoints of 2027-11 (H004, H007), which
-      judge the live record. H007 and the controls held nothing that night (their first night segments are 0), so only
-      H004''s figure moves.'
+    status: fixed
+    closed: '2026-12-24'
+    note: 'Built after the full review of 2026-12-24. Correction to this entry: the two coins did hold something that
+      night, so their figures move too (H004''s coin from -0.22% to +0.21%, H007''s from +0.58% to +1.07%, through
+      12-24), and H004''s own part is +1.02%, not "about +1.1%". It also matters at the checkpoints of 2027-11 (H004,
+      H007), which judge the live record.'
   - id: B039
     lane: fix
     opened: '2026-12-19'
@@ -512,10 +518,148 @@ entries:
       once, with its alert. No decision, fill or kill rule changes.
     touches: [code:qlab/optionsbot/bot.py]
     test: tests/test_bank_open_fixes.py::test_a_dividend_the_file_first_shows_as_zero_is_booked_once_it_appears
-    status: open
-    note: 'Live code, for a session the owner watches. The fund bots and D09 read dividends their own ways and were
-      not checked for the same timing here; worth one look in that session. Until it is fixed, read O01 and O02''s
-      leads as about 0.1 point too high from 12-18 on.'
+    status: fixed
+    closed: '2026-12-24'
+    note: 'Built after the full review of 2026-12-24, a little differently from the proposal: a session booked with 0 is
+      looked at again for ten sessions, whatever Alpaca said, and the evening CHECK does not wait for it. The cycles
+      that ended since are worked out again. It repairs 12-18 on its own if it runs before about 2027-01-05. On a copy of
+      the ledger it adds $34.52 to O01''s control and $122.19 to O02''s, so the leads read 0.03 and 0.12 points too high,
+      not "about 0.1" each; eight controls are affected. The fund account had the same fault (B044).'
+  - id: B040
+    lane: fix
+    opened: '2026-12-24'
+    source: the full review of 2026-12-24, tracing the failed phases of 2026-12-23 (var/logs/tick.log)
+    what_went_wrong: 'On 2026-12-23 the morning refresh replaced the fund files with a download that had no row for
+      2026-12-22. The writer put any answer over the stored file, without comparing, one symbol at a time and in place.
+      The month-end bots failed closed at the open and at the close, on the first day in three weeks H004, its coin and
+      H007''s coin were due to trade. That evening the files held 12-23 but still not 12-22, and the tick looks at the
+      last row only: one more night of it and H004 would have read the hole as a new month and recorded cash where its
+      rule holds the Treasury fund, with no alert.'
+    one_change: A download is compared with the stored file before it replaces it. Up to five lost sessions are put back
+      and named in one warning, a clearly worse file is refused, and every write is whole or not at all. The row of a
+      day that is still going on is never stored, and a lost day's dividend is not left on the day before it. When a
+      fund still lacks one of the last 30 sessions, a month-end bot works out its choice again with that day's price
+      filled in, level with the day before and 5% above and below it. If any of them differs, the bot stands aside and
+      says which day. `qlab status` counts a row without a price as missing and names a hole.
+    touches: [code:qlab/data/store.py, code:qlab/live/tick.py, code:qlab/live/cli_live.py]
+    test: tests/test_december_review.py::test_sessions_a_download_lost_are_put_back_and_named
+    status: fixed
+    closed: '2026-12-24'
+    note: 'The check can make a bot skip a purchase or a sale, and it says so. A rule that reads only the calendar (H007,
+      its coin, every sale at a month''s end) is never stopped by it. No rule, fill, limit or gate changes. The stack bot
+      reads its own copy and still looks at the decision day only, as its approved spec says; that part waits for the
+      owner (research/bank/2026-12-24-sweep.md).'
+  - id: B041
+    lane: fix
+    opened: '2026-12-24'
+    source: the full review of 2026-12-24, comparing var/logs/notifications.jsonl with Discord's answers
+    what_went_wrong: 'A message Discord did not take was logged, counted as said, and never sent again: the WARNING of
+      2026-12-17 about XLF''s download never arrived. And the reason was often wrong: on 2026-12-23 the close said
+      "quotes are missing" when a stored price row was, and a failed download gave its type without its words.'
+    one_change: A message that fails on the network, on 429 or on Discord's own error is kept in var/logs/unsent.jsonl and
+      offered again on every tick for 48 hours, marked late. Each refusal of the fund tick states its own cause.
+    touches: [code:qlab/notify/discord.py, code:qlab/live/tick.py]
+    test: tests/test_december_review.py::test_a_message_that_failed_is_kept_and_sent_on_a_later_run_marked_late
+    status: fixed
+    closed: '2026-12-24'
+  - id: B042
+    lane: fix
+    opened: '2026-12-24'
+    source: the code sweep of 2026-12-24 (P1.6), reproduced on made-up data
+    what_went_wrong: 'D09''s month-change download wrote each 15-minute file first and its record (manifest15.json) every
+      25 files or at the end. A run stopped in between left a file without a record: the next run did not fetch it again
+      and the panel did not see it, so every later decision would have failed closed until someone repaired it by hand.
+      It never happened; the REFRESH of 2026-12-31 was the next chance.'
+    one_change: The record is written, whole or not at all, just before each file takes its name, so a run stopped at any
+      point leaves nothing that the next one does not repair.
+    touches: [code:qlab/data/stocks.py]
+    test: tests/test_december_review.py::test_a_history_download_cut_off_anywhere_repairs_itself
+    status: fixed
+    closed: '2026-12-24'
+  - id: B043
+    lane: fix
+    opened: '2026-12-24'
+    source: the code sweep of 2026-12-24 (P1.4 and P1.5), reproduced on made-up data
+    what_went_wrong: 'A stock that leaves the month''s top 200 is fetched raw only, and its raw closes were written over the
+      split- and dividend-adjusted ones stored before. From January that would have turned past dividends and splits of
+      departed stocks into false losses in D09''s weekly twins line, and into false restatements in the stack bot. An
+      answer with no row at all replaced a stored history with nothing.'
+    one_change: Raw rows alone keep the adjusted closes already stored, and an empty answer never replaces a stored file.
+    touches: [code:qlab/stockbot/feed.py, code:qlab/stockbot/bot.py, code:qlab/stackbot/data.py]
+    test: tests/test_december_review.py::test_raw_rows_never_replace_the_adjusted_closes_already_stored
+    status: fixed
+    closed: '2026-12-24'
+    note: No decision changes on correct data. A stock that comes back on the list is fetched in full again, as before.
+  - id: B044
+    lane: fix
+    opened: '2026-12-24'
+    source: the full review of 2026-12-24, looking for B039's fault in the fund account
+    what_went_wrong: 'The fund account had the fault of B039 (a dividend the file shows a day late was never booked) and a
+      second one behind it: the broker credits a dividend to whoever held the fund on the last day anything was held,
+      however long ago. H004''s coin sold IEF on 2026-11-30, and IEF''s dividends of 12-01 and 12-18 ($6.64 and $7.25)
+      would have been paid to it. Only the file''s one-day delay prevented it. No wrong amount was ever booked.'
+    one_change: A dividend is paid only to a bot that held the fund at the close just before the ex-date, and the last ten
+      sessions are looked at again each evening, with one warning when something is booked late.
+    touches: [code:qlab/live/tick.py]
+    test: tests/test_december_review.py::test_a_dividend_never_goes_to_a_bot_that_sold_before_it
+    status: fixed
+    closed: '2026-12-24'
+  - id: B045
+    lane: fix
+    opened: '2026-12-24'
+    source: the code sweep of 2026-12-24 (finding 11)
+    what_went_wrong: 'A trading day on which no run happened at all (the Mac off or asleep all day) left no trace: its close
+      was never booked, its dividends never credited, and nothing said so. Only a day with at least one run was caught
+      up. It has not happened yet.'
+    one_change: The tick finds such days from the exchange calendar (at most the last 15), says so once, and books their
+      close late. No order is ever sent for them.
+    touches: [code:qlab/live/tick.py, code:qlab/live/state.py]
+    test: tests/test_december_review.py::test_a_day_no_run_touched_is_booked_from_the_calendar_and_said
+    status: fixed
+    closed: '2026-12-24'
+  - id: B046
+    lane: fix
+    opened: '2026-12-24'
+    source: the code sweep of 2026-12-24 (finding 12)
+    what_went_wrong: 'If one of the live package''s files did not load, `qlab` dropped the live commands without a word: the
+      tick would have ended with "invalid choice" in tick.err.log, no bot would have run, and no message would have said
+      so. It has not happened.'
+    one_change: The error goes to stderr, to var/logs/live-import.log and, once a day, to Discord. The command still ends
+      with an error.
+    touches: [code:qlab/cli.py]
+    test: tests/test_december_review.py::test_a_broken_live_package_is_said_once_a_day_and_the_command_fails
+    status: fixed
+    closed: '2026-12-24'
+  - id: B047
+    lane: fix
+    opened: '2026-12-24'
+    source: the code sweep of 2026-12-24 (finding 4)
+    what_went_wrong: 'After the close the fund tick stops downloading once its own bots'' funds have the day''s bar, and
+      after three failures tries only every half hour. The stack bot decides on other funds too and waits for them until
+      55 minutes after the close, so on a month-end one late fund could cost it the decision.'
+    one_change: The tick keeps asking for the funds that are still behind, and only those, until 50 minutes after the close,
+      and tries a failed close every five minutes until then.
+    touches: [code:qlab/live/tick.py, code:qlab/data/store.py]
+    test: tests/test_december_review.py::test_funds_still_behind_after_the_close_are_asked_for_until_ten_to_five
+    status: fixed
+    closed: '2026-12-24'
+    note: The stack bot's own cutoff and rules are unchanged.
+  - id: B048
+    lane: fix
+    opened: '2026-12-24'
+    source: the full review of 2026-12-24, reading every message sent since 2026-11-21
+    what_went_wrong: 'Texts that left something out or read as the opposite of the truth: D09''s label "failed the final:
+      beat its coin-flip twins ..." (104 times); the critic''s "[stock bot, shadow]" while D09 is on paper; the daily
+      report''s list of bots cut off at 1,000 characters every day; the portfolio message without the fund account in 17
+      of 17; SPY''s move over two days shown as one day''s (2026-12-23); and "this may be a bug" after a decision that
+      had failed closed.'
+    one_change: Each text says what it left out. The label reads "failed these tests in the final". Only words change, and
+      each has a test.
+    touches: [code:qlab/stockbot/config.py, code:qlab/stockbot/bot.py, code:qlab/research/critic.py,
+      code:qlab/notify/discord.py, code:qlab/reports/daily.py]
+    test: tests/test_december_review.py::test_the_daily_message_shows_every_bots_line_whole_and_warns_when_a_phase_failed
+    status: fixed
+    closed: '2026-12-24'
   # ------------------------------------------------------------------------------------------------ watch
   - id: W001
     lane: watch
