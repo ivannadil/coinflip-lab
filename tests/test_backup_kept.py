@@ -620,6 +620,27 @@ def test_whatever_goes_wrong_with_the_kept_files_the_ledgers_are_copied(bots, tm
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+@pytest.mark.parametrize("then", ["the file is gone", "it cannot be read, and is moved aside two weeks later"])
+def test_a_night_on_which_all_of_them_failed_hides_no_later_loss(bots, tmp_path, monkeypatch, then):
+    """The next night compares with that day, so it names the last good copies too."""
+    path, good, real, day = bots / QUOTES, (bots / QUOTES).read_bytes(), backup.keep_files, 2
+    _write(path.with_name("2026-12-09.json.gz"), b"another day's quotes")
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    monkeypatch.setattr(backup, "keep_files", lambda root, dest: 1 / 0)
+    assert _night(bots, tmp_path, "2027-01-01", monkeypatch)[0] == 1
+    monkeypatch.setattr(backup, "keep_files", real)
+    if then != "the file is gone":
+        path.chmod(0)
+        for day in range(2, 17):
+            assert _night(bots, tmp_path, f"2027-01-{day:02d}", monkeypatch)[0] == 1
+        path.chmod(0o644)
+    path.rename(bots / "aside.gz")
+    code, sent = _night(bots, tmp_path, f"2027-01-{day + 1:02d}", monkeypatch)
+    assert code == 0 and QUOTES in sent[0][1] and "no longer in the lab" in sent[0][1]
+    assert _held(tmp_path, good) == {"dest", "mirror"}
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
 @pytest.mark.parametrize("state", ["the copies on this disk are lost", "it was away for one night"])
 def test_the_only_good_copy_stays_while_its_file_cannot_be_read(bots, tmp_path, monkeypatch, state):
     """No later day names the file in these two states, so its copy went after 14 nights of "Backup failed"."""

@@ -1441,11 +1441,12 @@ ledger stays at 236 counted trials, 8 looks).
   lasts two weeks, a second run on one day, or a disk with less room than one day's copy. All repaired: each place now
   keeps the newest 14 days and the newest 14 whole ones, a failed copy never takes the place of a whole one of the same
   day, and a file that cannot be read stays named by every day.
-- **The last look** found two more in the backup, both older than these repairs or beside them: a single folder that
-  cannot be opened cost the whole night's copy, the ledgers included, and in three rare states the only good copy of a
-  file that cannot be read could still go. Repaired: whatever goes wrong with the files that never change, the ledgers
-  are copied; nothing is removed from `kept/` on a night when one of them fails; and a restored day says what could not
-  be copied that night. What is left is in the sweep file.
+- **The last look** found two more in the backup. A folder that can be listed, but whose files cannot be looked at, cost
+  the whole night's copy, the ledgers included; that was older than these repairs, which added the same for the folder of
+  the copies. And the repairs themselves had opened three rare states in which the only good copy of a file that cannot
+  be read could go. Repaired: whatever goes wrong with the files that never change, the ledgers are copied; nothing is
+  removed from `kept/` on a night when one of them fails; and a restored day says what could not be copied that night.
+  What is left is in the sweep file.
 - **Ledger.** Unchanged: 75 hypotheses, 251 trials, 8 lockbox looks. Sealed fingerprint `8b8a12fbec213b0b`, unchanged.
 
 ## 2026-12-25: how often the gates turn a real edge away (made-up prices; no trial, no gate changed)

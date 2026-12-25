@@ -240,14 +240,16 @@ def keep_files(root: Path, dest: Path) -> dict:
 
 
 def _last_kept(dest: Path) -> dict:
-    """{path: its entry} of the kept files the newest stored day names that are there: where the good copy of a file
-    lies that cannot be copied tonight."""
-    for p in sorted((p for p in dest.iterdir() if DAY.match(p.name)), reverse=True):
-        m = _manifest(p)
-        if m is not None:
-            files = (m.get("kept") or {}).get("files") or {}
-            return {rel: x for rel, x in files.items() if os.path.exists(dest / "kept" / x["stored"])}
-    return {}
+    """{path: its entry} of the kept files any stored day names that are there, each as in the newest day that names it:
+    where the good copy of a file lies that cannot be copied tonight."""
+    out: dict = {}
+    for p in sorted(p for p in dest.iterdir() if DAY.match(p.name)):
+        try:
+            files = ((_manifest(p) or {}).get("kept") or {}).get("files") or {}
+            out |= {rel: x for rel, x in files.items() if os.path.exists(dest / "kept" / x["stored"])}
+        except (AttributeError, KeyError, TypeError):            # not a manifest this module wrote
+            continue
+    return out
 
 
 def _is_gone(path: Path) -> bool:
@@ -341,7 +343,8 @@ def make_backup(root: Path, dest: Path, day: str | None = None) -> dict:
     try:                             # the same again; before the manifest is in place, so none names a file not there
         kept = keep_files(root, dest)
     except Exception as exc:  # noqa: BLE001
-        kept = {"files": {}, "new": 0, "changed": [], "errors": [f"files written once: {type(exc).__name__}: {exc}"[:200]]}
+        kept = {"files": _last_kept(dest), "new": 0, "changed": [],
+                "errors": [f"files written once: {type(exc).__name__}: {exc}"[:200]]}
     files = {p.name: {"bytes": p.stat().st_size, "sha256": _sha256(p)} for p in sorted(tmp.iterdir()) if p.is_file()}
     manifest = {
         "day": day,
