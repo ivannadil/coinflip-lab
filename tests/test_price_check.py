@@ -274,6 +274,10 @@ def test_a_mac_asleep_over_all_ten_closes_is_no_disagreement(two):
         store.load(f).loc[:"2026-12-10"].to_csv(store._path(f), compression="gzip", float_format="%.8f")
     line = night(two)
     assert line["error"] == "the lab has fetched none of these sessions yet" and told.sent == []
+    for n in (1, 2):                                                        # and it stays so: the lab's own file is late
+        night(two, NIGHT + pd.Timedelta(days=n))
+    assert told.sent == [("WARNING", "The fund prices have not been checked for 3 nights",
+                          "No comparison was possible: the lab has fetched none of these sessions yet.")]
 
 
 def test_files_that_are_all_unreadable_are_one_line(two):

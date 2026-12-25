@@ -311,7 +311,7 @@ def nightly(paths=None, now=None, get=None, notifier=None) -> dict:
                   "\nNothing was changed: the bots read the lab's file, and no bot reads Alpaca's fund prices.")
     for what, n in silent([*before, line], known=before).items():
         tell.send("WARNING", f"{what} have not been checked for {n} nights",
-                  f"The second source could not be read: {line.get('error', 'Alpaca gave none')}")
+                  f"No comparison was possible: {line.get('error', 'Alpaca gave none')}.")
     path.parent.mkdir(parents=True, exist_ok=True)
     cut = path.exists() and path.stat().st_size and not path.read_bytes().endswith(b"\n")
     with path.open("a", encoding="utf-8") as fh:

@@ -480,8 +480,8 @@ class Unlisted(D.SyntheticProvider):
 
 @pytest.mark.parametrize("kept", [0, -1])
 def test_a_week_end_without_the_months_list_decides_nothing(to_30_dec, tmp_path, monkeypatch, kept):
-    """N2 chooses from the list of the month it trades in. Without one it saw no stock at all, sold what it held and
-    called that a decision; the monthly decisions were refused already."""
+    """N2 chooses from the list of the month it trades in. Before B054, without one it would see no stock at all, sell
+    what it held and call that a decision; the monthly decisions were refused already."""
     monkeypatch.setattr(Unlisted, "kept", kept)
     root = tmp_path / "bot"
     shutil.copytree(to_30_dec, root)
@@ -497,6 +497,31 @@ def test_a_week_end_without_the_months_list_decides_nothing(to_30_dec, tmp_path,
     assert b.led.session("2027-01-08")["decide_status"] == "FAILED"
     assert not [d for d in b.led.decisions() if d["decide"] > "2026-12-24"]                 # it keeps what it holds
     b.close()
+
+
+@pytest.mark.parametrize("kept", [0, -1])
+def test_a_month_end_without_the_next_months_list_decides_nothing(to_30_dec, tmp_path, monkeypatch, kept):
+    """What counts is the list of the month the decision trades in. December's is there, and does not help."""
+    monkeypatch.setattr(Unlisted, "kept", kept)
+    root = tmp_path / "bot"
+    shutil.copytree(to_30_dec, root)
+    b = B.StackBot(cfg(), root, Unlisted(_full()))
+    out = b.run(at(MONTH_AND_WEEK))
+    why = "it is not in the live data" if kept == 0 else f"it has {b.provider.list_size - 1} keys"
+    no = f"no decision (the top-200 list of 2027-01 could not be made: {why})"
+    assert out["booked"] == [MONTH_AND_WEEK] and out["decided"] == []
+    assert b.led.session(MONTH_AND_WEEK)["decide_error"] == no
+    assert f"ERROR: {no}; " in line_at(root, at(MONTH_AND_WEEK, "16:30"))
+    b.close()
+
+
+def test_the_months_list_is_asked_for_on_every_decision_day_and_on_no_other():
+    """Also on a month-end that ends no week, such as Monday 2026-11-30."""
+    rep = D.DataReport(session=pd.Timestamp(MONTH_ONLY), at=at(MONTH_ONLY), list_month="2026-12", list_size=D.LIST_SIZE - 1)
+    asked = {(monthly, weekly): [name for name, _ in rep.decision_reasons(monthly, weekly)]
+             for monthly in (True, False) for weekly in (True, False)}
+    assert asked == {(True, True): ["NO_DECISION_LIST"], (True, False): ["NO_DECISION_LIST"],
+                     (False, True): ["NO_DECISION_LIST"], (False, False): []}
 
 
 def test_whole_data_change_nothing(tmp_path):

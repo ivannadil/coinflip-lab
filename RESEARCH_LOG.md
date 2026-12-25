@@ -1449,8 +1449,11 @@ ledger stays at 236 counted trials, 8 looks).
   What is left is in the sweep file.
 - **One more hole, merged later the same day (B054).** The reviewer of the waiting branch ran the New Year weekend with the
   Mac asleep. The bot makes a month's list in the month-end's run only (it can until 07:50 the next session), so January
-  would have had none; N2 would have chosen from no stock on every Friday, sold what it held and called it a decision.
-  Such a decision is refused now, with the reason on the line. D09 is not affected: it makes up a missed evening.
+  would have had none; N2 would have chosen from no stock on the first Friday, sold what it held and called it a
+  decision. Such a decision is refused now, with the reason on the line. D09 is not affected: it makes up a missed
+  evening. The reviewer then ran 55 evenings with and without the change: on whole data nothing differs. One more case
+  is left, in the sweep file: N3 reads the list of three months before, so a list missed on 12-31 would matter to it on
+  2027-03-31.
 - **Ledger.** Unchanged: 75 hypotheses, 251 trials, 8 lockbox looks. Sealed fingerprint `8b8a12fbec213b0b`, unchanged.
 
 ## 2026-12-25: one daily message for all six bots, and a second price source that only raises a flag

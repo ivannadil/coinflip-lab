@@ -89,9 +89,12 @@ the next session blank, the config sound, and on a week-end the share-basis chec
 failure there fails N2 only).
 
 **The list is made on the month-end only**, in the run of that evening (it still can be until 07:50 the next session). If
-the Mac sleeps through that, the month has no list, and since 2026-12-25 every decision of the month is refused, N2's on
-a Friday too: `no decision (the top-200 list of 2027-01 could not be made: it is not in the live data)`. Before, N2 saw
-no stock at all, sold what it held and called that a decision (B054).
+the Mac sleeps through all of that, or a member's prices cannot be fetched at any try, the month has no list. Since
+2026-12-25 every decision that trades in that month is then refused, N2's on a Friday too: `no decision (the top-200 list
+of 2027-01 could not be made: it is not in the live data)`. The bot keeps what it holds until the next month-end, whose
+run makes the next list. Before this, N2 would have seen no stock at all, sold what it held and called that a decision
+(B054; it never happened). One case is still open: N3 also reads the list of three months before the new one, so after a
+missing January list it would find no stock on 2027-03-31 (`research/bank/2026-12-24-sweep.md`).
 
 **Earlier days count too** (since 2026-12-25, the owner's yes; `BOT-SPEC-DECISIONS.md` item 8). The rules read a year of
 prices, so a decision is also refused when an earlier price they read is missing, and the refusal names it, for example
