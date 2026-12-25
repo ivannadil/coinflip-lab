@@ -36,6 +36,7 @@ LEVELS = ("INFO", "WARNING", "ERROR", "CRITICAL")
 FUNDS = {"IEF": "IEF (Treasuries)", "TLT": "TLT (long Treasuries)"}
 EVENING_FROM = pd.Timedelta(minutes=20)         # after the close: no evening message before it
 LATE_AFTER = pd.Timedelta(minutes=35)           # after the close: a close that is still not booked by then is late
+MORNING_FROM = pd.Timedelta(minutes=50)         # before the open: no morning message before the decision for it is due
 MAX_TICK_AGE_MIN = 15
 MIN_FREE_GB = 5.0
 MAX_ITEMS = 6
@@ -238,7 +239,7 @@ def _growth(book: list[tuple], coin: list[tuple], start: float, coin_start: floa
 
 def _not_booked(look: Look, what: str) -> list[Item]:
     """The morning after a close that never got booked."""
-    return [Item(f"{what}: the close of {day_words(cal.previous_session(look.session))} is not booked.", "ERROR")]
+    return [Item(f"{what}: the close of {day_words(cal.previous_session(look.session))} is not booked.", "ERROR", stops=True)]
 
 
 def _unfinished(out: Part, look: Look, names: list[str], who: str | None = None, why: str | None = None) -> None:
@@ -369,6 +370,8 @@ def _fund(look: Look, morning: bool = False) -> Part:
             out.missed += names.values()
     if idle and not morning:
         out.items.append(Item(f"{idle} of the coin-flip copies' paper orders did not trade."))
+    out.missed += [n for a in alerts if a["session"] == S and str(a["key"] or "").startswith("stale:")
+                   for n in _named(a["body"], names)]                                  # also when the morning told it
     for a in alerts:                         # a phase's own trouble is told above, by how it ended
         key = str(a["key"] or "")
         if a["severity"] == "INFO" or not look.told < _utc(a["at"]) <= look.at or \
@@ -382,7 +385,6 @@ def _fund(look: Look, morning: bool = False) -> Part:
             at, why = WINDOWS.get(key[6:], key[6:]), _why(a["body"].split(": ", 1)[-1])
             out.items.append(Item(f"{_and(about)}: stood aside at {at} on {day_words(a['session'])} ({why}).",
                                   a["severity"]))
-            out.missed += about if a["session"] == S else []
         else:
             out.items.append(Item(f"{_dates(a['title'])}.", a["severity"], owner=a["severity"] == "CRITICAL"))
     for bot, state in risk.items():
@@ -430,7 +432,7 @@ def _before_the_open(who: str, phases: dict, alerts: list[dict], look: Look) -> 
     if status == "RETRY":
         waits = _waits(alerts, _iso(look.session), "PRE_OPEN")
         return [Item(f"{who}: no decision for the open yet ({_why(waits[-1] if waits else None)}).", "ERROR")]
-    if status is None and look.live and look.at > cal.session_open(look.session) - pd.Timedelta(minutes=50):
+    if status is None and look.live and look.at >= cal.session_open(look.session) - MORNING_FROM:
         return [Item(f"{who}: the decision for the open has not run yet.", stops=True)]
     return []
 
@@ -675,13 +677,13 @@ def _stack(look: Look, morning: bool = False) -> Part:
     finally:
         led.close()
     booked, first = (st.get(k) if st.get("due") == S else None for k in ("booked", "first_run_line"))
-    told = morning and look.told >= _utc(cal.session_close(session))          # the evening message had its warnings
+    told = _evening_text(look, session) if morning else ""
     if booked or first:
         out.items += _failed_runs(incidents, look)
     if first:                                # its first day: it decided, and has nothing to book yet
         out.did += [] if morning else [f"Stack 2: made its first decision; it buys at {_naive(first['next']):%A}'s open."]
         out.ahead += ["Stack 2 makes its first purchases at the open"] if morning else []
-        out.items += [Item(f"Stack 2: {_dates(first['error'])}.", "ERROR")] if first.get("error") and not told else []
+        out.items += [Item(f"Stack 2: {_dates(first['error'])}.", "ERROR")] if first.get("error") else []
     elif booked:
         if not morning:
             did = [f"changed {changed} holdings at the open"] if changed else []
@@ -693,16 +695,23 @@ def _stack(look: Look, morning: bool = False) -> Part:
                 out.did.append(f"Stack 2: {'; '.join(did)}.")
         elif booked.get("rebalance") and _naive(booked["next"]) == _naive(look.session):
             out.ahead.append("Stack 2 changes its holdings at the open")
-        if booked.get("error") and not told:
+        if booked.get("error"):
             out.missed.append("Stack")
             out.items.append(Item(f"Stack 2: {_dates(booked['error'])}.", "ERROR"))
-        out.items += [Item(f"Stack 2: {_dates(w)}.", owner="review is due" in w) for w in booked.get("warnings") or []
-                      if not told or "review is due" in w]
+        out.items += [Item(f"Stack 2: {_dates(w)}.", owner="review is due" in w) for w in booked.get("warnings") or []]
     elif morning:
         out.items += _not_booked(look, "Stack 2")
     else:
         _unfinished(out, look, ["Stack"], "Stack 2", st.get("due_error") if st.get("due") == S else None)
+    out.items = [i for i in out.items if i.owner or i.stops or i.text not in told]      # the evening message had the rest
     return out
+
+
+def _evening_text(look: Look, session) -> str:
+    """What the evening message of `session` said, as it was recorded; "" when there was none. That bot sends no message
+    of its own, and may give up on a decision after the evening message has gone out."""
+    from_ = _utc(cal.session_close(session))
+    return "\n".join(text for t, kind, text in _messages(look.paths) if kind == "evening" and from_ <= t < _utc(look.at))
 
 
 def _stack_lost(why: str) -> Part:
@@ -835,18 +844,26 @@ def notes_file(paths: Paths) -> Path:
     return paths.reports / "ops" / "notes.md"
 
 
-def recorded(paths: Paths) -> list[tuple[pd.Timestamp, str]]:
-    """When each morning and evening message was recorded: [(UTC time, kind)], oldest first. A heading without a real
-    time (one written by hand) is no message. Notes nobody can read hold none (the message says so: `_notes`)."""
+def _messages(paths: Paths) -> list[tuple[pd.Timestamp, str, str]]:
+    """The morning and evening messages in the lab's notes: [(UTC time, kind, text)], oldest first. A heading without a
+    real time (one written by hand) is no message. Notes nobody can read hold none (the message says so: `_notes`)."""
     path, out = notes_file(paths), []
     try:
         text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
     except OSError:
         text = ""
-    for t, kind in re.findall(r"^## (\S+) (morning|evening) \[", text, re.M):
-        with contextlib.suppress(ValueError):
-            out.append((_utc(pd.Timestamp(datetime.fromisoformat(t))), kind))
+    heads = list(re.finditer(r"^## (.*)$", text, re.M))
+    for head, end in zip(heads, [*(h.start() for h in heads[1:]), len(text)]):
+        about = re.match(r"(\S+) (morning|evening) \[", head[1])
+        if about:
+            with contextlib.suppress(ValueError):
+                out.append((_utc(pd.Timestamp(datetime.fromisoformat(about[1]))), about[2], text[head.end():end].strip()))
     return sorted(out)
+
+
+def recorded(paths: Paths) -> list[tuple[pd.Timestamp, str]]:
+    """When each morning and evening message was recorded: [(UTC time, kind)], oldest first."""
+    return [(t, kind) for t, kind, _ in _messages(paths)]
 
 
 def _look(paths: Paths, session, now, kind: str, frame) -> Look:
@@ -994,7 +1011,11 @@ def not_now(kind: str, paths: Paths, now, again: bool = False) -> str | None:
         from_ = pd.Timestamp(today).tz_localize(NY)
         if not cal.is_session(today):
             return f"The market is closed today; the next session is {day_words(cal.next_session(today), True)}."
-        if now >= cal.session_open(today):
+        opens = cal.session_open(today)
+        if now < opens - MORNING_FROM:
+            return f"The morning message is made from {opens - MORNING_FROM:%H:%M} New York time, when the decision for the " \
+                   "open is due."
+        if now >= opens:
             return "The market has opened: the evening message covers today."
     sent = [t for t, k in recorded(paths) if k == kind and _utc(from_) <= t]
     if sent and not again:

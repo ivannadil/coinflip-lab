@@ -255,15 +255,17 @@ def test_only_finished_sessions_are_compared(now, last):
     assert len(days) == 10 and f"{days[-1]:%Y-%m-%d}" == last and all(cal.is_session(d) for d in days)
 
 
-def test_a_session_no_fund_has_yet_waits_for_the_next_night(two):
-    """The Mac slept through the evening, and the backup runs at the moment it wakes: before the tick has fetched the
-    day. That is no disagreement (the tick says so itself when it cannot fetch it)."""
+@pytest.mark.parametrize("asleep, last", [((THU,), WED), ((WED, THU), "2026-12-22"), (("2026-12-22", WED, THU), "2026-12-21")])
+def test_sessions_no_fund_has_yet_wait_for_the_next_night(two, asleep, last):
+    """The Mac slept over one close or more, and the backup runs at the moment it wakes: before the tick has fetched the
+    days. That is no disagreement (the tick says so itself when it cannot fetch them)."""
     _, _, told = two
     for f in store.UNIVERSE:
-        drop(f, THU)
+        for day in asleep:
+            drop(f, day)
     line = night(two)
-    assert (line["last"], line["sessions"], line["gaps"], told.sent) == (WED, 9, [], [])
-    assert price_check.summary(line).startswith("21 funds over 9 sessions to 23 Dec")
+    assert (line["last"], line["sessions"], line["gaps"], told.sent) == (last, 10 - len(asleep), [], [])
+    assert price_check.summary(line).startswith(f"21 funds over {10 - len(asleep)} sessions to {pd.Timestamp(last).day} Dec")
 
 
 def test_a_session_one_fund_lacks_is_no_reason_to_wait(two):
@@ -292,7 +294,35 @@ def test_one_fund_alpaca_refuses_does_not_cost_the_others(two):
         assert (line["refused"], line["funds"], [g["fund"] for g in line["gaps"]]) == (["XLB"], 20, ["IEF"])
         assert len(told.sent) == (1 if n < 2 else 2)
     assert "Alpaca gave no prices for XLB; 1 disagreement" in price_check.summary(line)
-    assert told.sent[1][1] == "XLB's prices have not been checked for 3 nights"
+    assert told.sent[1][1] == "The prices of XLB have not been checked for 3 nights"
+
+
+def test_a_refused_fund_is_told_once_whatever_nights_lie_between(two):
+    _, other, told = two
+    other.refuses = {"XLB"}
+    for n in range(12):
+        other.down = "no connection" if n in (5, 6) else None
+        night(two, NIGHT + pd.Timedelta(days=n))
+    assert [title for _, title, _ in told.sent] == ["The prices of XLB have not been checked for 3 nights"]
+
+
+def test_a_fund_refused_after_an_outage_is_told_too(two):
+    """The outage was told as one of all the funds, so nobody knew of this one."""
+    _, other, told = two
+    for n in range(8):
+        other.down, other.refuses = ("no connection", set()) if n < 3 else (None, {"XLB"})
+        night(two, NIGHT + pd.Timedelta(days=n))
+    assert [title for _, title, _ in told.sent] == ["The fund prices have not been checked for 3 nights",
+                                                    "The prices of XLB have not been checked for 6 nights"]
+
+
+def test_many_refused_funds_are_one_message(two):
+    _, other, told = two
+    other.refuses = set(store.UNIVERSE) - {"SPY"}
+    for n in range(4):
+        night(two, NIGHT + pd.Timedelta(days=n))
+    (_, title, _), = told.sent
+    assert title == "The prices of QQQ, IWM, DIA and 17 more have not been checked for 3 nights"
 
 
 @pytest.mark.parametrize("empty", ["no rows", "no names"])
@@ -303,11 +333,14 @@ def test_an_answer_without_any_price_is_a_night_without_a_comparison(two, empty)
     assert line["error"] == "Alpaca gave no prices: its answer held none" and told.sent == []
 
 
-def test_a_fund_missing_from_the_answer_is_named(two):
+def test_a_fund_missing_from_the_answer_counts_as_refused(two):
+    """It used to be ten missing days on the first night, and a new one after every session from then on."""
     _, other, told = two
     other.frames["GLD"]["close"] = np.nan
-    night(two)
-    assert told.sent[0][2].splitlines()[0] == "Alpaca has no price of GLD for 11 Dec; the lab's file has."
+    for n in range(5):
+        line = night(two, NIGHT + pd.Timedelta(days=n))
+        assert (line["refused"], line["funds"], line["gaps"]) == (["GLD"], 20, [])
+    assert [title for _, title, _ in told.sent] == ["The prices of GLD have not been checked for 3 nights"]
 
 
 def test_a_source_that_does_not_answer_is_recorded_and_told_after_three_nights(two):
@@ -362,6 +395,33 @@ def test_it_stops_asking_when_its_time_is_over(two, monkeypatch):
 def test_a_fault_of_its_own_is_recorded_not_raised(two, monkeypatch):
     monkeypatch.setattr(price_check, "compare", lambda *a, **k: 1 / 0)
     assert night(two)["error"].startswith("ZeroDivisionError")
+
+
+def test_a_night_is_stamped_when_it_is_done(two, monkeypatch):
+    """A daily message made while it was still asking looks for what came after itself: stamped with its start, this
+    night's find was in no message at all."""
+    began = []
+
+    def slow(*a, **k):
+        began.append(pd.Timestamp.now(tz="UTC"))
+        time.sleep(1.1)
+        return {"gaps": [], "by_session": {}}
+    monkeypatch.setattr(price_check, "compare", slow)
+    line = price_check.nightly(two[0].paths, notifier=two[2])
+    assert pd.Timestamp(line["at"]) > began[0]
+
+
+@pytest.mark.parametrize("odd", ['"gaps": null', '"gaps": [], "new": [{"fund": "SPY"}]', '"refused": 3', '"gaps": [7]',
+                                 '"gaps": [{"fund": "SPY", "day": "2026-12-23", "what": "open", "ours": "x", "theirs": 2.0}]'])
+def test_a_line_with_odd_contents_stops_no_night(two, odd):
+    """It stopped every night from then on, before anything was told or recorded."""
+    lab, _, told = two  # noqa: F811
+    path = lab.paths.reports / "ops" / price_check.FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"at": "2026-12-23T05:30:00+00:00", ' + odd + "}\n")
+    change("IEF", WED, close=1.0)
+    assert len(night(two)["new"]) == 1 and len(told.sent) == 1 and len(price_check.records(path)) == 1
+    assert len(brief._price_sources(look(lab, f"{MON} 08:46", f"{THU} 21:26"))) == 1
 
 
 def test_a_line_nobody_can_read_does_not_hide_the_others(two):
@@ -485,9 +545,11 @@ def test_the_daily_message_says_so_while_the_check_does_not_run(two):
     said = [i.text for i in brief._price_sources(look(lab, f"{MON} 16:26", f"{MON} 13:46"))]
     assert said == ["The fund prices have not been compared with the second source for 3 nights."]
     other.down, other.refuses = None, {"XLB"}
-    night(two, NIGHT + pd.Timedelta(days=3))
-    said = [i.text for i in brief._price_sources(look(lab, "2026-12-29 16:26", f"{MON} 13:46"))]
-    assert said == ["XLB's prices have not been compared with the second source for 4 nights."]
+    for n in (3, 4, 5):
+        assert brief._price_sources(look(lab, "2026-12-31 16:26", f"{MON} 13:46")) == [] or n == 3
+        night(two, NIGHT + pd.Timedelta(days=n))
+    said = [i.text for i in brief._price_sources(look(lab, "2026-12-31 16:26", f"{MON} 13:46"))]
+    assert said == ["The prices of XLB have not been compared with the second source for 6 nights."]
 
 
 # ------------------------------------------------------------------------------------------------- no more VIX download

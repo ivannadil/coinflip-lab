@@ -200,11 +200,11 @@ class Made:
         self.paths.kill_file.parent.mkdir(parents=True, exist_ok=True)
         self.paths.kill_file.write_text("x")
 
-    def said(self, *headings):
+    def said(self, *headings, text="text"):
         """Messages already recorded: ("2026-12-24T13:46+00:00", "morning"), ..."""
         path = brief.notes_file(self.paths)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("# notes\n" + "".join(f"\n## {t} {kind} [INFO] (PAPER)\n\ntext\n" for t, kind in headings))
+        path.write_text("# notes\n" + "".join(f"\n## {t} {kind} [INFO] (PAPER)\n\n{text}\n" for t, kind in headings))
 
     def evening(self, session=THU, now=f"{THU} 16:26"):
         return brief.evening(self.paths, session, ny(now))
@@ -518,6 +518,15 @@ def test_a_bot_that_stood_aside_is_named_with_the_reason_and_did_not_run(made):
                f"last bar is not {WED}", key="stale:PRE_OPEN")
     m = made.evening()
     assert "H007: stood aside at the open on 24 Dec (the prices came late)." in m.text and "five of six bots ran" in m.title
+    made.said((f"{THU}T14:45+00:00", "morning"))                                          # told before the open
+    m = made.evening()
+    assert "stood aside" not in m.text and "five of six bots ran" in m.title
+
+
+@pytest.mark.parametrize("at, session, key", [(f"{WED} 14:40", WED, "stale:PRE_OPEN"), (f"{THU} 14:40", THU, "parity")])
+def test_yesterdays_or_another_warning_is_no_missed_day(made, at, session, key):
+    made.alert(at, session, "WARNING", "A warning", f"{H7}: what it says", key=key)
+    assert "all six bots ran" in made.evening().title
 
 
 @pytest.mark.parametrize("bot, state, name, mine", [
@@ -674,15 +683,14 @@ def test_the_stack_bots_day_is_told_from_its_own_status(made):
     assert "Stack 2: changes its holdings at Monday's open." in m.text
     assert "Stack 2: USO has no price for 22 Dec (the next decision is refused until it is back)." in m.text
     assert m.level == "WARNING"
-    made.said(("2026-12-24T21:26+00:00", "evening"))
-    made.stack["now"] = "x"
+    made.said(("2026-12-24T21:26+00:00", "evening"), text=m.text)
     m = made.morning(NEXT, f"{NEXT} 08:46")
     assert "Stack 2 changes its holdings at the open" in m.text and "USO" not in m.text       # told on Thursday evening
     made.stack["booked"]["error"] = "no decision on 2026-12-24: the fund prices of 2026-12-22 are missing"
     m = made.evening()
     assert "Stack 2: no decision on 24 Dec: the fund prices of 22 Dec are missing." in m.text and m.level == "ERROR"
     assert "five of six bots ran" in m.title
-    made.said((f"{THU}T21:26+00:00", "evening"))
+    made.said((f"{THU}T21:26+00:00", "evening"), text=m.text)
     m = made.morning(NEXT, f"{NEXT} 08:35")
     assert "no decision" not in m.text and "NOT ready" not in m.title                          # the evening had it
     made.said()
@@ -694,9 +702,55 @@ def test_the_stack_bots_day_is_told_from_its_own_status(made):
 
 def test_the_loss_review_of_the_stack_bot_is_told_every_time(made):
     made.stack["booked"]["warnings"] = ["a review is due: 10% below its peak"]
-    made.said((f"{THU}T21:26+00:00", "evening"))
-    for m in (made.evening(), made.morning(NEXT, f"{NEXT} 08:35")):
+    m = made.evening()
+    made.said((f"{THU}T21:26+00:00", "evening"), text=m.text)
+    for m in (m, made.morning(NEXT, f"{NEXT} 08:35")):
         assert "Needs you: Stack 2: a review is due: 10% below its peak." in m.text
+
+
+def test_what_the_stack_bot_decides_after_the_evening_message_is_told_in_the_morning(made):
+    """It has until 45 minutes after the close to decide when a fund's price is late, and the evening message goes out
+    before that. A decision that failed then was told to nobody: the bot sends nothing itself."""
+    made.stack.update(due=THU, booked=None, due_error=f"no decision yet: USO has no price for {THU}")
+    code, _ = brief.send("evening", made.paths, ny(f"{THU} 13:36"), notifier=Sends())
+    assert code == 0 and "Stack 2: no decision yet: USO has no price for 24 Dec." in brief.notes_file(made.paths).read_text()
+    failed = f"no decision on {THU}: the fund prices were not complete by 13:55, so every sleeve keeps its holdings"
+    made.stack.update(booked={"line": "", "next": NEXT, "rebalance": False, "error": failed, "warnings": ["a check differs"]})
+    m = made.morning(NEXT, f"{NEXT} 08:46")
+    assert "Stack 2: no decision on 24 Dec: the fund prices were not complete by 13:55, so every sleeve" in m.text
+    assert m.level == "ERROR" and "Stack 2: a check differs." in m.text
+    made.phases(NEXT, POST_OPEN=None, PRE_CLOSE=None, POST_CLOSE=None)
+    made.stack["booked"].update(error=None, warnings=[], rebalance=True)                    # decided late, but well
+    m = made.morning(NEXT, f"{NEXT} 08:46")
+    assert "no decision" not in m.text and "Stack 2 changes its holdings at the open" in m.text and m.level == "INFO"
+
+
+def test_a_close_the_stack_bot_has_not_booked_stays_told_until_it_is(made):
+    """An evening message sent late, on the next morning, has the same sentence; the lab is not ready all the same."""
+    made.stack.update(due=THU, booked=None)
+    made.phases(NEXT, POST_OPEN=None, PRE_CLOSE=None, POST_CLOSE=None)
+    late = made.evening(now=f"{NEXT} 08:41").text
+    assert "Stack 2: the close of 24 Dec is not booked." in late
+    made.said((f"{NEXT}T13:41+00:00", "evening"), text=late)
+    m = made.morning(NEXT, f"{NEXT} 08:46")
+    assert "Went wrong: Stack 2: the close of 24 Dec is not booked." in m.text and m.title.endswith("NOT ready for the open")
+
+
+def test_only_the_evening_message_of_that_session_makes_it_no_news(made):
+    made.stack["booked"]["warnings"] = ["a check differs"]
+    text = made.evening().text
+    for at, kind, again in ((f"{WED}T21:26+00:00", "evening", True), (f"{THU}T13:46+00:00", "morning", True),
+                            (f"{THU}T21:26+00:00", "evening", False), ("2026-12-26T19:00+00:00", "evening", False),
+                            (f"{NEXT}T13:41+00:00", "morning", True),                       # this morning's, made again
+                            (f"{NEXT}T14:00+00:00", "evening", True)):                      # after this one
+        made.said((at, kind), text=text)
+        assert ("Stack 2: a check differs." in made.morning(NEXT, f"{NEXT} 08:46").text) is again, (at, kind)
+    made.said((f"{THU}T21:26+00:00", "evening"))
+    with brief.notes_file(made.paths).open("a") as fh:                        # a note of another kind says it
+        fh.write(f"\n## {THU}T21:40+00:00 check-in [ERROR] (PAPER)\n\n{text}\n")
+    assert "Stack 2: a check differs." in made.morning(NEXT, f"{NEXT} 08:46").text
+    made.said((f"{THU}T21:26+00:00", "evening"), text=text)
+    assert "Stack 2: a check differs." in made.evening(now=f"{THU} 17:00").text              # made again, it has all of it
 
 
 def test_the_stack_bots_first_day_is_no_fault(made):
@@ -923,7 +977,9 @@ def test_one_message_of_each_kind_for_a_session(made):
     made.said()
     assert no("evening", f"{WED} 16:19").startswith("Today's close is booked from 16:20")
     assert no("evening", f"{WED} 16:26") is None and no("evening", f"{THU} 13:20") is None
-    assert no("morning", f"{THU} 09:29") is None
+    assert no("morning", f"{THU} 09:29") is None and no("morning", f"{THU} 08:40") is None
+    assert no("morning", f"{THU} 08:39") == no("morning", f"{THU} 00:05") == (
+        "The morning message is made from 08:40 New York time, when the decision for the open is due.")
     assert no("morning", f"{THU} 09:30") == "The market has opened: the evening message covers today."
     assert no("morning", "2026-12-25 08:46") == "The market is closed today; the next session is Mon 28 Dec."
     made.said(("2026-12-24T13:46+00:00", "morning"), ("2026-12-24T21:26+00:00", "evening"))

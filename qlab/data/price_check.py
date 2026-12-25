@@ -114,7 +114,7 @@ def _paid(items: list[dict], last: pd.Timestamp) -> dict[pd.Timestamp, float]:
 
 def compare(days: pd.DatetimeIndex, get=None, now=None) -> dict:
     """The two sources side by side on `days` (sessions in a row): the disagreements, and how close they are. A fund
-    Alpaca refuses is named under `refused`, and the others are compared."""
+    Alpaca refuses, or has no price of on any of the days, is named under `refused`, and the others are compared."""
     from ..stockbot import feed
 
     ask, now = _Ask(get), pd.Timestamp.now(tz=cal.NY) if now is None else pd.Timestamp(now)
@@ -123,12 +123,14 @@ def compare(days: pd.DatetimeIndex, get=None, now=None) -> dict:
     alpaca = {f: _theirs(bars[f]) for f in funds}
     if not any(len(x) for x in alpaca.values()):
         raise PriceCheckError(f"Alpaca gave no prices: {ask.why or 'its answer held none'}")
+    refused = [*refused, *(f for f in funds if not len(alpaca[f]))]
+    funds = [f for f in funds if len(alpaca[f])]
     try:
         paid = feed.declared_actions(funds, days[0], days[-1] + PAID_WITHIN, get=ask)
     except feed.FeedError as exc:
         raise PriceCheckError(str(exc)) from None
     lab = {f: _ours(f) for f in funds}
-    if len(days) > 1 and not any(days[-1] in x.index for x in lab.values()):
+    while len(days) > 1 and not any(days[-1] in x.index for x in lab.values()):
         days = days[:-1]                        # not fetched yet (the Mac just woke up): the tick does that, and says so
     gaps, apart, dividends = [], [], 0          # when it cannot
     for fund in funds:
@@ -234,12 +236,15 @@ def summary(line: dict) -> str:
 
 # ------------------------------------------------------------------------------------------------- the nightly run
 def records(path: Path) -> list[dict]:
-    """The nights recorded so far, oldest first. A line nobody can read is left out."""
+    """The nights recorded so far, oldest first. A line nobody can read, or whose contents tonight's run could not use,
+    is left out."""
     out = []
     for text in (path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []):
         try:
             line = json.loads(text)
-            pd.Timestamp(line["at"])
+            pd.Timestamp(line["at"]), list(line.get("refused", []))
+            for g in (*line.get("gaps", []), *line.get("new", [])):
+                _key(g)
             out.append(line)
         except (ValueError, KeyError, TypeError):
             continue
@@ -257,13 +262,19 @@ def lost(nights: list[dict], fund: str | None = None) -> int:
     return len(days)
 
 
-def silent(nights: list[dict]) -> dict[str, int]:
-    """What has not been compared for NIGHTS_LOST nights or more: {"The fund prices", or "XLB's prices": nights}."""
-    n = lost(nights)
-    if n >= NIGHTS_LOST:
-        return {"The fund prices": n}
-    refused = nights[-1].get("refused", []) if nights else []
-    return {f"{f}'s prices": k for f in refused if (k := lost(nights, f)) >= NIGHTS_LOST}
+def silent(nights: list[dict], known: list[dict] | None = None) -> dict[str, int]:
+    """What has not been compared for NIGHTS_LOST nights or more: {"The fund prices", or "The prices of XLB": nights}.
+    With `known`, an earlier state of the record: only what was not so then. For one fund the nights on which it was
+    refused itself count towards that, so a night without any comparison neither makes it late nor tells it again."""
+    def late(record: list[dict] | None, fund: str | None = None) -> bool:
+        return lost([r for r in record or [] if fund is None or "error" not in r], fund) >= NIGHTS_LOST
+    if late(nights):
+        return {} if late(known) else {"The fund prices": lost(nights)}
+    groups: dict[int, list[str]] = {}
+    for fund in (nights[-1].get("refused", []) if nights else []):
+        if late(nights, fund) and not late(known, fund):
+            groups.setdefault(lost(nights, fund), []).append(fund)
+    return {f"The prices of {_names(funds)}": n for n, funds in groups.items()}
 
 
 def _key(g: dict) -> tuple:
@@ -281,24 +292,22 @@ def nightly(paths=None, now=None, get=None, notifier=None) -> dict:
     paths = paths or Paths.live()
     path = paths.reports / "ops" / FILE
     before = records(path)
-    line = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds") if now is None
-            else pd.Timestamp(now).tz_convert("UTC").isoformat(timespec="seconds")}
     try:
-        line |= compare(finished(now), get, now)
-        line.pop("by_session")
+        found = compare(finished(now), get, now)
+        found.pop("by_session")
     except Exception as exc:  # noqa: BLE001 - a night without a comparison is recorded, and told if it goes on
-        line["error"] = f"{exc if isinstance(exc, PriceCheckError) else f'{type(exc).__name__}: {exc}'}"[:300]
+        found = {"error": f"{exc if isinstance(exc, PriceCheckError) else f'{type(exc).__name__}: {exc}'}"[:300]}
+    done = datetime.now(timezone.utc) if now is None else pd.Timestamp(now).tz_convert("UTC")
+    line = {"at": done.isoformat(timespec="seconds"), **found}      # when it was done: a message made meanwhile lacks it
     told = {_key(g) for r in before for g in r.get("gaps", [])}
     line["new"] = [g for g in line.get("gaps", []) if _key(g) not in told]
     tell = notifier or Notifier(paths.ensure())
     if line["new"]:
         tell.send("WARNING", "The two price sources disagree", "\n".join(words(line["new"])) +
                   "\nNothing was changed: the bots read the lab's file, and no bot reads Alpaca's fund prices.")
-    known = silent(before)
-    for what, n in silent([*before, line]).items():
-        if what not in known:
-            tell.send("WARNING", f"{what} have not been checked for {n} nights",
-                      f"The second source could not be read: {line.get('error', 'Alpaca gave none')}")
+    for what, n in silent([*before, line], known=before).items():
+        tell.send("WARNING", f"{what} have not been checked for {n} nights",
+                  f"The second source could not be read: {line.get('error', 'Alpaca gave none')}")
     path.parent.mkdir(parents=True, exist_ok=True)
     cut = path.exists() and path.stat().st_size and not path.read_bytes().endswith(b"\n")
     with path.open("a", encoding="utf-8") as fh:

@@ -137,7 +137,7 @@ Alpaca's (`qlab/data/price_check.py`).
 - **It is told once:** a Discord warning that night, and a line in the next daily message; again only when it changes
   (the other source lacks the day, or it grows past 5%). Three nights in a row without a comparison, of all the funds
   or of one that Alpaca refuses, are told too. When no night leaves a record at all, the daily message says so after
-  four days.
+  four days (as long as that message is not switched on, nobody does).
 - **What it never sees:** the sessions in the middle of an absence of more than ten sessions. It looks at the last ten.
 - **It cannot hold up the backup.** It starts when the copies are done, in a process of its own that is ended after ten
   minutes, and the backup's result stands whatever comes of it. It is the only part of the run that uses the network
