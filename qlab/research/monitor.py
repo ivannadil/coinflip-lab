@@ -159,6 +159,24 @@ def check_bot(entry: dict, since: str | None = None, n_boot: int = 4000, promote
     return out
 
 
+def total_returns(entry: dict, promoted: str | None = None, until=None) -> tuple[pd.Series, bool]:
+    """What the bot's rules made in each session since it was promoted, after costs and with the interest its idle cash
+    earns, so that it can stand beside a fund's return; `check_bot`'s figures are over cash. The record starts where
+    `check_bot`'s does: the second value says whether its first night counts (if not, it starts at that open)."""
+    strategy = _strategy(entry)
+    panel = panel_for(strategy, strategy.symbols, None)
+    wn, wd = strategy.weights(panel)
+    res = run_backtest(wn, wd, panel, CostModel())
+    promoted = str(promoted or entry.get("promoted") or "")
+    if not promoted:
+        return res.daily_total.iloc[:0], True
+    live = res.daily_total[res.daily_total.index > pd.Timestamp(promoted[:10])].copy()
+    whole = not len(live) or _night_counts(promoted, live.index[0])
+    if not whole:
+        live.iloc[0] = _day_only(res)[live.index[0]]        # interest is earned over the night: the day alone has none
+    return (live if until is None else live[live.index <= pd.Timestamp(until)]), whole
+
+
 def check_all(since: str | None = None) -> list[dict]:
     path = config.ROOT / "config" / "bots.yaml"
     bots = (yaml.safe_load(path.read_text()) or {}).get("bots") or []

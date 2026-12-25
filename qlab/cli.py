@@ -331,6 +331,30 @@ def cmd_note(args) -> int:
     return 0
 
 
+def cmd_brief(args) -> int:
+    """The daily message: every bot in one small table, what each did, and what went wrong. It only reads; with --send
+    it is also recorded in reports/ops/notes.md and sent, once for each session."""
+    import pandas as pd
+    from .live.paths import Paths
+    from .reports import brief
+    paths, now = Paths.live(), pd.Timestamp.now(tz=brief.NY)
+    if args.send:
+        if args.date:
+            print("refused: only the latest message can be sent; leave --date out")
+            return 2
+        why = brief.not_now(args.kind, paths, now, again=args.again)
+        if why:
+            print(why)
+            return 0
+    m = {"evening": brief.evening, "morning": brief.morning}[args.kind](paths, args.date, None if args.date else now)
+    print(f"[{m.level}] {m.title}\n\n{m.text}")
+    if args.send:
+        res = brief.record(args.kind, m, paths)
+        print("\n(recorded; " + ("sent to Discord)" if res.get("delivered") else "Discord did not take it: it is in the "
+                                  "local notification log)"))
+    return 0
+
+
 MINUTE_FUNDS = ["SPY", "QQQ", "IWM", "DIA", "EFA", "EEM", "XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU",
                 "XLV", "XLY", "IEF", "TLT", "SHY", "LQD", "HYG", "GLD"]
 
@@ -573,6 +597,13 @@ def main(argv: list[str] | None = None) -> int:
     nt.add_argument("--text", required=True,
                     help="the note, or - to read it from standard input (pass it with a quoted heredoc, <<'NOTE')")
     nt.set_defaults(fn=cmd_note)
+
+    br = sub.add_parser("brief", help="the daily message: every bot beside the market, what each did, what went wrong")
+    br.add_argument("--kind", default="evening", choices=["evening", "morning"])
+    br.add_argument("--date", help="print the message of a past session (never sent)")
+    br.add_argument("--send", action="store_true", help="record it in reports/ops/notes.md and send it, once a session")
+    br.add_argument("--again", action="store_true", help="with --send: send it although it was sent already")
+    br.set_defaults(fn=cmd_brief)
 
     try:  # live / operations commands
         from .live import cli_live
