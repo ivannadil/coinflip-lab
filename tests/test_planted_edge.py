@@ -131,8 +131,9 @@ def test_the_gates_get_the_labs_own_numbers_and_give_its_verdicts(monkeypatch, i
     everything = _panel(xn + add, xd + add, d.sessions)
     panel = everything.truncate(config.VALIDATION_END)
     ev, res = runner.evaluate(rule, panel, [FUND], "shift", CostModel())
-    rest = [runner.evaluate(Fixed(f, d.sessions), panel, [FUND], "shift", CostModel(), full=False)[0]["metrics"]
-            for f in near + past]
+    nothing = bare.truncate(config.VALIDATION_END)                 # the earlier tries have no edge: none planted for them
+    rest = [runner.evaluate(Fixed(f, d.sessions), where, [FUND], "shift", CostModel(), full=False)[0]["metrics"]
+            for fs, where in ((near, panel), (past, nothing)) for f in fs]
     cut = lambda a, b: runner._slice_metrics(res, CostModel(), a, b)          # noqa: E731
     ev["slices"] = {"development": cut(None, config.DISCOVERY_END), "validation": cut("2016-01-01", None),
                     "post_publication": cut(planted.POST_FROM, None)}
@@ -158,6 +159,37 @@ def test_the_gates_get_the_labs_own_numbers_and_give_its_verdicts(monkeypatch, i
     assert judged["lockbox"] == all(g["passed"] for g in real_lockbox(lab, ev["metrics"]["max_drawdown"]))
     assert judged["mean"] == pytest.approx(ev["metrics"]["mean_excess_annual"], abs=1e-12)
     assert judged["g9_without_own"] == (stats.dsr(res.daily_excess.to_numpy(), 10, family[4:]) >= gates.DSR_MIN)
+    assert judged["g9_first"] == (stats.dsr(res.daily_excess.to_numpy(), 4, family[:4]) >= gates.DSR_MIN)
+
+
+@pytest.mark.parametrize("kind", list(planted.KINDS))
+def test_the_earlier_tries_hold_no_part_of_the_planted_edge(monkeypatch, kind):
+    """The plan: six earlier tries without an edge. Judged on the planted prices, slow ones earned 1.45 points of a 5-point
+    edge, because trades placed at random in the same quarters share more days than chance; that lowered G9's bar."""
+    seen = []
+    monkeypatch.setattr(planted, "judge", lambda x, **kw: seen.append((x, kw)) or {"drawdown": 0.1})
+    planted.fund_once(planted.KINDS[kind], np.random.default_rng([9, 1]), (0.0, 0.30), {"all": planted.FIRST})
+    (bare, without), (rule, with_edge) = seen
+    assert len(without["earlier"]) == 6
+    for one, other in zip(without["earlier"], with_edge["earlier"]):
+        assert np.array_equal(one, other)
+    assert (rule.mean() - bare.mean()) * 252 > 0.25                 # while the rule and its neighbours do have it
+    assert all((b.mean() - a.mean()) * 252 > 0.10 for a, b in zip(without["neighbours"], with_edge["neighbours"]))
+
+
+def test_a_fund_that_earns_more_or_less_is_the_same_market(monkeypatch):
+    base = planted.market(np.random.default_rng([8, 1]))
+    for own in planted.OWN_RETURNS:
+        moved = planted.market(np.random.default_rng([8, 1]), premium=own)
+        for a, b in zip(base, moved):
+            assert np.allclose(b - a, (own - planted.PREMIUM) / 252 / 2, atol=1e-15, rtol=0)
+    asked = []
+    monkeypatch.setattr(planted, "fund_once", lambda kind, rng, sizes, windows, plain=False, premium=planted.PREMIUM:
+                        asked.append((kind.name, rng.random(), windows, premium)) or {})
+    for group in ("slow", "slow@0.03"):
+        planted._part((group, 0, 4, 5, (0.05,)))
+    assert asked[0][:2] == asked[1][:2] and [a[3] for a in asked] == [0.06, 0.03]           # the same draws
+    assert [list(a[2]) for a in asked] == [["slow"], ["slow@0.03"]]
 
 
 def test_the_stock_rules_edge_costs_and_twins_are_the_plans(monkeypatch):
@@ -187,11 +219,11 @@ def test_the_stock_rules_edge_costs_and_twins_are_the_plans(monkeypatch):
 
 
 def test_counting():
-    rows = [("slow", 0.05, {s: bad for s in planted.SETTINGS}, box, bad == ["G9"])
+    rows = [("slow", 0.05, {s: bad for s in planted.SETTINGS}, box, bad == ["G9"], bad == ["G8", "G9"])
             for bad, box in (([], True), ([], False), (["G9"], None), (["G8", "G9"], None), (["G9"], None))]
     c = planted.count(rows)["slow"][0.05]
     s = planted.MAIN
-    assert c["g9_without_own"] == 2
+    assert c["g9_without_own"] == 2 and c["g9_first"] == 1
     assert c["n"] == 5 and c["through"][s] == 2 and c["lockbox"][s] == 1 and c["only"][s] == {"G9": 2}
     assert c["passed"][s]["G9"] == 2 and c["passed"][s]["G8"] == 4 and c["passed"][s]["G1"] == 5
 
@@ -220,6 +252,9 @@ def test_the_stock_rule_is_read_as_the_stock_gates_read_it(monkeypatch):
             assert (g not in judged["failed"][planted.MAIN]) == lab[g]
         results.add(lab["G5"])
     assert results == {True, False}
+    with pytest.raises(ValueError):                                # what the page says of a file from 1998: no ruling
+        gates.stock_halves(planted.STOCK_FROM["stock24"])
+    assert sorted(gates.STOCK_SPLITS) == [2016, 2017]
 
 
 # ------------------------------------------------------------------ the made-up prices and the planted edge
@@ -300,13 +335,15 @@ def test_the_same_seed_gives_the_same_counts_however_many_workers(tmp_path):
 
 
 def test_only_the_plans_setting_takes_the_official_name(tmp_path, monkeypatch):
-    monkeypatch.setattr(planted, "_part", lambda job: [(w, z, {s: [] for s in planted.SETTINGS}, True, True) for z in job[4]
+    monkeypatch.setattr(planted, "_part", lambda job: [(w, z, {s: [] for s in planted.SETTINGS}, True, True, True) for z in job[4]
                                                        for w in {"stock": ("stock5", "stock24"), "monthly": ("monthly", "bond")}
                                                        .get(job[0], (job[0],)) for _ in range(job[2], job[3])])
     r = planted.run(workers=1, folder=tmp_path)
     assert r["official"] and r["name"] == "planted_edge" and r["sizes"] == [0.0, 0.02, 0.05, 0.1]
     assert all(r["counts"][k][z]["n"] == 1000 for k in planted.KINDS for z in ("0.0", "0.02", "0.05", "0.1"))
     assert list(r["counts"]["plain"]) == ["0.05"]                  # the plain prices are for one figure only
+    for own in ("0.0", "0.03", "0.09"):                            # and so is each of the fund's other own returns
+        assert all(list(r["counts"][f"{k}@{own}"]) == ["0.05"] for k in planted.KINDS)
     for kw in ({"sims": 999}, {"seed": 1}, {"sizes": (0.0, 0.05, 0.10)}):
         assert planted.run(workers=1, folder=tmp_path, **kw)["name"] != "planted_edge"
     for kw in ({"sims": 0}, {"seed": -1}, {"sizes": ()}, {"sizes": (5,)}, {"workers": 0}):
@@ -334,7 +371,7 @@ def _counts(at: dict, stock5=10, stock24=40, plain=400, monthly=None) -> dict:
                 "passed": {s: {**{g: 1000 for g in planted.CODES}, "G3": twin, "G8": 1000 - failed, "G9": 1000 - failed}
                            for s in planted.SETTINGS},
                 "only": {s: {"G9": 7} for s in planted.SETTINGS}, "lockbox": {s: through // 2 for s in planted.SETTINGS},
-                "g9_without_own": 990}
+                "g9_without_own": 990, "g9_first": 980}
 
     out = {k: {z: cell(v, min(1000, v + 150)) for z, v in at.items()} for k in planted.KINDS}
     if monthly:
@@ -342,6 +379,8 @@ def _counts(at: dict, stock5=10, stock24=40, plain=400, monthly=None) -> dict:
     out["bond"] = {z: cell(v, v) for z, v in at.items()}
     out["stock5"], out["stock24"] = ({z: cell(n, n) for z in at} for n in (stock5, stock24))
     out["plain"] = {0.05: cell(plain, plain)}
+    for n, own in ((110, 0.0), (260, 0.03), (710, 0.09)):
+        out.update({f"{k}@{own}": {0.05: cell(n, 1000)} for k in planted.KINDS})
     return out
 
 
@@ -350,12 +389,21 @@ def test_what_is_read_from_the_counts():
     assert read["check_ok"] and read["whole"][planted.MAIN] == "mixed" and read["gates_not_data"] == {}
     assert read["longer_stock_data"] == {"with_5_years": 0.01, "with_24_years": 0.04, "helps": False, "enough": False}
     assert read["plain_prices"]["moved"] == pytest.approx(-0.05) and not read["plain_prices"]["depends_on_the_model"]
+    assert read["own_return"] == pytest.approx({"0.0": 0.11, "0.03": 0.26, "0.06": 0.45, "0.09": 0.71})
     assert not planted.conclude(_counts({0.0: 51, 0.02: 1, 0.05: 1, 0.10: 1}))["check_ok"]
     read = planted.conclude(_counts({0.0: 0, 0.02: 0, 0.05: 600, 0.10: 900}, stock5=10, stock24=510, monthly=(300, 510)))
     assert read["longer_stock_data"]["helps"] and read["longer_stock_data"]["enough"]
     assert list(read["gates_not_data"]) == ["monthly 0.05"]        # 21 points under the twin test alone
     assert read["gates_not_data"]["monthly 0.05"]["least_passed"] == ["G8", "G9"]
     assert not read["plain_prices"]["depends_on_the_model"]        # 30% against 40%: exactly 10 points
+
+
+@pytest.mark.parametrize("at5, at10, close", [(450, 900, False), (486, 900, True), (514, 900, True), (517, 900, False),
+                                              (450, 790, True), (450, 850, False), (210, 900, True), (450, 512, True)])
+def test_a_mark_that_chance_could_move_is_said_to_be_close(at5, at10, close):
+    """Four kinds of 1,000 markets each: an average near 50% is right within 1.6 points, one near 80% within 1.3."""
+    read = planted.conclude(_counts({0.0: 0, 0.02: 0, 0.05: at5, 0.10: at10}))
+    assert read["close"] == {s: close for s in planted.SETTINGS}
 
 
 def test_the_page_says_the_answer_in_plain_words(tmp_path, monkeypatch):
@@ -365,11 +413,15 @@ def test_the_page_says_the_answer_in_plain_words(tmp_path, monkeypatch):
     r = planted.run(workers=1, folder=tmp_path)
     page = (tmp_path / "planted_edge.md").read_text()
     assert json.loads((tmp_path / "planted_edge.json").read_text())["read"] == json.loads(json.dumps(r["read"]))
-    assert "| Monthly | 12 | 24% | 1% (16%) | 10% bad (25%) | 45% bad (60%) | 90% good (100%) |" in page
+    assert "| Monthly | 12 | 24% | 1% (16%) | 10% (25%) | 45% bad (60%) | 90% good (100%) |" in page       # none at 2%
     assert "| **Average** | | | **1.0%** | **10.0%** | **45.0%** | **90.0%** |" in page
     assert "**The gates as a whole: mixed.** Good needs an average of 80% at 10% a year (it is 90.0%) and of 50% at 5% a " \
            "year (it is 45.0%)." in page and "at most 5% may get through: ok." in page
     assert "- At 5% a year: nowhere." in page and "| If the spread left out the card's own tries | 99% | 99% |" in page
+    assert "| If the card had no earlier tries | 98% | 98% | 98% | 98% |" in page and "earns 6% a year above cash" in page
+    assert "| The fund's own return a year above cash | 0% | 3% | 6% (used above) | 9% |" in page
+    assert "| Through every gate | 11.0% | 26.0% | 45.0% | 71.0% |" in page and "too close" not in page
+    assert "covers cards that start in 2016 or 2017, so under today's gates none of them would get through" in page
     assert "**Longer stock history helps** at 5% a year: 2% get through with 5 years, 33% with 24. Even so" in page
     assert "| The same stock rule on a file from 1998 | 24 |" in page and "50% of 3,600" in page
     assert "No real price was read" in page and "nan" not in page and "Not the official run" not in page
