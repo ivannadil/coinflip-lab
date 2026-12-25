@@ -95,7 +95,7 @@ SEGMENTS = (("2021-03-16", "2021-10-22"), ("2021-10-26", "2021-12-30"))
 THIN_DAYS = D.thin_days
 
 
-def beside_the_hole(live, i):
+def beside_the_hole(live, i, ahead=True):
     """thin_days without the hole. The counted run decided with it inside its year of data; the bot refuses to since
     2026-12-25 (bank B049). What this module compares is the decisions, so the runs after the hole pass over it;
     test_j_the_bot_refuses_a_month_end_after_the_hole pins the refusal."""

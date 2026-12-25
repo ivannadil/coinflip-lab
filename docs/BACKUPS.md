@@ -35,8 +35,8 @@ commit.
 Each of these files goes once into `kept/`, beside the day folders, and every day's `manifest.json` names the ones that
 belong with it. Nothing in `kept/` is ever written over: a file that changed after all is stored beside the first copy,
 with part of its sha256 in its name, and one warning says so. The first copy, `kept/<path>`, stays for as long as any
-stored day names that file, so a file damaged later never pushes out its good copy. A night on which one of these
-files can't be read or stored removes nothing from `kept/`: the copy there may be the last good one.
+stored day names that file, so a file damaged later never pushes out its good copy. When one of these files can't be
+read or stored, that day's manifest names its last good copy, so the copy stays and a restored day has it.
 
 Two things are never copied:
 - the keys file (`.env`), not even through a link to it: no link is followed;
@@ -49,10 +49,13 @@ Two things are never copied:
   Mac next wakes.
 - **On this disk:** `~/coinflip-lab-backups/<YYYY-MM-DD>/`.
 - **Off the Mac:** the same folder in `~/Desktop/Claude/coinflip-lab/backups/<YYYY-MM-DD>/`, which iCloud syncs.
-- **Retention:** each place keeps the newest 14 days. Only folders named like a date are ever removed, and files in
-  `kept/` that no remaining day names any more. If a day's manifest can't be read, nothing in `kept/` is removed. On a
-  night when a ledger or the archive can't be copied whole, no old day is removed: one of them may hold the last good
-  copy. The days then add up, about 6 MB a night, until it is put right.
+- **Retention:** each place keeps the newest 14 days and the newest 14 whole ones. A day is whole when every ledger and
+  the archive were copied whole, so nights that failed push out no good copy, and at most 28 days are there. On a disk
+  with less than 20 MB free only the newest whole day stays beside the newest 14. Only folders named like a date are
+  ever removed, and files in `kept/` that no remaining day names any more. If a day's manifest can't be read, nothing in
+  `kept/` is removed.
+- **Twice on one day:** the second copy takes the place of the first, unless only the first is whole. Then the first one
+  stays, and the warning says so.
 - **Size:** on 2026-12-25 a day folder was 5.7 MB and `kept/` 11.5 MB. Stack 2's ledger grows by about 0.15 MB a
   session, so after a year the 14 day folders could take about 600 MB in each place, and `kept/` about 80 MB. Look
   again in the summer of 2027.
@@ -62,8 +65,8 @@ Two things are never copied:
     everything else is copied, and the warning names the file.
   - "Backup made, but look at this" is sent when the copy is whole but something is odd: a record that the copy before
     still had is gone from the lab, a file that should never change differs from its first copy, or an old copy can't be
-    removed. The first two are said once. The last copy of a record that is gone goes after 14 nights, so restore it
-    before then if it is needed. The first copy of a file that changed stays.
+    removed. The first two are said once. The last copy of a record that is gone goes after 14 whole nights, so restore
+    it before then if it is needed. The first copy of a file that changed stays.
   - On a disk that is nearly full the ledgers come first; the files that never change wait for room, with a warning.
   - If the Desktop copy can't be written, a "Backup mirror failed" warning is sent, and the copy on this disk still
     stands.

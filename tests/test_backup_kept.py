@@ -448,10 +448,147 @@ def test_a_night_that_cannot_copy_a_record_removes_no_older_copy_of_it(bots, tmp
     for place in ("dest", "mirror"):
         assert (tmp_path / place / "2026-12-28/manifest.json").exists()
     path.unlink(missing_ok=True)
-    path.write_bytes(good)                                         # put right: from here on the oldest days go again
+    path.write_bytes(good)                                         # put right: 14 whole nights push the older ones out
+    for n in range(17, 17 + backup.KEEP):
+        assert _days(tmp_path)[0] == "2026-12-28"
+        assert _night(bots, tmp_path, f"2027-01-{n}", monkeypatch)[0] == 0
+    assert _days(tmp_path) == [f"2027-01-{n}" for n in range(17, 17 + backup.KEEP)]
+
+
+def _days(tmp_path) -> list[str]:
+    """The day folders, the same in both places."""
+    here, there = (sorted(p.name for p in (tmp_path / x).iterdir() if backup.DAY.match(p.name)) for x in ("dest", "mirror"))
+    assert here == there
+    return here
+
+
+@pytest.mark.parametrize("then", ["it is moved aside", "the bot starts a new one"])
+def test_the_night_on_which_a_fault_ends_does_not_take_the_good_copy(bots, tmp_path, monkeypatch, then):
+    """Fourteen failed nights stood beside it, the fifteenth was whole, and the newest fourteen were all without it. The
+    same run said that the last copy goes after 14 nights."""
+    path = bots / "var/stackbot/state.db"
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    path.write_bytes(b"no database at all" * 400)
+    for n in range(1, 16):
+        assert _night(bots, tmp_path, f"2027-01-{n:02d}", monkeypatch)[0] == 1
+    path.unlink()
+    if then != "it is moved aside":
+        _db(path, 0)
+    code, sent = _night(bots, tmp_path, "2027-01-16", monkeypatch)
+    assert code == 0 and len(sent) == (then == "it is moved aside")
+    assert not sent or "goes after 14 nights" in sent[0][1]
+    for n in range(17, 30):
+        assert _count(tmp_path / "mirror/2026-12-28/stackbot-state.db") == _count(
+            tmp_path / "dest/2026-12-28/stackbot-state.db") == 4
+        assert _night(bots, tmp_path, f"2027-01-{n}", monkeypatch)[0] == 0
+    assert _days(tmp_path) == [f"2027-01-{n}" for n in range(16, 30)]                             # 14 whole nights later
+
+
+def test_a_second_run_on_a_day_never_replaces_a_whole_copy_with_a_failed_one(bots, tmp_path, monkeypatch):
+    """The Mac was asleep, so the missed run was made in the morning. In the evening a ledger could not be read."""
+    place = tmp_path / "dest/2026-12-28"
+    good = (bots / "var/lab.db").read_bytes()
+    (bots / "var/lab.db").write_bytes(b"no database at all" * 400)
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch)[0] == 1 and not (place / "lab.db").exists()
+    (bots / "var/lab.db").write_bytes(good)
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])                           # a better one replaces it
+    (bots / "var/lab.db").write_bytes(b"no database at all" * 400)
+    (bots / DAY_FILE).with_name("2026-12-28.csv.gz").write_bytes(b"new")
+    code, sent = _night(bots, tmp_path, "2026-12-28", monkeypatch)
+    assert code == 1 and [t for t, _ in sent] == ["Backup failed"]
+    assert (tmp_path / "dest/kept/var/stackbot/days/2026-12-28.csv.gz").read_bytes() == b"new"    # what it could copy stays
+    assert "the whole copy made earlier that day stays" in sent[0][1] and "file is not a database" in sent[0][1]
+    for where in ("dest", "mirror"):
+        assert _count(tmp_path / where / "2026-12-28/lab.db") == 5
+    (bots / "var/lab.db").write_bytes(good)
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])                           # and a newer whole one too
+    assert len(json.loads((place / "manifest.json").read_text())["kept"]["files"]) == 4
+
+
+def test_a_disk_without_room_for_one_more_ledger_finds_room_again(bots, tmp_path, monkeypatch):
+    """The ledger copied last does not fit beside fourteen days. The failed night makes room, so the next one is whole."""
+    dest = tmp_path / "dest"
+    assert _night(bots, tmp_path, "2026-12-01", monkeypatch, "--no-mirror") == (0, [])
+
+    def size(p):
+        return sum(x.stat().st_size for x in p.rglob("*") if x.is_file())
+    day, last = size(dest / "2026-12-01"), (dest / "2026-12-01/stackbot-state.db").stat().st_size
+    disk, real = size(dest) + 14 * day - last // 2, backup.copy_ledger
+
+    def copy(src, dst):
+        if Path(src).exists() and size(dest) + Path(src).stat().st_size > disk:
+            raise sqlite3.OperationalError("database or disk is full")
+        return real(src, dst)
+    use = shutil.disk_usage(tmp_path)
+    monkeypatch.setattr(backup, "copy_ledger", copy)
+    monkeypatch.setattr(backup, "ROOM", day)
+    monkeypatch.setattr(backup.shutil, "disk_usage", lambda p: use._replace(free=max(0, disk - size(dest))))
+    codes = [_night(bots, tmp_path, f"2026-12-{n:02d}", monkeypatch, "--no-mirror")[0] for n in range(2, 32)]
+    assert 1 in codes and not any(a and b for a, b in zip(codes, codes[1:]))                      # never two nights in a row
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+def test_a_written_once_file_that_fails_for_weeks_keeps_its_place_in_every_day(bots, tmp_path, monkeypatch):
+    """No day named its good copy any more: a restored day lacked it, what vanished meanwhile was not said, and the copy
+    went in silence on the night the file was moved aside."""
+    good, stack = (bots / QUOTES).read_bytes(), bots / "var/stackbot/state.db"
+    _write((bots / QUOTES).with_name("2026-12-09.json.gz"), b"another day's quotes")
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    (bots / QUOTES).chmod(0)
+    try:
+        for n in range(1, 16):
+            code, sent = _night(bots, tmp_path, f"2027-01-{n:02d}", monkeypatch)
+            assert code == 1 and QUOTES in sent[0][1]
+        r = backup.restore(tmp_path / "mirror/2027-01-15", tmp_path / "back")
+        assert r["ok"] and (tmp_path / "back" / QUOTES).read_bytes() == good
+        aside = stack.rename(stack.with_name("state.db.damaged"))
+        code, sent = _night(bots, tmp_path, "2027-01-16", monkeypatch)
+        assert code == 1 and "in the copy of 2027-01-15 and no longer in the lab: var/stackbot/state.db" in sent[0][1]
+        aside.rename(stack)
+        (bots / QUOTES).rename(bots / "aside.gz")
+    finally:
+        for p in (bots / QUOTES, bots / "aside.gz"):
+            if p.exists():
+                p.chmod(0o644)
     code, sent = _night(bots, tmp_path, "2027-01-17", monkeypatch)
-    assert code == 0 and not (tmp_path / "dest/2026-12-28").exists() and not (tmp_path / "mirror/2026-12-28").exists()
-    assert len([p for p in (tmp_path / "mirror").iterdir() if backup.DAY.match(p.name)]) == backup.KEEP
+    assert code == 0 and len(sent) == 1 and f"no longer in the lab: {QUOTES}. The last copy" in sent[0][1]
+    assert _held(tmp_path, good) == {"dest", "mirror"}
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+def test_a_day_names_no_copy_that_is_not_there(bots, tmp_path, monkeypatch):
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    (tmp_path / "dest/kept" / QUOTES).unlink()
+    (bots / QUOTES).chmod(0)
+    try:
+        assert _night(bots, tmp_path, "2026-12-29", monkeypatch)[0] == 1
+    finally:
+        (bots / QUOTES).chmod(0o644)
+    m = json.loads((tmp_path / "dest/2026-12-29/manifest.json").read_text())
+    assert sorted(m["kept"]["files"]) == sorted([INPUT, DAY_FILE]) and QUOTES in m["kept"]["errors"][0]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lists every folder")
+def test_a_folder_that_cannot_be_listed_keeps_its_files_named(bots, tmp_path, monkeypatch):
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    folder = (bots / DAY_FILE).parent
+    folder.chmod(0)
+    try:
+        assert _night(bots, tmp_path, "2026-12-29", monkeypatch)[0] == 1
+    finally:
+        folder.chmod(0o755)
+    r = backup.restore(tmp_path / "dest/2026-12-29", tmp_path / "back")
+    assert r["ok"] and (tmp_path / "back" / DAY_FILE).read_bytes() == (bots / DAY_FILE).read_bytes()
+
+
+def test_the_mirrors_whole_days_are_known_when_icloud_has_taken_their_manifests(bots, tmp_path, monkeypatch):
+    path = bots / "var/stackbot/state.db"
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    monkeypatch.setattr(backup, "_evicted", lambda p: (tmp_path / "mirror") in p.parents)
+    path.write_bytes(b"no database at all" * 400)
+    for n in range(1, 17):
+        assert _night(bots, tmp_path, f"2027-01-{n:02d}", monkeypatch)[0] == 1
+    assert _days(tmp_path)[0] == "2026-12-28" and _count(tmp_path / "mirror/2026-12-28/stackbot-state.db") == 4
 
 
 def test_a_days_manifest_that_cannot_be_read_removes_nothing(bots, tmp_path):
@@ -508,7 +645,7 @@ def test_a_kept_folder_that_cannot_be_listed_does_not_undo_a_whole_copy(bots, tm
 
 
 def test_an_old_copy_that_cannot_be_removed_does_not_undo_a_whole_copy(bots, tmp_path, monkeypatch):
-    def stuck(dest, keep):
+    def stuck(dest, keep, *more):
         if Path(dest) == tmp_path / "dest":
             raise PermissionError(errno.EPERM, "Operation not permitted")
         return []

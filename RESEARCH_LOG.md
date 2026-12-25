@@ -1435,6 +1435,10 @@ ledger stays at 236 counted trials, 8 looks).
 - **Checked again.** The same reviewer looked at the repairs: two full runs on whole made-up data (31 and 55 sessions)
   gave the decisions, books and lines of the code before the change. Four more points, all repaired: this log called the
   refusal one lost month-end; a link to the keys file would have been followed into the archive; a good copy still went
-  after 14 nights when its file could not be read; one lost file was not said. Found with them: a damaged main ledger
-  used to cost the whole night's copy, and after 14 such nights every good copy of it was gone.
+  after 14 nights when its file could not be read; one lost file was not said. Found with them: a main ledger that could
+  not be read used to cost the whole night's copy, and the good copies of one that failed its check went after 14 nights.
+- **And once more.** The bot's part was right as it stood; the backup had four rare cases left, each needing a fault that
+  lasts two weeks, a second run on one day, or a disk with less room than one day's copy. All repaired: each place now
+  keeps the newest 14 days and the newest 14 whole ones, a failed copy never takes the place of a whole one of the same
+  day, and a file that cannot be read stays named by every day.
 - **Ledger.** Unchanged: 75 hypotheses, 251 trials, 8 lockbox looks. Sealed fingerprint `8b8a12fbec213b0b`, unchanged.
