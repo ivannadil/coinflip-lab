@@ -714,6 +714,21 @@ entries:
     test: tests/test_backup_kept.py::test_a_restored_stack_bot_has_the_same_totals_and_goes_on_the_same_way
     status: fixed
     closed: '2026-12-25'
+  - id: B054
+    lane: fix
+    opened: '2026-12-25'
+    source: an independent review of the stack bot, 2026-12-25 (its seventh finding)
+    what_went_wrong: 'The month''s list of 200 stocks is made in the month-end''s run only. With the Mac asleep from then
+      until 07:50 the next session, N2 would have chosen from no stock on every Friday of the month, sold what it held and
+      called it a decision; the line would have said nothing. It has not happened yet.'
+    one_change: A week-end decision is refused, and the line says why, when the list of the month it trades in is missing
+      or short, as a month-end's always was.
+    touches: [code:qlab/stackbot/bot.py, code:qlab/stackbot/data.py]
+    test: tests/test_stackbot_gaps.py::test_a_week_end_without_the_months_list_decides_nothing
+    status: fixed
+    closed: '2026-12-25'
+    note: The owner allowed this bot, and only this bot, to refuse when prices are missing (2026-12-25). B053 is on a
+      branch and waits for the owner's yes.
   # ------------------------------------------------------------------------------------------------ watch
   - id: W001
     lane: watch

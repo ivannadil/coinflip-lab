@@ -295,9 +295,9 @@ def compare_data(a: LSData, b: LSData) -> list[str]:
 class DataReport:
     """What the run of a session knows about the inputs of session s (7.5). Book inputs: (a) the cache holds s complete,
     (b) at most MISSING_LIMIT of the wanted keys lack a daily bar, (c) ^IRX current through s-1, (d) the live data built.
-    Decision inputs of t add (e) the 15 signal funds, (f) on a month-end the sector files' row for t, (g) on a
-    month-end t+1's month list, (h) the blank next session, (i) problems(cfg) empty and (j) on a week-end the share-basis
-    check (N2 only)."""
+    Decision inputs of t add (e) the 15 signal funds, (f) on a month-end the sector files' row for t, (g) the list of
+    t+1's month (B054: on a week-end too), (h) the blank next session, (i) problems(cfg) empty and (j) on a week-end the
+    share-basis check (N2 only)."""
     session: pd.Timestamp
     at: pd.Timestamp
     complete: bool = True
@@ -371,7 +371,7 @@ class DataReport:
                 out.append(("NO_DECISION_FUND", REASONS["NO_DECISION_STORED_FUND"].format(fund=f, d=day)))
             break
         out += self.earlier_reasons(monthly, weekly)
-        if monthly and (self.list_error or (self.list_size or 0) < self.list_expected):
+        if (monthly or weekly) and (self.list_error or (self.list_size or 0) < self.list_expected):
             out.append(("NO_DECISION_LIST", REASONS["NO_DECISION_LIST"].format(
                 month=self.list_month, error=_short(self.list_error or f"it has {self.list_size or 0} keys"))))
         if self.blank:

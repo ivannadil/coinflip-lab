@@ -462,6 +462,43 @@ def test_the_first_run_waits_for_an_earlier_gap_too(tmp_path):
     b.close()
 
 
+class Unlisted(D.SyntheticProvider):
+    """The made-up provider without the list of a month: the Mac slept through the month-end, and the list is made in
+    the run of that evening only."""
+    month, kept = "2027-01", 0                                      # how many of its stocks are listed; -1: all but one
+
+    def live_data(self, bot, t, history_from):
+        out = super().live_data(bot, t, history_from)
+        names = list(out.month_ranks.get(self.month, {}))[:self.kept]
+        out.month_ranks.pop(self.month, None)
+        if names:
+            out.month_ranks[self.month] = {k: n + 1 for n, k in enumerate(names)}
+        rows = pd.DatetimeIndex(out.sessions).to_period("M") == pd.Period(self.month)
+        out.U[rows] &= np.isin([str(k) for k in out.keys], names)
+        return out
+
+
+@pytest.mark.parametrize("kept", [0, -1])
+def test_a_week_end_without_the_months_list_decides_nothing(to_30_dec, tmp_path, monkeypatch, kept):
+    """N2 chooses from the list of the month it trades in. Without one it saw no stock at all, sold what it held and
+    called that a decision; the monthly decisions were refused already."""
+    monkeypatch.setattr(Unlisted, "kept", kept)
+    root = tmp_path / "bot"
+    shutil.copytree(to_30_dec, root)
+    b = B.StackBot(cfg(), root, Unlisted(_full()))
+    for d in days("2027-01-04", "2027-01-08"):
+        out = b.run(at(d))
+        assert out["decided"] == []
+    why = "it is not in the live data" if kept == 0 else f"it has {b.provider.list_size - 1} keys"
+    no = f"no decision (the top-200 list of 2027-01 could not be made: {why})"
+    assert b.led.session("2027-01-08")["decide_error"] == no
+    assert f"ERROR: {no}; " in line_at(root, at("2027-01-08", "16:30"))
+    b.run(at("2027-01-11"))
+    assert b.led.session("2027-01-08")["decide_status"] == "FAILED"
+    assert not [d for d in b.led.decisions() if d["decide"] > "2026-12-24"]                 # it keeps what it holds
+    b.close()
+
+
 def test_whole_data_change_nothing(tmp_path):
     """Without a gap the bot's ledger is what it was before the check existed: every decision made, no warning."""
     b = holed_bot(tmp_path)

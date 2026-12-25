@@ -49,6 +49,8 @@ and the card wins over both.
      session's, which the decision chooses from. A missing price waits as the day's own inputs do. The day's sleeves
      decide together, so a price that one of them reads stops them all; one that none of them reads stops nothing. A day
      that the vendor never repairs therefore stops every decision for 252 sessions, unless the owner accepts it.
+   - **The month's list** (7.5 (g)) is asked for on a week-end too. It is ranked from prices on the month-end only; if no
+     run started then, N2 used to choose from no stock at all, which meant selling everything it held.
    - **Speak up.** A WARNING on the line until the price is back; for a single stock's bar, on one evening. Item 6's "No
      Discord alert" stands.
    - **"restated"** (13.1) is said from $0.01 on a book's equity. The ledger still keeps every restatement above 1e-9,

@@ -449,14 +449,11 @@ class StackBot:
         rep.funds_missing = data_mod.funds_missing(live, i)
         rep.sector_last = data_mod.sector_last(live, i)
         nxt = clock.next_session(s)
-        rep.list_month = f"{nxt:%Y-%m}"
-        if nxt.to_period("M") != s.to_period("M"):
-            listed = live.month_ranks.get(rep.list_month)
-            rep.list_size = len(listed) if listed is not None else 0
-            if listed is None:
-                rep.list_error = rep.list_error or "it is not in the live data"
-        else:
-            rep.list_size = rep.list_expected
+        rep.list_month = f"{nxt:%Y-%m}"                 # the list a decision of s chooses from: the next session's
+        listed = live.month_ranks.get(rep.list_month)
+        rep.list_size = len(listed) if listed is not None else 0
+        if listed is None:
+            rep.list_error = rep.list_error or "it is not in the live data"
         if i == live.D - 2:
             rep.blank = data_mod.blank_problems(live)
         return rep

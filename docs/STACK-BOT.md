@@ -84,9 +84,14 @@ request, paged). The bot never reads D09's files (`var/stockbot/`) and never wri
 
 **Inputs needed to book a session**: the cache holds it complete; at most 2% of the wanted stocks lack a daily bar (the
 rest carry, as halts); ^IRX refreshed after the previous close; the data assembled. **To decide**, also: all 15 signal
-funds have the session (the stored files' row, Alpaca's USO and UUP bar), on a month-end the next month's top-200 list,
+funds have the session (the stored files' row, Alpaca's USO and UUP bar), the top-200 list of the next session's month,
 the next session blank, the config sound, and on a week-end the share-basis check of the sector funds' volume (a
 failure there fails N2 only).
+
+**The list is made on the month-end only**, in the run of that evening (it still can be until 07:50 the next session). If
+the Mac sleeps through that, the month has no list, and since 2026-12-25 every decision of the month is refused, N2's on
+a Friday too: `no decision (the top-200 list of 2027-01 could not be made: it is not in the live data)`. Before, N2 saw
+no stock at all, sold what it held and called that a decision (B054).
 
 **Earlier days count too** (since 2026-12-25, the owner's yes; `BOT-SPEC-DECISIONS.md` item 8). The rules read a year of
 prices, so a decision is also refused when an earlier price they read is missing, and the refusal names it, for example
