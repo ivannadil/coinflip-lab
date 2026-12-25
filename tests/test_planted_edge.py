@@ -157,11 +157,12 @@ def test_the_gates_get_the_labs_own_numbers_and_give_its_verdicts(monkeypatch, i
     assert before == pytest.approx(ev["metrics"]["max_drawdown"], abs=1e-12)
     assert judged["lockbox"] == all(g["passed"] for g in real_lockbox(lab, ev["metrics"]["max_drawdown"]))
     assert judged["mean"] == pytest.approx(ev["metrics"]["mean_excess_annual"], abs=1e-12)
+    assert judged["g9_without_own"] == (stats.dsr(res.daily_excess.to_numpy(), 10, family[4:]) >= gates.DSR_MIN)
 
 
 def test_the_stock_rules_edge_costs_and_twins_are_the_plans(monkeypatch):
     seen = []
-    monkeypatch.setattr(planted, "judge", lambda x, **kw: seen.append((x, kw)) or {"failed": {}})
+    monkeypatch.setattr(planted, "judge", lambda x, **kw: seen.append((x, kw)) or {})
     flat = np.full(len(planted.days().sessions), planted.PREMIUM / 252 / 2)
     monkeypatch.setattr(planted, "market", lambda rng, plain=False: (flat, flat))          # a market without noise
     with monkeypatch.context() as m:
@@ -186,10 +187,11 @@ def test_the_stock_rules_edge_costs_and_twins_are_the_plans(monkeypatch):
 
 
 def test_counting():
-    rows = [("slow", 0.05, {s: bad for s in planted.SETTINGS}, box)
+    rows = [("slow", 0.05, {s: bad for s in planted.SETTINGS}, box, bad == ["G9"])
             for bad, box in (([], True), ([], False), (["G9"], None), (["G8", "G9"], None), (["G9"], None))]
     c = planted.count(rows)["slow"][0.05]
     s = planted.MAIN
+    assert c["g9_without_own"] == 2
     assert c["n"] == 5 and c["through"][s] == 2 and c["lockbox"][s] == 1 and c["only"][s] == {"G9": 2}
     assert c["passed"][s]["G9"] == 2 and c["passed"][s]["G8"] == 4 and c["passed"][s]["G1"] == 5
 
@@ -298,7 +300,7 @@ def test_the_same_seed_gives_the_same_counts_however_many_workers(tmp_path):
 
 
 def test_only_the_plans_setting_takes_the_official_name(tmp_path, monkeypatch):
-    monkeypatch.setattr(planted, "_part", lambda job: [(w, z, {s: [] for s in planted.SETTINGS}, True) for z in job[4]
+    monkeypatch.setattr(planted, "_part", lambda job: [(w, z, {s: [] for s in planted.SETTINGS}, True, True) for z in job[4]
                                                        for w in {"stock": ("stock5", "stock24"), "monthly": ("monthly", "bond")}
                                                        .get(job[0], (job[0],)) for _ in range(job[2], job[3])])
     r = planted.run(workers=1, folder=tmp_path)
@@ -331,7 +333,8 @@ def _counts(at: dict, stock5=10, stock24=40, plain=400, monthly=None) -> dict:
         return {"n": 1000, "through": {s: through for s in planted.SETTINGS},
                 "passed": {s: {**{g: 1000 for g in planted.CODES}, "G3": twin, "G8": 1000 - failed, "G9": 1000 - failed}
                            for s in planted.SETTINGS},
-                "only": {s: {"G9": 7} for s in planted.SETTINGS}, "lockbox": {s: through // 2 for s in planted.SETTINGS}}
+                "only": {s: {"G9": 7} for s in planted.SETTINGS}, "lockbox": {s: through // 2 for s in planted.SETTINGS},
+                "g9_without_own": 990}
 
     out = {k: {z: cell(v, min(1000, v + 150)) for z, v in at.items()} for k in planted.KINDS}
     if monthly:
@@ -363,8 +366,10 @@ def test_the_page_says_the_answer_in_plain_words(tmp_path, monkeypatch):
     page = (tmp_path / "planted_edge.md").read_text()
     assert json.loads((tmp_path / "planted_edge.json").read_text())["read"] == json.loads(json.dumps(r["read"]))
     assert "| Monthly | 12 | 24% | 1% (16%) | 10% bad (25%) | 45% bad (60%) | 90% good (100%) |" in page
-    assert "| **Average** | | | **1%** | **10%** | **45%** | **90%** |" in page
-    assert "**The gates as a whole: mixed**" in page and "at most 5% may get through: ok." in page
+    assert "| **Average** | | | **1.0%** | **10.0%** | **45.0%** | **90.0%** |" in page
+    assert "**The gates as a whole: mixed.** Good needs an average of 80% at 10% a year (it is 90.0%) and of 50% at 5% a " \
+           "year (it is 45.0%)." in page and "at most 5% may get through: ok." in page
+    assert "- At 5% a year: nowhere." in page and "| If the spread left out the card's own tries | 99% | 99% |" in page
     assert "**Longer stock history helps** at 5% a year: 2% get through with 5 years, 33% with 24. Even so" in page
     assert "| The same stock rule on a file from 1998 | 24 |" in page and "50% of 3,600" in page
     assert "No real price was read" in page and "nan" not in page and "Not the official run" not in page

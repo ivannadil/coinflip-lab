@@ -107,7 +107,7 @@ def periods(period: str) -> tuple[np.ndarray, np.ndarray]:
         at = cal.month_positions(s)
         key = month * 2 + (at["from_start"] * 2 > at["n"]).to_numpy()
     elif period == "week":
-        key = (s - pd.to_timedelta(s.dayofweek, unit="D")).asi8
+        key = (s - pd.to_timedelta(s.day_of_week, unit="D")).asi8
     else:
         raise ValueError(f"unknown period {period!r}")
     first = np.flatnonzero(np.r_[True, key[1:] != key[:-1]])
@@ -254,7 +254,9 @@ def judge(x: np.ndarray, *, year: np.ndarray, doubled: float, bench: np.ndarray,
         if stock:
             got = [{**g, "passed": n_trades >= gates.MIN_TRADES} if g["gate"] == "G1" else g for g in got]
         out[name] = [*gates.verdict_pre_lockbox(got)[1], *([] if in_batch else ["G10"])]
-    return {"failed": out, "mean": m["mean_excess_annual"], "drawdown": max_drawdown(x)}
+    # an extra look, added after the first run and not in the plan: G9 if its spread left out the card's own tries
+    alone = stats.dsr(x, len(family), family[1 + len(neighbours):]) >= gates.DSR_MIN
+    return {"failed": out, "mean": m["mean_excess_annual"], "drawdown": max_drawdown(x), "g9_without_own": bool(alone)}
 
 
 def _lockbox(b: Book, before: float) -> bool:
@@ -339,7 +341,8 @@ def stock_once(rng: np.random.Generator, sizes) -> dict:
 
 
 def _part(job: tuple) -> list[tuple]:
-    """Simulations first to last of one group, as (window, size, failed gates by setting, lockbox) rows."""
+    """Simulations first to last of one group, as (window, size, failed gates by setting, lockbox, the extra look at
+    G9) rows."""
     group, seed, first, last, sizes = job
     rows = []
     for i in range(first, last):
@@ -351,7 +354,8 @@ def _part(job: tuple) -> list[tuple]:
         else:
             windows = {group: FIRST, **({"bond": BOND_FIRST} if group == "monthly" else {})}
             got = fund_once(KINDS[group], rng, sizes, windows)
-        rows += [(window, size, one["failed"], one.get("lockbox")) for (window, size), one in got.items()]
+        rows += [(window, size, one["failed"], one.get("lockbox"), one["g9_without_own"])
+                 for (window, size), one in got.items()]
     return rows
 
 
@@ -359,11 +363,12 @@ def _part(job: tuple) -> list[tuple]:
 def count(rows: list[tuple]) -> dict:
     """{window: {size: the counts}}."""
     out: dict = {}
-    for window, size, failed, lockbox in rows:
+    for window, size, failed, lockbox, alone in rows:
         c = out.setdefault(window, {}).setdefault(size, {
             "n": 0, "through": {s: 0 for s in SETTINGS}, "passed": {s: {g: 0 for g in CODES} for s in SETTINGS},
-            "only": {s: {} for s in SETTINGS}, "lockbox": {s: 0 for s in SETTINGS}})
+            "only": {s: {} for s in SETTINGS}, "lockbox": {s: 0 for s in SETTINGS}, "g9_without_own": 0})
         c["n"] += 1
+        c["g9_without_own"] += bool(alone)
         for s in SETTINGS:
             bad = failed[s]
             c["through"][s] += not bad
@@ -496,20 +501,23 @@ def markdown(r: dict) -> str:
         cells = [f"{_pc(share(k, z))}{f' {mark(share(k, z))}' if z else ''} "
                  f"({_pc(c[k][str(z)]['passed'][MAIN]['G3'] / c[k][str(z)]['n'])})" for z in sizes]
         L.append(f"| {kind.name} | {kind.trades} | {_pc(held)} | " + " | ".join(cells) + " |")
-    L.append("| **Average** | | | " + " | ".join(f"**{_pc(read['average'][MAIN][str(z)])}**" for z in sizes) + " |")
+    L.append("| **Average** | | | " + " | ".join(f"**{read['average'][MAIN][str(z)]:.1%}**" for z in sizes) + " |")
     L += ["", f"Marks: good from {GOOD:.0%}, fair from {FAIR:.0%}, bad below. With {r['sims']:,} markets a figure near "
           f"50% is right within about {200 * math.sqrt(0.25 / r['sims']):.0f} points.", ""]
     if "check_ok" in read:
         L += [f"**The check on the test itself:** without an edge at most {LIMIT:.0%} may get through: "
               + ("ok." if read["check_ok"] else "NOT ok. The other figures are not used until this is explained."), ""]
     if "whole" in read:
-        L += [f"**The gates as a whole: {read['whole'][MAIN]}** ({SETTING_NAMES[MAIN]}). "
-              + " ".join(f"{SETTING_NAMES[s][0].upper()}{SETTING_NAMES[s][1:]}: {read['whole'][s]}." for s in SETTINGS
-                         if s != MAIN), ""]
+        at = read["average"]
+        L += [f"**The gates as a whole: {read['whole'][MAIN]}.** Good needs an average of {GOOD:.0%} at 10% a year (it is "
+              f"{at[MAIN]['0.1']:.1%}) and of {FAIR:.0%} at 5% a year (it is {at[MAIN]['0.05']:.1%}). "
+              + " ".join(f"{SETTING_NAMES[s][0].upper()}{SETTING_NAMES[s][1:]}: {read['whole'][s]} ({at[s]['0.1']:.1%} and "
+                         f"{at[s]['0.05']:.1%})." for s in SETTINGS if s != MAIN), ""]
     L += ["## The same under the milder settings", "", "The average of the four kinds.", "",
           "| Setting | " + " | ".join("No edge" if not z else f"{z:.0%} a year" for z in sizes) + " |",
           "|---|" + "---:|" * len(sizes)]
-    L += [f"| {SETTING_NAMES[s]} | " + " | ".join(_pc(read["average"][s][str(z)]) for z in sizes) + " |" for s in SETTINGS]
+    L += [f"| {SETTING_NAMES[s]} | " + " | ".join(f"{read['average'][s][str(z)]:.1%}" for z in sizes) + " |"
+          for s in SETTINGS]
     L += ["", "## Which gate turns them away", "",
           f"Share that passes each gate, all four kinds together ({SETTING_NAMES[MAIN]}). In brackets: how often it was "
           "the only gate failed.", "",
@@ -525,11 +533,27 @@ def markdown(r: dict) -> str:
         L.append(f"| {g} {WHAT[g]} | " + " | ".join(cells) + " |")
     if "gates_not_data" in read:
         gaps = read["gates_not_data"]
-        L += ["", f"**Data or gates?** Where all gates together let through over {GAP * 100:.0f} points less than the twin "
-              "test alone, the extra gates turn the edge away, not the data: "
-              + ("; ".join(f"{KINDS[key.split()[0]].name.lower()} at {float(key.split()[1]):.0%} "
-                           f"({g['gap'] * 100:.0f} points; least passed: {' and '.join(g['least_passed'])})"
-                           for key, g in gaps.items()) if gaps else "nowhere") + "."]
+        L += ["", f"**Data or gates?** The twin test alone is the most direct question the data can answer. Where all gates "
+              f"together let through over {GAP * 100:.0f} points less than it, the extra gates turn the edge away, not the "
+              "data."]
+        for z in real:
+            here = {k: gaps[f"{k} {z}"] for k in KINDS if f"{k} {z}" in gaps}
+            worst = sorted({g["least_passed"][0] for g in here.values()})
+            L.append(f"- At {z:.0%} a year: " + (", ".join(f"{KINDS[k].name.lower()} ({g['gap'] * 100:.0f} points)"
+                                                           for k, g in here.items())
+                                                 + f". The gate passed least: {' and '.join(worst)}." if here else
+                                                 "nowhere."))
+    four = {z: [c[k][str(z)] for k in KINDS] for z in sizes}
+    n = {z: sum(o["n"] for o in four[z]) for z in sizes}
+    L += ["", "**A closer look at G9 (added after the first run, not in the plan).** G9 asks whether a result beats the best "
+          "of ten lucky tries. It reads how far luck can carry a try from the spread of the family's results, and the "
+          "card's own four tries are part of that spread. So a rule that really works raises its own bar.", "",
+          "| Share that passes G9 | " + " | ".join("No edge" if not z else f"{z:.0%} a year" for z in sizes) + " |",
+          "|---|" + "---:|" * len(sizes),
+          "| As it is | " + " | ".join(_pc(sum(o["passed"][MAIN]["G9"] for o in four[z]) / n[z]) for z in sizes) + " |",
+          "| If the spread left out the card's own tries | "
+          + " | ".join(_pc(sum(o["g9_without_own"] for o in four[z]) / n[z]) for z in sizes) + " |", "",
+          "That is a question for the owner, not a change, and no reason to reopen a rejected card."]
     L += ["", "## And then the lockbox", "",
           "Of those that got through the gates, the share that also passes its one look at 2022 to 2026 (all four kinds).",
           "", "| | " + " | ".join(f"{z:.0%} a year" for z in real) + " |", "|---|" + "---:|" * len(real)]
@@ -560,6 +584,7 @@ def markdown(r: dict) -> str:
                  else "That is within 10, so the answer does not hang on the model.")]
     L += ["", "## What this does not say", "",
           "- The planted edges are steady for 34 years. Real ones fade, so real chances are lower.",
+          "- The results of the lab's real families are often spread wider than these, which raises G9's bar further.",
           "- The rule, its neighbours, its family and its batch are round numbers from the lab's past cards, not a forecast "
           "for one idea. `qlab power CARD` does that.",
           "- No gate changes because of this page. A change needs the owner's yes, a log note and a fresh noise test."]
