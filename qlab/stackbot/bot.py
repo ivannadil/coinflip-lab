@@ -491,8 +491,9 @@ class StackBot:
                                   messages.missing("volume", volume, "funds"), messages.unread(unread))
         flags = self.led.flags()
         known = json.loads(flags.get("prices_gone") or "{}")
-        # a bar gone on a session that is thin as a whole is named there, and is not yet said by itself
-        gone = {k: [d for d in v if d not in rep.thin or d in known.get(k, [])] for k, v in gone.items()}
+        # a bar gone on a session too few of whose own stocks have one is named there, and is not yet said by itself
+        thin = data_mod.thin_days(live, i, ahead=False)
+        gone = {k: [d for d in v if d not in thin or d in known.get(k, [])] for k, v in gone.items()}
         fresh = {k: days for k, v in gone.items() if (days := [d for d in v if d not in known.get(k, [])])}
         once = messages.missing("price", {self.ticker(k): v for k, v in fresh.items()}, "stocks")
         with self.led.tx() as con:

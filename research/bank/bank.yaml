@@ -708,7 +708,8 @@ entries:
       were in no backup, and nobody had ever tried to restore one.'
     one_change: 'The nightly backup copies them, each file that never changes only once, and `python -m qlab.backup
       --restore DAY --into FOLDER` rebuilds a day with every file checked. One restore was tried on the live records. A
-      file damaged later never pushes out its good copy, and a record that vanishes from the lab is said.'
+      file damaged later never pushes out its good copy, a night that cannot copy something removes no older copy of it,
+      and a record that vanishes from the lab is said.'
     touches: [code:qlab/backup.py]
     test: tests/test_backup_kept.py::test_a_restored_stack_bot_has_the_same_totals_and_goes_on_the_same_way
     status: fixed

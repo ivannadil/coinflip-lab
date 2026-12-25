@@ -43,8 +43,8 @@ and the card wins over both.
    buys or sells, except that the stack bot may refuse to decide when prices are missing". So:
    - **Refuse.** 7.5 (e) also covers the days before the decision day that the day's rules read: the closes of the 15
      signal funds over 252 sessions for the monthly sleeves; SPY over the same stretch, the nine sector funds at the
-     week-end before and their volumes over 26 weeks for N2. A missing volume (or one of 0, which is how Yahoo's data
-     say they have none) fails N2 only, at once. More than 2% of the stocks without a bar on an earlier session of the
+     week-end before and their volumes over 26 weeks for N2. A volume missing on an earlier day, or of 0 on any day
+     (which is how Yahoo's data say they have none), fails N2 only, at once. More than 2% of the stocks without a bar on an earlier session of the
      stretch counts as missing too, the limit 7.5 (b) sets for the day itself: of that session's list, or of the next
      session's, which the decision chooses from. A missing price waits as the day's own inputs do. The day's sleeves
      decide together, so a price that one of them reads stops them all; one that none of them reads stops nothing. A day

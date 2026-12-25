@@ -272,6 +272,14 @@ def test_the_list_the_decision_chooses_from_counts_too():
     assert "2026-11-30" not in D.thin_days(data, i)
 
 
+@pytest.mark.parametrize("back,found", [(D.READ_SESSIONS, True), (D.READ_SESSIONS + 1, False)])
+def test_the_far_edge_of_the_stretch_for_the_stocks(back, found):
+    data = full_copy()
+    i = _index(data, MONTH_AND_WEEK)
+    data.has_bar[i - back] = False
+    assert bool(D.thin_days(data, i)) is found
+
+
 # =====================================================================================================================
 # 2. The bot refuses, names what is missing, and decides again when it is back
 # =====================================================================================================================
@@ -578,6 +586,24 @@ def test_a_bar_gone_on_a_thin_day_is_said_once_the_others_are_back(tmp_path):
 @functools.lru_cache(maxsize=1)
 def _wide():
     return FP.made_up_data(start="2025-06-02", sessions=440, keys=240, seed=7, list_size=200)          # as live: 200 listed
+
+
+def test_a_price_gone_on_a_day_only_the_next_list_finds_thin_is_said(tmp_path):
+    """January's new stocks lack 2026-12-24, so the line names that day every evening. It is whole for the stocks that
+    were listed on it: one of those that loses its stored price there is news of its own."""
+    full = _wide()
+    U, has = np.asarray(full.U).astype(bool), np.asarray(full.has_bar).astype(bool)
+    i, r = _index(full, MONTH_AND_WEEK), _index(full, "2026-12-24")
+    new = [str(full.keys[k]) for k in np.flatnonzero(U[i + 1] & ~U[r] & has[r])]
+    b = holed_bot(tmp_path, full=full)
+    for d in days("2026-12-15", "2027-01-04"):
+        b.provider.bars = {"2026-12-24": new} if d >= MONTH_AND_WEEK else {}
+        b.run(at(d))
+    gone = _booked_names(b, "2026-12-24", 1)
+    b.provider.bars = {"2026-12-24": new + gone}
+    b.run(at("2027-01-05"))
+    assert [x for x in b.led.incidents() if x["cause"] == "price_gone" and b.ticker(gone[0]) in x["detail"]]
+    b.close()
 
 
 def test_many_prices_gone_at_once_do_not_break_the_line(tmp_path):

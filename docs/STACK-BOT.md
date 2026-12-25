@@ -96,7 +96,7 @@ prices, so a decision is also refused when an earlier price they read is missing
 |---|---|---|
 | the close of any of the 15 signal funds on one of the 252 sessions before | the eight monthly sleeves (and N2 on the same day) | as a fund missing on the day itself: it waits until 16:55 (13:55 on an early close), then no decision |
 | SPY's close on one of those sessions, or a sector fund's close at the end of the week before | N2 on its own | the same |
-| a sector fund's volume (missing, or 0, which is how Yahoo says it has none) in N2's own week or the 26 weeks before | N2 only; the monthly sleeves read no volume | N2 is not decided, at once; the others are |
+| a sector fund's volume in N2's own week or the 26 weeks before: missing on an earlier day, or 0 (which is how Yahoo says it has none) on any of them | N2 only; the monthly sleeves read no volume | N2 is not decided, at once; the others are |
 | the bars of more than 2% of the stocks on one of the 252 sessions before: of that session's list, or of the next session's list, which the decision chooses from | all of them | it waits, with the other stock data, until 07:50 the next session |
 
 A price that none of the day's rules reads never stops them; one that a single sleeve reads stops all of that day's
@@ -111,9 +111,10 @@ twelve month-ends among them. The sleeves keep their last choices for that year,
 **The month's new stocks** (open, waits for the owner's yes). A stock that is new on the month's list gets its 15-minute
 bars from the month-end on only. A quiet day before it then counts as a day without a price (the outage rule: no
 15-minute bars and under 40% of the usual volume). The half day of 2026-12-24 is such a day for six of the seven stocks
-that January's list will probably add, more than the 4 of 200 the check allows, so **the month-end of 2026-12-31 is
-refused** until those bars are fetched. Without the check it would have decided without them and said nothing. Fetching
-them changes what the decision reads, so the repair waits on a branch of its own.
+that January's list will probably add, more than the 4 of 200 the check allows. So **from the month-end of 2026-12-31 on
+every decision is refused, each Friday's too, until those bars are fetched**: that day stays in the stretch for a year,
+and each later month's new stocks lack it as well. Without the check the bot would have decided without them and said
+nothing. Fetching them changes what the decision reads, so the repair waits on a branch of its own.
 
 ## 4. The books in one session
 

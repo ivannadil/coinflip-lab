@@ -253,6 +253,35 @@ def test_an_archive_that_cannot_be_written_does_not_cost_the_ledgers(bots, tmp_p
     assert _count(tmp_path / "dest/2026-12-28/lab.db") == 5 and not (tmp_path / "dest/2026-12-28/extras.tar.gz").exists()
 
 
+def test_a_link_to_the_keys_file_is_not_followed(bots, tmp_path):
+    _write(bots / ".env", b"SECRET=made-up")
+    os.symlink(bots / ".env", bots / "reports/daily/settings.txt")
+    _backup(bots, tmp_path / "dest", "2026-12-28")
+    with tarfile.open(tmp_path / "dest/2026-12-28/extras.tar.gz") as tf:
+        assert not [m.name for m in tf.getmembers() if "settings" in m.name
+                    or m.isfile() and b"made-up" in tf.extractfile(m).read()]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every folder")
+def test_a_folder_of_the_archive_that_cannot_be_listed_is_said(bots, tmp_path, monkeypatch):
+    (bots / "reports/daily").chmod(0)
+    try:
+        code, sent = _night(bots, tmp_path, "2026-12-28", monkeypatch)
+    finally:
+        (bots / "reports/daily").chmod(0o755)
+    assert code == 1 and "NOT COPIED: PermissionError" in sent[0][1]
+
+
+def test_two_names_of_one_file_are_both_stored_whole(bots, tmp_path):
+    """The archive must not hold the second one as a link to the first: a restore refuses links that lead nowhere."""
+    _write(bots / "var/stackbot/funds/UUP.csv.gz", b"the dollar fund")
+    os.link(bots / "var/stackbot/funds/UUP.csv.gz", bots / "var/stackbot/funds/UUP-2.csv.gz")
+    _backup(bots, tmp_path / "dest", "2026-12-28")
+    with tarfile.open(tmp_path / "dest/2026-12-28/extras.tar.gz") as tf:
+        got = [m for m in tf.getmembers() if "UUP" in m.name]
+        assert len(got) == 2 and all(m.isreg() and tf.extractfile(m).read() == b"the dollar fund" for m in got)
+
+
 # =====================================================================================================================
 # 1b. Records that change or vanish although they never should
 # =====================================================================================================================
@@ -280,6 +309,59 @@ def test_a_record_that_vanished_from_the_lab_is_said_once(bots, tmp_path, monkey
     assert code == 0 and len(sent) == 1
     assert f"in the copy of 2026-12-28 and no longer in the lab: {what}" in sent[0][1] and "14 nights" in sent[0][1]
     assert _night(bots, tmp_path, "2026-12-30", monkeypatch) == (0, [])
+
+
+@pytest.mark.parametrize("rel", [QUOTES, "var/stackbot/days/2026-12-17.csv.gz"])
+def test_a_single_record_that_vanished_is_said_once(bots, tmp_path, monkeypatch, rel):
+    """Nothing in the lab removes one of these; the other files of its folder are still there."""
+    _write(bots / rel, b"a record nobody removes")
+    _write((bots / rel).with_name("2026-12-09" + rel[rel.index("."):]), b"another day")
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    (bots / rel).unlink()
+    code, sent = _night(bots, tmp_path, "2026-12-29", monkeypatch)
+    assert code == 0 and len(sent) == 1
+    assert f"in the copy of 2026-12-28 and no longer in the lab: {rel}. " in sent[0][1] and "14 nights" in sent[0][1]
+    assert _night(bots, tmp_path, "2026-12-30", monkeypatch) == (0, [])
+
+
+def test_what_vanished_on_a_night_that_failed_is_still_said(bots, tmp_path, monkeypatch):
+    """The comparison is with the newest whole copy: one that failed may not know what the lab had."""
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+
+    def full(*a, **k):
+        raise OSError("planted")
+    with monkeypatch.context() as mp:
+        mp.setattr(backup, "pack_extras", full)
+        code, sent = _night(bots, tmp_path, "2026-12-29", mp)
+    assert code == 1 and "planted" in sent[0][1] and "no longer in the lab" not in sent[0][1]         # all still there
+    shutil.rmtree(bots / "var/stackbot/funds")
+    code, sent = _night(bots, tmp_path, "2026-12-30", monkeypatch)
+    assert code == 0 and "in the copy of 2026-12-28 and no longer in the lab: var/stackbot/funds." in sent[0][1]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+def test_what_cannot_be_read_is_not_called_gone(bots, tmp_path, monkeypatch):
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    (bots / "var/optionsbot/inputs").chmod(0)
+    try:
+        code, sent = _night(bots, tmp_path, "2026-12-29", monkeypatch)
+    finally:
+        (bots / "var/optionsbot/inputs").chmod(0o755)
+    assert code == 1 and "PermissionError" in sent[0][1] and "no longer in the lab" not in sent[0][1]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+def test_a_folder_is_not_called_gone_while_a_file_that_cannot_be_read_is_in_it(bots, tmp_path, monkeypatch):
+    other = "var/optionsbot/inputs/2026-12-17.json.gz"
+    _write(bots / other, b"another day's quotes")
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    (bots / QUOTES).unlink()
+    (bots / other).chmod(0)
+    try:
+        code, sent = _night(bots, tmp_path, "2026-12-29", monkeypatch)
+    finally:
+        (bots / other).chmod(0o644)
+    assert code == 1 and sent[0][1].endswith(f"no longer in the lab: {QUOTES}")
 
 
 def test_what_the_bot_removes_itself_is_no_loss(bots, tmp_path, monkeypatch):
@@ -311,6 +393,65 @@ def test_a_kept_file_goes_when_no_remaining_day_names_it(bots, tmp_path):
     assert backup.prune(dest, keep=2) == ["2026-12-01"]
     assert backup.prune_kept(dest) == [INPUT]
     assert not (dest / "kept" / INPUT).exists() and (dest / "kept" / DAY_FILE).exists()
+
+
+def _held(tmp_path, content: bytes) -> set:
+    return {place for place in ("dest", "mirror") for v in _files(tmp_path / place).values() if v == content}
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+def test_the_good_copy_of_a_file_that_cannot_be_read_any_more_stays(bots, tmp_path, monkeypatch):
+    """No later day names the file, so its good copy used to go after 14 nights of "Backup failed"."""
+    good = (bots / QUOTES).read_bytes()
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    (bots / QUOTES).chmod(0)
+    try:
+        assert {_night(bots, tmp_path, f"2027-01-{n + 1:02d}", monkeypatch)[0] for n in range(16)} == {1}
+    finally:
+        (bots / QUOTES).chmod(0o644)
+    assert _held(tmp_path, good) == {"dest", "mirror"}
+
+
+def test_the_good_copy_stays_while_the_disk_is_nearly_full(bots, tmp_path, monkeypatch):
+    """The damaged file cannot be stored, so no day names it. Old days still go, or the disk would fill up faster."""
+    good = (bots / QUOTES).read_bytes()
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    (bots / QUOTES).write_bytes(good[: len(good) // 2])
+    use = shutil.disk_usage(tmp_path)
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: use._replace(free=backup.ROOM // 2))
+    for n in range(16):
+        assert _night(bots, tmp_path, f"2027-01-{n + 1:02d}", monkeypatch)[0] == 1
+    assert _held(tmp_path, good) == {"dest", "mirror"}
+    assert not (tmp_path / "dest/2026-12-28").exists() and not (tmp_path / "mirror/2026-12-28").exists()
+
+
+@pytest.mark.parametrize("what", ["var/stackbot/state.db", "var/lab.db", "var/lab.db is gone", "reports/ops/notes.md"])
+def test_a_night_that_cannot_copy_a_record_removes_no_older_copy_of_it(bots, tmp_path, monkeypatch, what):
+    """A ledger damaged in the lab failed its copy every night, and after 14 of them no good copy was left anywhere."""
+    if what.endswith(".md"):
+        if os.geteuid() == 0:
+            pytest.skip("root reads every file")
+        _write(bots / what, b"the lab's notes")
+    path = bots / what.split()[0]
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    good = path.read_bytes()
+    if what.endswith("gone"):
+        path.unlink()
+    elif what.endswith(".md"):
+        path.chmod(0)
+    else:
+        path.write_bytes(b"no database at all" * 400)
+    for n in range(16):
+        code, sent = _night(bots, tmp_path, f"2027-01-{n + 1:02d}", monkeypatch)
+        assert code == 1 and sent[0][0] == "Backup failed"
+        assert _count(tmp_path / f"dest/2027-01-{n + 1:02d}/paper.db") == 2               # the others are copied
+    for place in ("dest", "mirror"):
+        assert (tmp_path / place / "2026-12-28/manifest.json").exists()
+    path.unlink(missing_ok=True)
+    path.write_bytes(good)                                         # put right: from here on the oldest days go again
+    code, sent = _night(bots, tmp_path, "2027-01-17", monkeypatch)
+    assert code == 0 and not (tmp_path / "dest/2026-12-28").exists() and not (tmp_path / "mirror/2026-12-28").exists()
+    assert len([p for p in (tmp_path / "mirror").iterdir() if backup.DAY.match(p.name)]) == backup.KEEP
 
 
 def test_a_days_manifest_that_cannot_be_read_removes_nothing(bots, tmp_path):

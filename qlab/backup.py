@@ -30,8 +30,9 @@ Where the copies go:
 - mirrored to ~/Desktop/Claude/coinflip-lab/backups, a folder iCloud keeps off the Mac.
 
 Each place keeps the newest 14 days, and only folders named YYYY-MM-DD and kept files no day names are ever removed. A
-day's folder is written under a temporary name and renamed into place, so a run that dies leaves no half copy. Two
-things are never copied: the keys file (.env) and the market-data cache, which is rebuilt from the provider.
+night on which something could not be copied removes no older copy of it: that may be the last good one. A day's folder
+is written under a temporary name and renamed into place, so a run that dies leaves no half copy. Two things are never
+copied: the keys file (.env), not even through a link, and the market-data cache, which is rebuilt from the provider.
 
     python -m qlab.backup                  the daily run (launchd job com.coinfliplab.backup, ops/install-backup.sh)
     python -m qlab.backup --no-mirror      this disk only
@@ -116,7 +117,8 @@ def copy_ledger(src: Path, dst: Path) -> dict:
 def pack_extras(root: Path, out: Path) -> tuple[list[str], list[str]]:
     """The small running output git does not keep, in one gzip tar: (the EXTRAS that are there, [what could not be
     read]). Every file is read before anything of it is written, so one that cannot be read costs itself alone. A file
-    the bots are still writing (.tmp), or rename or remove meanwhile, is no error. The keys file never goes in."""
+    the bots are still writing (.tmp), or rename or remove meanwhile, is no error. The keys file never goes in, and no
+    link is followed: it could lead there."""
     added, errors = [], []
     with tarfile.open(out, "w:gz") as tf:
         for rel in EXTRAS:
@@ -129,7 +131,7 @@ def pack_extras(root: Path, out: Path) -> tuple[list[str], list[str]]:
                 files = sorted(Path(at) / n for at, _, names in os.walk(
                     p, onerror=lambda exc: errors.append(f"{type(exc).__name__}: {exc}"[:200])) for n in names)
             for f in files:
-                if _never(f.name) or f.name.endswith(".tmp"):
+                if _never(f.name) or f.name.endswith(".tmp") or f.is_symlink():
                     continue
                 try:
                     if not f.is_file():
@@ -213,22 +215,45 @@ def keep_files(root: Path, dest: Path) -> dict:
     return out
 
 
-def vanished(dest: Path, m: dict) -> tuple[str | None, list[str]]:
-    """(the day of the newest copy before this one, [what it holds and the lab no longer has]): an optional ledger, one
-    of the EXTRAS or a whole folder of written-once files. A bot deletes its oldest inputs itself, so a single file
-    that has gone is not named."""
-    day = None
+def _is_gone(path: Path) -> bool:
+    """Whether nothing lies at `path` any more. One that cannot be looked at is not known to be gone."""
     try:
-        days = sorted(p.name for p in Path(dest).iterdir() if p.is_dir() and DAY.match(p.name) and p.name < m["day"])
-        if not days:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def vanished(dest: Path, m: dict) -> tuple[str | None, list[str]]:
+    """(the day of the newest whole copy before this one, [what it holds and the lab no longer has]): an optional
+    ledger, one of the EXTRAS, a folder of files written once, or a single one of those files. Nothing in the lab
+    removes such a file, except that the stack bot keeps only its newest inputs (the first of KEPT)."""
+    day, root = None, Path(m["root"])
+    try:
+        for p in sorted((p for p in Path(dest).iterdir() if DAY.match(p.name) and p.name < m["day"]), reverse=True):
+            try:
+                old = json.loads((p / "manifest.json").read_text())
+            except (OSError, ValueError):
+                continue
+            if old.get("ok"):
+                day = p.name
+                break
+        if day is None:
             return None, []
-        day = days[-1]
-        old = json.loads((Path(dest) / day / "manifest.json").read_text())
         gone = [rel for name, rel in OPTIONAL_LEDGERS.items() if (old["ledgers"].get(name) or {}).get("status") == "ok"
-                and m["ledgers"][name]["status"] == "missing"]
-        gone += [x for x in old.get("extras") or [] if x in EXTRAS and x not in m["extras"]]
-        had, have = ({Path(rel).parent.as_posix() for rel in (x.get("kept") or {}).get("files") or {}} for x in (old, m))
-        return day, gone + sorted(had - have)
+                and _is_gone(root / rel)]
+        gone += [x for x in old.get("extras") or [] if x in EXTRAS and _is_gone(root / x)]
+        had = (old.get("kept") or {}).get("files") or {}
+        for folder in KEPT:
+            stored = [rel for rel in had if Path(rel).parent.as_posix() == folder]
+            lost = sorted(rel for rel in stored if _is_gone(root / rel))
+            if lost and len(lost) == len(stored) and not any(rel.startswith(folder + "/") for rel in m["kept"]["files"]):
+                gone.append(folder)
+            elif folder != KEPT[0]:
+                gone += lost
+        return day, gone
     except Exception:  # noqa: BLE001 - an older copy that cannot be read says nothing about today's
         return day, []
 
@@ -261,15 +286,16 @@ def make_backup(root: Path, dest: Path, day: str | None = None) -> dict:
     if tmp.exists():
         shutil.rmtree(tmp)
     tmp.mkdir()
-    ledgers = {name: copy_ledger(root / rel, tmp / name) for name, rel in LEDGERS.items()}
-    for name, rel in OPTIONAL_LEDGERS.items():
-        try:                         # an optional ledger that cannot be copied fails the run, never the others' copies
-            ledgers[name] = {**copy_ledger(root / rel, tmp / name), "optional": True}
+    ledgers = {}
+    for name, rel in {**LEDGERS, **OPTIONAL_LEDGERS}.items():
+        try:                         # a ledger that cannot be copied fails the run, never the others' copies
+            ledgers[name] = copy_ledger(root / rel, tmp / name)
         except Exception as exc:  # noqa: BLE001
             (tmp / name).unlink(missing_ok=True)
-            ledgers[name] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"[:200],
-                             "source": str(root / rel), "optional": True}
-    try:                             # as an optional ledger: it fails the run, never the ledgers' copies
+            ledgers[name] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"[:200], "source": str(root / rel)}
+        if name in OPTIONAL_LEDGERS:
+            ledgers[name]["optional"] = True
+    try:                             # as a ledger: it fails the run, never the ledgers' copies
         extras, lost = pack_extras(root, tmp / "extras.tar.gz")
     except Exception as exc:  # noqa: BLE001
         (tmp / "extras.tar.gz").unlink(missing_ok=True)
@@ -286,12 +312,22 @@ def make_backup(root: Path, dest: Path, day: str | None = None) -> dict:
         "extras_errors": lost,
         "files": files,
         "kept": kept,
-        "ok": not lost and not kept["errors"] and all(
-            v["status"] == "ok" or (v.get("optional") and v["status"] == "missing") for v in ledgers.values()),
+        "ok": not lost and not kept["errors"] and _ledgers_whole(ledgers),
     }
     (tmp / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
     _replace(tmp, dest / day)
     return manifest
+
+
+def _ledgers_whole(ledgers: dict) -> bool:
+    return all(v["status"] == "ok" or (v.get("optional") and v["status"] == "missing") for v in ledgers.values())
+
+
+def may_remove(m: dict) -> tuple[bool, bool]:
+    """(whether old days may go after this run, whether kept files may that no day names any more). What could not be
+    copied tonight, damaged or unreadable, may have its last good copy there: then nothing of its kind goes, for as long
+    as the warnings last. A kept file that failed does not hold the days back, so a nearly full disk is still relieved."""
+    return _ledgers_whole(m["ledgers"]) and not m.get("extras_errors"), not (m.get("kept") or {}).get("errors")
 
 
 def prune(dest: Path, keep: int = KEEP) -> list[str]:
@@ -385,11 +421,13 @@ def mirror(day_dir: Path, mirror_root: Path, keep: int = KEEP) -> dict:
             shutil.rmtree(tmp)
         shutil.copytree(day_dir, tmp)
         _replace(tmp, mirror_root / day_dir.name)
-        removed = prune(mirror_root, keep)
+        days, files = may_remove(json.loads((day_dir / "manifest.json").read_text()))
+        removed = prune(mirror_root, keep) if days else []
         same = all(_sha256(mirror_root / day_dir.name / n) == _sha256(day_dir / n)
                    for n in os.listdir(day_dir))
         mirror_kept(day_dir, mirror_root)
-        prune_kept(mirror_root, manifests=day_dir.parent)
+        if files:
+            prune_kept(mirror_root, manifests=day_dir.parent)
         return {"status": "ok" if same else "differs", "path": str(mirror_root / day_dir.name), "removed": removed}
     except Exception as exc:  # noqa: BLE001 - the copy on this disk stands whatever happens here
         return {"status": "failed", "path": str(mirror_root), "error": f"{type(exc).__name__}: {exc}"}
@@ -550,8 +588,10 @@ def main(argv: list[str] | None = None) -> int:
         if m["kept"]["changed"]:
             look.append(f"should never change and differs from its first copy: {_few(m['kept']['changed'])}")
         try:
-            removed = prune(dest, a.keep)
-            prune_kept(dest)
+            days, files = may_remove(m)
+            removed = prune(dest, a.keep) if days else []
+            if files:
+                prune_kept(dest)
         except Exception as exc:  # noqa: BLE001 - the copy is whole; old ones stay for the next night
             stays = f"{type(exc).__name__}: {exc}"[:200]
         if not a.no_mirror:
@@ -581,7 +621,8 @@ def main(argv: list[str] | None = None) -> int:
         _warn("Backup mirror failed", f"{line}\n{mir.get('error', mir['status'])}")
     elif look or stays:
         _warn("Backup made, but look at this", "; ".join([*look, *([f"old copies not removed: {stays}"] if stays else [])])
-              + f". The last whole copy goes after {a.keep} nights. How to restore: docs/BACKUPS.md")
+              + (f". The last copy that has it goes after {a.keep} nights" if gone else "")
+              + ". How to restore: docs/BACKUPS.md")
     return 0 if ok else 1
 
 

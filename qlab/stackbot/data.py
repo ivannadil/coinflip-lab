@@ -486,18 +486,18 @@ def volume_gaps(live: LSData, i: int) -> dict[str, list[str]]:
     return out
 
 
-def thin_days(live: LSData, i: int) -> dict[str, tuple[int, int]]:
+def thin_days(live: LSData, i: int, ahead: bool = True) -> dict[str, tuple[int, int]]:
     """{day: (stocks without a bar, stocks looked at)}: the sessions of the stretch before index i on which more than
     MISSING_LIMIT of the stocks have no bar, the limit a session must meet to be booked (7.5 b). A few halted stocks are
     normal; more means the data, not the market, are missing. Two lists are looked at: that session's own, and the next
     session's, which the decision after i chooses from. On a month's last session that is the new month's list, and the
     stocks new on it can lack days the old list has (2026-12-24 for January's). There a stock counts from its first bar
-    on: one that was not trading yet lacks nothing."""
+    on: one that was not trading yet lacks nothing. Without `ahead`, each session's own list only."""
     rows = np.arange(max(0, i - READ_SESSIONS), i)
     U, has = np.asarray(live.U).astype(bool), np.asarray(live.has_bar).astype(bool)
     began = np.maximum.accumulate(has, axis=0)[rows]
     out: dict = {}
-    for listed in (U[rows], began & U[min(i + 1, len(U) - 1)]):
+    for listed in (U[rows], began & U[min(i + 1, len(U) - 1)])[: 1 + ahead]:
         for r, n, m in zip(rows, (listed & ~has[rows]).sum(axis=1), listed.sum(axis=1)):
             if n > MISSING_LIMIT * m + 1e-9:
                 out.setdefault(f"{live.sessions[r]:%Y-%m-%d}", (int(n), int(m)))

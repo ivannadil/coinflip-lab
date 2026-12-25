@@ -1423,7 +1423,8 @@ ledger stays at 236 counted trials, 8 looks).
   On the half day of 2026-12-24, 167 of the 200 listed stocks traded under 40% of a usual day, and a day like that
   without 15-minute bars counts as no price. Six of the seven stocks January's list will probably add (EMR, EOG, KDP,
   KKR, MNST, MSI; not AXON) would lose that day. Before this change the bot would have decided without them and said
-  nothing. Now it refuses. Fetching the bars changes what the decision reads, so it waits for the owner's yes on a
+  nothing. Now it refuses that decision and every later one, because the day stays in the stretch for a year and each
+  month's new stocks lack it. Fetching the bars changes what the decision reads, so it waits for the owner's yes on a
   branch of its own. D09 has the same gap, with a much smaller effect (the sweep file).
 - **Checked.** An independent reviewer planted 55 faults (48 caught) and found nine points, no blocker: among them the
   one above, a volume of 0 that passed for a volume, a good copy that a damaged file would have pushed out after 14
@@ -1431,4 +1432,9 @@ ledger stays at 236 counted trials, 8 looks).
   ledger. All were repaired or written down, and 40 faults planted in the repairs were all caught. The first count of
   those was wrong: 25 were "caught" by tests that failed in the throwaway copy even with nothing planted, because its
   temporary folder lay inside the copy. The run now has to pass unbroken first.
+- **Checked again.** The same reviewer looked at the repairs: two full runs on whole made-up data (31 and 55 sessions)
+  gave the decisions, books and lines of the code before the change. Four more points, all repaired: this log called the
+  refusal one lost month-end; a link to the keys file would have been followed into the archive; a good copy still went
+  after 14 nights when its file could not be read; one lost file was not said. Found with them: a damaged main ledger
+  used to cost the whole night's copy, and after 14 such nights every good copy of it was gone.
 - **Ledger.** Unchanged: 75 hypotheses, 251 trials, 8 lockbox looks. Sealed fingerprint `8b8a12fbec213b0b`, unchanged.
