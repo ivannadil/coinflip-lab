@@ -40,14 +40,16 @@ def test_the_week_reports_a_neighbours_failed_fill_check(tmp_path):
         bot.close()
 
 
-@pytest.mark.xfail(strict=True, reason="bank B034 (open): the evening review's step 3 does not say that its four bots "
-                                        "are fund bots, and its notes of 2026-12-10 and 12-11 called them stock bots")
-def test_the_evening_review_names_the_fund_bots_and_says_the_stock_bot_is_not_covered():
+def test_the_evening_note_can_no_longer_leave_the_stock_bot_out():
+    """B034: the review ran `qlab status`, which knows the fund bots only, and two notes said "no stock bot had a
+    position" while D09 held 17 and 19 stocks. Now it runs `qlab brief`, whose message always has a row for D09."""
     text = (ROOT / "prompts" / "evening-review.md").read_text()
-    step3 = text.split("\n3.", 1)[1].split("\n4.", 1)[0]
-    assert re.search(r"fund bots?", step3), "step 3 should call H004, H007 and their controls the fund bots"
-    assert re.search(r"stock bot", step3) and re.search(r"(not|never)[^.]*stock bot|stock bot[^.]*(not|never)", step3), \
-        "step 3 should say the stock bot D09 is not covered by `qlab status`, so a note never says it held nothing"
+    assert "qlab.cli brief --kind evening --send" in text and "qlab.cli status" not in text
+    assert "the stock bot D09" in " ".join(text.split())
+    from qlab.live.paths import Paths
+    from qlab.reports import brief
+    names = {words: get(Paths.live()) for words, _, get, _ in brief.FAMILIES}
+    assert "D09" in names["the stock bot"] and "D09" not in names["the fund bots"]
 
 
 # --- added by the weekly research sprint of 2026-12-19 (entries B038 and B039; it never edits live code) -----------

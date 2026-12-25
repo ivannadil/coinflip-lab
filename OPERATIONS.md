@@ -142,8 +142,8 @@ desktop app, next to your other tasks, and each run shows up as its own session 
 
 | Task | When (Pacific) | What it does |
 |---|---|---|
-| `coinflip-morning-check` | weekdays about 05:45 (08:45 New York) | follows `prompts/morning-check.md`: one `Q status`, a comparison with the last daily report, one note |
-| `coinflip-evening-review` | weekdays about 13:25 (16:25 New York) | follows `prompts/evening-review.md`: `Q status`, today's report, `Q monitor`, `Q optionsbot status` and the options bot's messages of the day (since 2026-12-05), and `Q stackbot status --line` (step 7: its one line, word for word; the task's SKILL.md takes the four edits of `research/drafts/stack-2/EVENING-STEP.md` part C at the stack bot's merge), one note |
+| `coinflip-morning-check` | weekdays about 05:45 (08:45 New York) | follows `prompts/morning-check.md`: runs `Q brief --kind morning --send` once and passes on what it printed |
+| `coinflip-evening-review` | weekdays about 13:25 (16:25 New York) | follows `prompts/evening-review.md`: runs `Q brief --kind evening --send` once and passes on what it printed (since 2026-12-25; before that it read six commands and wrote the note itself) |
 | `coinflip-weekly-research` | Saturdays about 10:00 | follows `prompts/weekly-research.md`: the research sprint, up to about two and a half hours |
 
 Things to know about all three:
@@ -162,13 +162,21 @@ Things to know about all three:
   made them), so this project's `.claude/` hook, allow-list and agent files do not load for them. To make
   one run inside the lab instead, edit the task and pick `coinflip-lab` in your home folder in the
   **Local folder** row. That matters most for the research sprint, which is written to work either way.
-- Each run records its result with `Q note ... --text -`, the text on standard input through a quoted
-  heredoc (`<<'NOTE'`) so dollar signs survive the shell. It appends to `reports/ops/notes.md` and goes to
-  Discord once a webhook is set. A daily run that ends in ERROR is told to send a push notification from the Claude
-  app too; the research sprint sends one when it finishes.
+- A daily check-in's message is written, recorded in `reports/ops/notes.md` and sent by `Q brief --send`. The research
+  sprint records its result with `Q note ... --text -`, the text on standard input through a quoted heredoc
+  (`<<'NOTE'`) so dollar signs survive the shell; a check-in does so only when `Q brief` itself fails. A daily run that
+  ends in ERROR is told to send a push notification from the Claude app too; the research sprint sends one when it
+  finishes.
 
-The daily check-ins:
-- On a holiday or a weekend-shifted run they see `today: market closed`, reply with one line and stop.
+The daily check-ins (`Q brief` alone prints the latest message without sending anything; `--date YYYY-MM-DD` an older one):
+- One message for each session: a second run prints one line that says so and sends nothing. So does a morning run on a
+  day the market is closed.
+- The table: what each bot made today and so far, what the account it must beat made in the same days (its coin flips, or
+  plain SPY of the same risk), and SPY over the same days. All after costs, with the interest on idle cash. For H004 and
+  H007 that is the result of `Q monitor`, which counts what is earned beyond cash, plus the interest of the same days.
+- While a bot is still working on the close the evening message waits, up to 35 minutes after the close, and then goes
+  out as it stands. One that the Mac slept through is sent late, about its own day.
+- A warning is told once, and again only while it is still true. What only you can end stands under "Needs you".
 
 The weekly research sprint:
 - It refuses to run on a trading day (a late catch-up on a Monday would refresh data mid-session), so a
@@ -262,7 +270,7 @@ files are in `var/stackbot/`, its log in `var/logs/stackbot.log`, and the tick h
 UUP) and the lab's stored fund files and ^IRX, nothing else. It is built switched off (`enabled: false`); the lead
 switches it on after the merge checks.
 
-**Check.** `Q stackbot status --line` is the one line the evening review copies (step 7 of `prompts/evening-review.md`);
+**Check.** `Q stackbot status --line` is the day in one line (the daily message has its own, from the same ledger);
 it always prints one line and exits 0, even when its own code cannot load (`Stack 2: ERROR: status unavailable
 (<error type>).`). `Q stackbot status` shows everything (the config and its seal, both books, the sleeves, the next
 open, the self-checks, the data, kill levels, restatements, the last runs and incidents). `tail var/logs/stackbot.log`

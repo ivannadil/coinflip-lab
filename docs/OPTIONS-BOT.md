@@ -174,9 +174,9 @@ this is logged and alerted once a day and never fails or delays the fund bots.
     Q optionsbot resume --owner-yes O01    # lifts a suspension (only on the owner's word); rule A restarts its peak
     Q optionsbot tick                      # one run of whatever is due (the fund tick starts it)
 
-The evening review (`prompts/evening-review.md`, step 6; weekdays about 16:25 New York, so between CLOSE_BOOK and
-CHECK on a full day) runs `Q optionsbot status`, reads the day's options-bot messages in
-`var/logs/notifications.jsonl` and puts the cards in the evening note; it never runs the other commands.
+The daily message (`Q brief`, run by the evening review at about 16:25 New York, so between CLOSE_BOOK and CHECK on a
+full day) reads this bot's ledger and has a row and a line for each card. It also says when the owner's own exit rule
+(O01.n4) buys its put back early.
 
 ## 12. Where the build had to choose (the SPEC was silent or the card spoke)
 

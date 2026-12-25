@@ -2019,7 +2019,7 @@ def test_speed_a_decision_day_with_every_sleeve_at_real_size(tmp_path, capsys):
 
 
 # =====================================================================================================================
-# K. the evening review's step (applied by the lead at the merge; research/drafts/stack-2/EVENING-STEP.md)
+# K. the evening review's step (applied on 2026-12-14, replaced on 2026-12-25; research/drafts/stack-2/EVENING-STEP.md)
 # =====================================================================================================================
 SPEC_STEP7 = """7. The stack bot: card H043, "Stack 2", a long-short stock stack that runs in SHADOW only, on paper, with no orders
    anywhere (its page is `docs/STACK-BOT.md`). Run `.venv/bin/python -m qlab.cli stackbot status --line`. It prints
@@ -2042,7 +2042,7 @@ def _evening_step():
     return list(zip(blocks[0::2], blocks[1::2])), whole, list(zip(skill[0::2], skill[1::2]))
 
 
-def test_k1_the_evening_step_applies_exactly_once():
+def test_k1_the_evening_step_as_it_was_approved():
     edits, whole, skill = _evening_step()
     assert len(edits) == 6 and len(skill) == 4
     assert skill[1][1] == ("- Do not run tick, data refresh, research, promotion, install or uninstall commands, any "
@@ -2063,13 +2063,8 @@ def test_k1_the_evening_step_applies_exactly_once():
                  "for the options bot, step 6 gives the level, and for the stack bot, step 7",
                  "\n8. Record it.", "\n9. Reply with the same sentences and stop."):
         assert must in whole, must
-    current = (ROOT / "prompts" / "evening-review.md").read_text()
-    if current == whole:
-        return                                                               # the lead has applied it
-    for old, new in edits:
-        assert current.count(old) == 1, old[:60]
-        current = current.replace(old, new)
-    assert current == whole
+    # Applied on 2026-12-14; since 2026-12-25 the review runs `qlab brief` instead, which reads Stack 2's own ledger
+    # (tests/test_checkin_prompts.py, tests/test_brief.py). The draft stays as the record of what was approved.
 
 
 # =====================================================================================================================

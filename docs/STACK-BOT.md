@@ -4,7 +4,8 @@ Written 2026-12-12 for the build of `research/drafts/stack-2/BOT-SPEC.md` and th
 (`research/drafts/stack-2/BOT-SPEC-DECISIONS.md`). **Paper only, shadow only.** The bot records decisions and books of
 pretend money. It cannot place an order: it has no order code and no notifier, and its only network path is the data
 fence (`qlab/data/minute.py`, through D09's feed functions), which refuses every trading path and host. It sends
-nothing anywhere: its one daily line reaches the evening review through `qlab stackbot status --line`. The card is
+nothing anywhere: the daily message (`qlab brief`) reads its ledger, and `qlab stackbot status --line` prints its day in
+one line. The card is
 labelled **UNPROVEN** unless `var/lab.db` says it passed its gates; only its research record can change that.
 
 The rules come from the card, `research/hypotheses/H043-long-short-stock-stack.md`. Where this page and the card
@@ -40,7 +41,7 @@ stored before and after each decision day's draws.
 | 16:00 / 13:00 | Close |
 | 16:10 / 13:10 | The fund tick refreshes the stored Yahoo fund files and ^IRX |
 | **16:17 / 13:17** | **The run of the session is due**; the tick starts it within two minutes; it usually takes under a minute |
-| 16:25 | The evening review reads `qlab stackbot status --line` |
+| 16:25 | The evening review runs `qlab brief`, which reads this bot's ledger |
 | 16:55 / 13:55 | The fund cutoff: a decision whose fund input is missing, or was seen missing and is still undecided, is FAILED |
 
 - **No run starts** from 100 minutes before an open to 17 minutes after the close of a session. So it never works during
@@ -213,7 +214,7 @@ on the line. It never fails or delays the fund bots, D09 or the options bot, and
 ## 9. Commands (`Q` = `.venv/bin/python -m qlab.cli`)
 
     Q stackbot status                 # the full state; reads only
-    Q stackbot status --line          # one line; reads only; what the evening review copies
+    Q stackbot status --line          # the day in one line; reads only
     Q stackbot tick                   # one run of whatever is due (the fund tick starts it); refuses 07:50 to 16:17
     Q stackbot run --dry-run [--as-of "YYYY-MM-DD HH:MM"] [--no-download] [--positions-only] [--ledger PATH]
                                       # on a clone of its files, removed afterwards: prints what it would record

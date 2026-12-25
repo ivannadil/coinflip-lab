@@ -2367,32 +2367,14 @@ def test_I6_pending_is_empty_inside_the_forbidden_interval(tmp_path):
 # =====================================================================================================================
 # K. the evening review's prompt (spec 15.1)
 # =====================================================================================================================
-def test_K1_the_evening_review_copies_the_line_word_for_word():
-    """K1 (15.1): prompts/evening-review.md has the changed lines 7 and 8, the changed step 2, the new step 7 exactly,
-    the step-8 placeholder and its level sentence, and steps renumbered to 9."""
+def test_K1_the_evening_review_gets_stack_2_from_its_own_ledger():
+    """K1 (15.1), as changed by the owner on 2026-12-25 ("Yes to all five", the daily message): the evening review no
+    longer copies `stackbot status --line`. It runs `qlab brief`, whose Stack 2 row and line come from the bot's ledger
+    (tests/test_brief.py). The line itself stays, for whoever asks for it."""
     sp.built()
     text = (sp.REPO / "prompts" / "evening-review.md").read_text()
-    flat = " ".join(text.split())
-
-    def has(s):
-        return " ".join(s.split()) in flat
-    assert has("(nor any `optionsbot` command but `optionsbot status`, nor any `stackbot` command but "
-               "`stackbot status --line`)")
-    assert has("do steps 6 and 7 (the options bot and the stack bot), record one WARNING note covering all three")
-    step7 = """7. The stack bot: card H043, "Stack 2", a long-short stock stack that runs in SHADOW only, on paper, with no orders
-   anywhere (its page is `docs/STACK-BOT.md`). Run `.venv/bin/python -m qlab.cli stackbot status --line`. It prints
-   exactly one line. Put that line into the note word for word, as one sentence of its own: do not shorten, reword,
-   round, translate or explain it, and say nothing else about the stack bot. If the command fails or prints nothing,
-   write instead the one sentence "Stack 2: the status command failed." The stack bot's part sets the note's level
-   only this way: a line that contains "ERROR" or "WARNING", or a failed command, makes the note at least WARNING;
-   otherwise it leaves the level as the other steps set it. Its gain or loss, today or since the start, says nothing
-   yet about the card: its rules are frozen and are never changed because of its results."""
-    assert step7 in text
-    assert has("<five to ten plain sentences: one to four of them on the options bot, and one, the stack bot's line "
-               "from step 7, word for word>")
-    assert has("for the options bot, step 6 gives the level, and for the stack bot, step 7")
-    nums = [int(m.group(1)) for m in re.finditer(r"(?m)^(\d+)\. ", text)]
-    assert nums[:9] == list(range(1, 10))
+    assert "qlab.cli brief --kind evening --send" in text and "stackbot status" not in text
+    assert "Stack 2" in text and "word for word" in text
 
 
 # =====================================================================================================================

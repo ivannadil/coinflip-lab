@@ -237,8 +237,8 @@ def test_iso_nothing_runs_before_the_session_of_2026_12_15_or_while_switched_off
 
 
 def test_iso_the_line_is_bounded_when_its_ledger_is_locked(tmp_path, monkeypatch, capsys):
-    """The evening review's command never hangs on a ledger a run is committing: SQLite's 5-second wait, then one
-    line with ERROR and exit code 0 (the review writes it into the note at WARNING)."""
+    """`qlab stackbot status --line` never hangs on a ledger a run is committing: SQLite's 5-second wait, then one line
+    with ERROR and exit code 0."""
     from qlab.stackbot import cli as SC
     root = tmp_path / "var" / "stackbot"
     b = make_bot(root)
@@ -264,7 +264,7 @@ def test_iso_the_line_is_bounded_when_its_ledger_is_locked(tmp_path, monkeypatch
 
 def test_iso_the_evening_line_is_one_line_with_exit_0_before_the_start_switched_off_and_on_an_error_day(
         tmp_path, monkeypatch, capsys):
-    """What step 7 of the evening review copies: exactly one line ending with a period and exit code 0, with ERROR
+    """`qlab stackbot status --line`: exactly one line ending with a period and exit code 0, with ERROR
     only when something is wrong (before the first run and while switched off it is not)."""
     from qlab.stackbot import cli as SC
 
@@ -296,22 +296,6 @@ def test_iso_the_evening_line_is_one_line_with_exit_0_before_the_start_switched_
             (tmp_path / "config" / "stackbot.yaml").read_text().replace("enabled: true", "enabled: false"))
         off = line_at("2026-12-18 17:10")
         assert "stopped (switched off in config/stackbot.yaml)" in off and "ERROR" not in off
-
-
-def test_iso_the_evening_reviews_steps_run_1_to_9_and_each_reference_points_to_the_right_step():
-    """prompts/evening-review.md after the new step 7: steps 1 to 9 in order; step 6's 'go to step 7' now leads to
-    the stack bot (a stopped options bot still reaches the stack bot's line); step 2 does steps 6 and 7; step 8 records
-    the note with the stack bot's line; step 9 replies."""
-    text = (ROOT / "prompts" / "evening-review.md").read_text()
-    steps = [(int(m.group(1)), m.start()) for m in re.finditer(r"(?m)^(\d+)\. ", text)]
-    assert [n for n, _ in steps] == list(range(1, 10))
-    body = {n: text[a:(steps[i + 1][1] if i + 1 < len(steps) else len(text))] for i, (n, a) in enumerate(steps)}
-    assert "do steps 6 and 7 (the options bot and the stack bot)" in body[2]
-    assert "go to step 7" in body[6] and body[7].startswith("7. The stack bot")
-    assert "stackbot status --line" in body[7] and "Stack 2: the status command failed." in body[7]
-    assert body[8].startswith("8. Record it.") and "the stack bot's line from step 7, word for word" in body[8]
-    assert "for the stack bot, step 7" in body[8] and body[9].startswith("9. Reply")
-    assert set(re.findall(r"\bsteps? (\d+)", text)) <= {str(n) for n in range(1, 10)}
 
 
 HAVE_CACHES = False

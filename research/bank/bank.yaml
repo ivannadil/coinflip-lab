@@ -399,16 +399,15 @@ entries:
       bots (H004, H007 and their controls). The stock bot D09 held 17 and then 19 stocks those days and fell 3.5% on
       12-10. Step 3 of prompts/evening-review.md never says its bots are fund bots, and the review does not read the
       stock bot at all, so the note can say the wrong thing about it.'
-    one_change: Step 3 of prompts/evening-review.md calls H004, H007 and their controls the fund bots, and says the
-      stock bot D09 is not covered by `qlab status`, so a note never says a stock bot held nothing.
-    touches: ['data:prompts/evening-review.md']
-    test: tests/test_bank_open_fixes.py::test_the_evening_review_names_the_fund_bots_and_says_the_stock_bot_is_not_covered
-    status: open
-    note: 'A prompts/ change, which the sprint may not make; it needs the owner''s yes (the scheduled task reads this
-      file). The test checks the wording only; as with the options-bot step (2026-12-05), a blind read of one real day
-      by a fresh agent is the real check. Separately, and optional: the evening review could read `qlab stockbot
-      status` (a new allowed command in the scheduled task''s own prompt), which is a second change, not part of this
-      one.'
+    one_change: Both check-ins run one command, `qlab brief --send`, which writes the message from the records of all six
+      bots, and pass on what it printed. No figure in a note is typed by hand.
+    touches: ['data:prompts/evening-review.md', 'data:prompts/morning-check.md', code:qlab/reports/brief.py]
+    test: tests/test_bank_open_fixes.py::test_the_evening_note_can_no_longer_leave_the_stock_bot_out
+    status: fixed
+    closed: '2026-12-25'
+    note: 'Wider than first planned, on the owner''s yes of 2026-12-25 to one small table with every bot and the market
+      beside it. The full review of 12-24 had found 12 of the 19 evening notes since D09 started wrong in a figure or
+      silent on D09.'
   - id: B035
     lane: fix
     opened: '2026-12-11'
