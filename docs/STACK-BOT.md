@@ -79,8 +79,8 @@ stored before and after each decision day's draws.
 | ^IRX | the lab's stored file and its manifest entry (read only) |
 | The top 200 | `top200.csv`, then the bot's own `var/stackbot/top200_live.csv` (ranked on month-ends with D09's ranking code) |
 
-A run asks Alpaca for about 14 requests on an ordinary day and about 25 on a month-end or the first run (100 tickers a
-request, paged). The bot never reads D09's files (`var/stockbot/`) and never writes `data/cache/`.
+A run asks Alpaca for 18 to 20 requests on an ordinary day, and its first one asked for 153 (100 tickers a request,
+paged). The bot never reads D09's files (`var/stockbot/`) and never writes `data/cache/`.
 
 **Inputs needed to book a session**: the cache holds it complete; at most 2% of the wanted stocks lack a daily bar (the
 rest carry, as halts); ^IRX refreshed after the previous close; the data assembled. **To decide**, also: all 15 signal

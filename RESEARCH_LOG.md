@@ -1410,7 +1410,7 @@ ledger stays at 236 counted trials, 8 looks).
 ## 2026-12-25: the stack bot refuses on an earlier missing price, speaks up, and is in the backup (B049 to B052)
 
 - **Why.** The owner's "Yes to all five" of 2026-12-25 (the full review's list), this one first and live before
-  2026-12-31, the bot's first full month-end. He allowed one change in what a bot does: this one may refuse to decide
+  2026-12-31, the bot's first full month-end. One change in what a bot does was allowed: this one may refuse to decide
   when prices are missing.
 - **What changed.** `bank.yaml`, B049 to B052; `docs/STACK-BOT.md`, section 3; `docs/BACKUPS.md`;
   `research/drafts/stack-2/BOT-SPEC-DECISIONS.md`, item 8. In short: a decision is refused, with the fund and the day
@@ -1447,7 +1447,41 @@ ledger stays at 236 counted trials, 8 looks).
   be read could go. Repaired: whatever goes wrong with the files that never change, the ledgers are copied; nothing is
   removed from `kept/` on a night when one of them fails; and a restored day says what could not be copied that night.
   What is left is in the sweep file.
+- **One more hole, merged later the same day (B054).** The reviewer of the waiting branch ran the New Year weekend with the
+  Mac asleep. The bot makes a month's list in the month-end's run only (it can until 07:50 the next session), so January
+  would have had none; N2 would have chosen from no stock on every Friday, sold what it held and called it a decision.
+  Such a decision is refused now, with the reason on the line. D09 is not affected: it makes up a missed evening.
 - **Ledger.** Unchanged: 75 hypotheses, 251 trials, 8 lockbox looks. Sealed fingerprint `8b8a12fbec213b0b`, unchanged.
+
+## 2026-12-25: one daily message for all six bots, and a second price source that only raises a flag
+
+- **Why.** Two more of the owner's "Yes to all five". Of the 19 evening notes since D09 started, 12 said that no bot
+  had a position while D09 held 3 to 20 stocks, and none gave its result (B034). And every fund price in the lab came
+  from one source.
+- **The daily message** (`qlab brief`, `qlab/reports/brief.py`). One command reads the records of all six bots: a
+  small table with the market beside it, what each bot did, and what went wrong. A warning is told once, by the time
+  of the last message, and again only while it is still true. It says when the owner's own exit rule buys a put back
+  early; that happened on 12-15 and 12-21 without a word. It only reads; with `--send` it is recorded in
+  `reports/ops/notes.md` and sent, once a session. **Not switched on:** the check-ins write their notes by hand until
+  the owner says yes to the sample of 2026-12-24.
+- **The second price source** (`qlab/data/price_check.py`, `docs/BACKUPS.md`). After the nightly backup the 21 funds'
+  stored prices of the last ten sessions are compared with Alpaca's, through the keys already stored. A price more
+  than 0.25% apart, or a day or a dividend that only one of them has, is told once. No bot reads it and nothing is
+  changed by it. From 2026-11-23 to 12-24: 966 opens and closes, the widest 0.05% apart, and all 25 dividends the
+  same.
+- **Cboe's VIX file** is no longer downloaded: no bot uses it and its licence is unclear. The stored file ends on
+  2026-12-23.
+- **Checked.** An independent reviewer recounted six sessions of every bot with their own code: every figure the same
+  to one decimal but one, a coin-flip copy's on 12-24. (The table shows what the fund rules made, also on a day when
+  an order window was missed.) They found one fault that would have made the message harmful, because sent late it
+  said "Nothing needs you" whatever had happened, and 22 smaller ones in the two parts. All were repaired or written
+  down. Then 73 faults were planted in the repaired code: 70 caught, and a test added for each of the other three. The
+  reviewer looked at the repairs again: nothing in them can touch a bot, and the figures of the messages for all 23
+  sessions were the same. One false alarm was left (a Mac asleep over two closes), and a decision of the stack bot
+  that fails late was told to nobody. Those and seven smaller points are repaired too, and 33 more planted faults are
+  all caught. A last look found nothing that had to change and seven small points: five are repaired, each with a
+  test, and two are in the sweep file.
+- **Ledger.** Unchanged: 75 hypotheses, 251 trials, 8 lockbox looks.
 
 ## 2026-12-25: how often the gates turn a real edge away (made-up prices; no trial, no gate changed)
 
@@ -1455,24 +1489,33 @@ The owner's yes: "Measuring missed edges. Write down the edge sizes and what cou
 run it. Report the result, but don't change any gate because of it." It is the planted-edge test that section 8 of
 `docs/MASTER-PROMPT.md` asks for beside the noise test, and that was never built.
 
-- **Order of things.** Plan with sizes and marks: 5f7a1c4 and ff9eec6 (what 0% means), before any code. Code, built and
-  tried with 0% and 30% a year only: 2cf7480. The one official run came after that. A second run with the same seed
-  (f023b98) added one line about G9 and clearer wording; every count was the same.
-- **Method.** Four kinds of made-up rule (4 to 50 trades a year) on a made-up fund, 1,000 markets each, with an edge of
-  2%, 5% or 10% a year after costs, put through the lab's own gate functions. No price file is read.
-- **Result: mixed, by a hair.** Share that gets through every gate before the lockbox, averaged over the four kinds: 0.3%
-  without an edge, 6.2% at 2% a year, 49.9% at 5% (the line for good was 50%), 94.4% at 10% (the line was 80%). Gates v2
-  give 50.1% at 5%.
-- **What turns them away is G9, not the data.** At 5% a year 98% beat their coin-flip twins, but 51% pass G9, and in 31%
-  of all cases G9 is the only gate that fails. Part of the reason is that the card's own good tries widen the spread G9
-  measures luck by. With them left out 78% would pass, and still 1% without an edge.
-- **Real life is harder than this.** The planted edges never fade. And the lab's real families are often spread wider than
-  these made-up ones, which raises G9's bar further. The t-values of a family's tries spread about 1 by chance alone: in 8
-  of the 18 real families they spread at least that much (the widest 2.3), in the made-up ones without an edge 0.55 to
-  0.85.
-- **Longer stock history would help a lot, and still not be enough** by the plan's lines: at 5% a year 2% get through with
-  the five years the lab has, 43% with 24 years. Even at 10% a year only 7% get through on five years.
-- **Found on the way:** the power check of loop v2 plants less edge than it says (the sweep list has it). None of its three
-  refusals would change.
+- **Order of things.** Plan with sizes and marks: a1a186f and 64b00e6 (what 0% means), before any code. Code, built
+  and tried with 0% and 30% a year only: 4620de5. The first official run came after that (72e3ed5). An independent
+  review, whose own simulation was written before it opened the lab's code, found that result too kind. The mistake
+  was repaired (16db345) and the test run again under the same marks, as the plan asks. The figures below are the
+  second run's.
+- **The mistake.** The six earlier tries of the family were to be without an edge, but they were judged on the prices
+  that hold it. A trade placed at random covers the middle of a quarter more often than its ends, so they held part of
+  the edge too. That narrowed the family's spread and lowered G9's bar. The first result was 49.9% at 5% a year and
+  94.4% at 10%.
+- **Method.** Four kinds of made-up rule (4 to 50 trades a year) on a made-up fund, 1,000 markets each, with an edge
+  of 2%, 5% or 10% a year after costs, put through the lab's own gate functions. No price file is read.
+- **Result: mixed.** Share that gets through every gate before the lockbox, averaged over the four kinds: 0.3% without
+  an edge, 5.7% at 2% a year, 43.3% at 5% (the line for good was 50%), 88.0% at 10% (the line was 80%). Gates v2 give
+  43.6% at 5%. Of those that get through at 5%, 91% also pass the one look at the lockbox.
+- **G9 asks for much more than the twin test does.** At 5% a year 98% beat their coin-flip twins but 44% pass G9, and
+  in 37% of all cases G9 is the only gate that fails. It is not the gates alone: more years of data carry more through
+  the same gates. Part of the reason is that the card's own good tries widen the spread G9 measures luck by. With them
+  left out 78% would pass, and still 1% without an edge. (That look was added after the first run and is not in the
+  plan.)
+- **What the answer hangs on.** Not on fat tails or on calm and wild stretches, but on how well the made-up fund
+  itself does, because G2 and G9 score all that a rule earns above cash: 8%, 21%, 43% and 67% get through at 5% a year
+  when the fund earns 0%, 3%, 6% (used here) and 9% a year above cash. (Added after the review.)
+- **Real life is harder than this.** The planted edges never fade.
+- **Longer stock history would help a lot, and still not be enough** by the plan's lines: at 5% a year 2% get through
+  with the five years the lab has, 43% with 24 years. Even at 10% a year only 7% get through on five years. The
+  figures for 24 years assume a ruling the lab does not have: its stock G5 covers cards that start in 2016 or 2017, so
+  today none would get through.
+- **Found on the way:** the power check of loop v2 plants less edge than it says (the sweep list has it).
 - **Nothing changes because of this.** G9's spread and the power check are questions for the owner after 4 January. No
   rejected card is reopened.

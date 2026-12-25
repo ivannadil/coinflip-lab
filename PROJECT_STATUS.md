@@ -1,13 +1,21 @@
 # Project status
 
-Last updated: 2026-12-25, by the parent session. **The stack bot is protected before its first full month-end, on the
-owner's "Yes to all five" (the review's list; this is the first).** It refuses to decide when an earlier price its rules
-read is missing, and names it (B049); a missing or vanished price is a WARNING on its line (B050); "restated" is said
-from one cent up (B051); the nightly backup copies its records and both bots' stored inputs, and can rebuild a day in a
-new folder with every file checked (B052). No rule, gate or threshold changed and the sealed fingerprint is the same.
-**Needs the owner before the run of 2026-12-31 (13:17 Pacific):** January's new stocks have no 15-minute bars for the
-half day of 12-24, so that month-end and every decision after it, each Friday's too, are refused until he lets the bot
-fetch them; the repair waits on a branch. See "2026-12-25" in `RESEARCH_LOG.md` and `docs/STACK-BOT.md`, section 3.
+Last updated: 2026-12-25, by the parent session. **The owner's "Yes to all five" (the review's list) is built and
+merged. No rule, gate or threshold changed.** See the entries of "2026-12-25" in `RESEARCH_LOG.md`.
+- **The stack bot is protected before its first full month-end.** It refuses to decide when an earlier price its rules
+  read is missing, and names it (B049); a missing or vanished price is a WARNING on its line (B050); "restated" is
+  said from one cent up (B051); the nightly backup copies its records and both bots' stored inputs, and can rebuild a
+  day in a new folder with every file checked (B052). The sealed fingerprint is the same.
+- **The daily message** (`qlab brief`) shows every bot in one table beside the market. It is not switched on: the two
+  check-ins change only on the owner's yes to the sample (branch `december-five-switch`).
+- **A second price source:** after each backup the 21 funds' prices are compared with Alpaca's. It only raises a flag
+  (`docs/BACKUPS.md`). Cboe's VIX file is no longer downloaded.
+- **Missed edges** (`research/reports/planted_edge.md`, made-up prices): mixed. Of rules that really earn 5% a year,
+  43.3% get through every gate before the lockbox; at 10% a year, 88.0%.
+- **Waiting for the owner.** (1) Before the run of 2026-12-31 (13:17 Pacific): January's new stocks have no 15-minute
+  bars for the half day of 12-24, so that month-end and every decision after it, each Friday's too, are refused until
+  the owner lets the bot fetch them (branch `december-five-newstocks`; `docs/STACK-BOT.md`, section 3). (2) The
+  sample. (3) By 2026-12-30: the newer S&P 500 list for D09's January ranking (W003).
 
 Before that: 2026-12-24, about 23:30 Pacific, by the parent session. **The whole lab was reviewed on the owner's
 request, and thirteen plain bugs were repaired and merged on his "fix only the bugs on the list that change no gate or
@@ -158,7 +166,7 @@ passes. Nothing is pushed. Weekly usage after that night: about half of the Fabl
 
 | Part | State | Checked by |
 |---|---|---|
-| Data layer (Yahoo daily bars for 21 ETFs, T-bill yield, Cboe VIX to 2026-12-24; cache with provenance; quality checks) | working | `qlab data refresh`: all series usable; raw closes agree with nasdaq.com within 0.1% on 99.96%+ of days (SPY, IEF, TLT, last ten years) |
+| Data layer (Yahoo daily bars for 21 ETFs, T-bill yield, Cboe VIX to 2026-12-23, no longer downloaded; cache with provenance; quality checks) | working | `qlab data refresh`: all series usable; raw closes agree with nasdaq.com within 0.1% on 99.96%+ of days (SPY, IEF, TLT, last ten years) |
 | Second price source (since 2026-12-25): the 21 funds' stored prices beside Alpaca's every night after the backup; a flag only, no bot reads it | working | the bots' first 23 sessions: 966 opens and closes, the widest 0.05% apart, all 25 dividends the same; planted wrong prices are named (`tests/test_price_check.py`) |
 | Exchange calendar helpers (holidays, early closes, month positions, option expiry) | working | tests |
 | Backtest engine (night/day segments, auction fills, costs, cash accrual) | working | hand-computed portfolio to the cent; dividend and weekend-interest tests; independent clean-room replication of five strategies |
@@ -812,9 +820,10 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
       `~/Desktop/Claude/coinflip-lab/data-sources/pre-2016-stock-history.md`. The cheapest usable one is Sharadar's
       prices with full history ($299 a year, from 1997-12-31; its licence limits what Claude may see, so scripts would
       read the files). CRSP through Berkeley's WRDS is free but academic-only, and AI use needs written approval first.
-      **Measured on 2026-12-25 with made-up prices** (`research/reports/planted_edge.md`): of stock rules that really earn
-      5% a year, 2% get through the gates on the five years the lab has, and 43% would on a file from 1998. At 10% a
-      year it is 7% and 74%.
+      **Measured on 2026-12-25 with made-up prices** (`research/reports/planted_edge.md`): of stock rules that really
+      earn 5% a year, 2% get through the gates on the five years the lab has, and 43% would on a file from 1998. At
+      10% a year it is 7% and 74%. That helps a lot and is still not enough by the plan's lines. The lab would also
+      need a rule for judging such data first: its stock G5 covers cards that start in 2016 or 2017.
 00h. **The stack bot (new, 2026-12-14).** Shadow, UNPROVEN, paper only; first run after the close of Tuesday 12-15.
     - Nothing to do for it to run. To stop it, move `config/stackbot.yaml` aside (`docs/STACK-BOT.md` section 10).
     - ~~Optional: its ledger is not in the nightly backup yet~~ Done on your yes (2026-12-25), with one restore tried

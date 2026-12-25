@@ -760,7 +760,11 @@ entries:
     observed: The S&P 500 member list ends 2026-08-18, so December's and later universes are ranked from it.
     status: watching
     sessions: 15
-    checked: '2026-12-19: unchanged in data/reference/sp500. The source re-checked on GitHub''s commits page: its
+    checked: '2026-12-25: a newer list exists at the same source (commit 6dbde3d of 2026-12-24, to 2026-12-21). It equals
+      ours on 2026-08-18; since then 11 joined and 11 left. With prices to 2026-12-24 January''s 200 would gain BE, OKTA, LNG
+      and RKT and lose EMR, WM, AXON and EOG. Nothing of it is in the lab: the owner decides by 2026-12-30, and without a
+      yes January ranks from the August list.
+      2026-12-19: unchanged in data/reference/sp500. The source re-checked on GitHub''s commits page: its
       latest commit is still a2430f2 of 2026-09-07, so there is still nothing newer to download before the 12-31 REFRESH.
       2026-12-11: unchanged; the list still ends 2026-08-18 and the source was not re-checked this sprint (no
       GitHub tool on this machine). 2026-12-04 evening: the owner said "Yes, refresh it", but the source has nothing newer (fja05680/sp500 latest commit is still a2430f2 of 2026-09-07, the one already in data/reference/sp500; same 5,530,907 bytes), so nothing was downloaded. Wikipedia''s constituents table shows at least three members added since 2026-08-18 (BE 2026-09-21, VYLR 2026-10-01, TWLO 2026-10-06); its changes table was not read in full.'
