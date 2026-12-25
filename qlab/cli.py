@@ -214,6 +214,22 @@ def cmd_noise(args) -> int:
     return 0 if out["ok"] else 1
 
 
+def cmd_planted(args) -> int:
+    """The planted-edge test: made-up rules with an edge of a known size through the same gates
+    (research/drafts/planted-edge/PLAN.md). No price file, no ledger, no gate change."""
+    from .research import planted
+    try:
+        sizes = [float(s) / 100.0 for s in args.sizes.split(",")] if args.sizes else planted.SIZES
+        out = planted.run(args.sims, args.seed, sizes, workers=args.workers)
+    except ValueError as exc:
+        print(f"  refused: {exc}")
+        return 2
+    print((config.RESEARCH / "reports" / f"{out['name']}.md").read_text())
+    print(f"  report: research/reports/{out['name']}.md"
+          + ("" if out["official"] else " (a trial setting: not the official run)"))
+    return 0 if out["read"].get("check_ok", True) else 1
+
+
 def cmd_noise_stocks(args) -> int:
     """The stock noise test (research/drafts/stock-gates/SPEC.md section 5): no-edge stock rules through the stock
     gates, one progress line a rule; a stopped run continues where it stopped."""
@@ -605,6 +621,14 @@ def main(argv: list[str] | None = None) -> int:
                    help="the gate set to calibrate (default v1); v2 writes noise_test_v2 or noise_test_stocks_v2 and "
                         "never a v1 report (qlab/research/gates.py, gates v2)")
     n.set_defaults(fn=cmd_noise)
+
+    pe = sub.add_parser("planted-edge", help="how often do the gates turn away a real edge of a known size? made-up "
+                                             "prices only (research/drafts/planted-edge/PLAN.md)")
+    pe.add_argument("--sims", type=int, default=1000, help="made-up markets for each kind of rule (default 1000)")
+    pe.add_argument("--seed", type=int, default=0)
+    pe.add_argument("--sizes", default="", help="edges in percent a year, for example 0,30 (default: the plan's)")
+    pe.add_argument("--workers", type=int, default=3)
+    pe.set_defaults(fn=cmd_planted)
 
     pr = sub.add_parser("promote", help="add a hypothesis that passed lockbox, audit and red team to the bot list (shadow)")
     pr.add_argument("id", nargs="?")
