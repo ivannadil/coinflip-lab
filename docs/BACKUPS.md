@@ -36,7 +36,8 @@ Each of these files goes once into `kept/`, beside the day folders, and every da
 belong with it. Nothing in `kept/` is ever written over: a file that changed after all is stored beside the first copy,
 with part of its sha256 in its name, and one warning says so. The first copy, `kept/<path>`, stays for as long as any
 stored day names that file, so a file damaged later never pushes out its good copy. When one of these files can't be
-read or stored, that day's manifest names its last good copy, so the copy stays and a restored day has it.
+read or stored, that day's manifest names its last good copy, so the copy stays and a restored day has it. Nothing in
+`kept/` is removed on such a night: the only good copy may be in the other place.
 
 Two things are never copied:
 - the keys file (`.env`), not even through a link to it: no link is followed;
@@ -50,7 +51,7 @@ Two things are never copied:
 - **On this disk:** `~/coinflip-lab-backups/<YYYY-MM-DD>/`.
 - **Off the Mac:** the same folder in `~/Desktop/Claude/coinflip-lab/backups/<YYYY-MM-DD>/`, which iCloud syncs.
 - **Retention:** each place keeps the newest 14 days and the newest 14 whole ones. A day is whole when every ledger and
-  the archive were copied whole, so nights that failed push out no good copy, and at most 28 days are there. On a disk
+  the archive were copied whole, so nights that failed push out no whole day, and at most 28 days are there. On a disk
   with less than 20 MB free only the newest whole day stays beside the newest 14. Only folders named like a date are
   ever removed, and files in `kept/` that no remaining day names any more. If a day's manifest can't be read, nothing in
   `kept/` is removed.
@@ -75,7 +76,7 @@ Two things are never copied:
 ## Checking that a copy can be restored
 
 This rebuilds one day in a new folder and touches nothing in the lab. Every file is checked against its sha256, every
-ledger as a database, and anything damaged is named:
+ledger as a database. Anything damaged is named, and so is anything that could not be copied that night:
 
 ```bash
 .venv/bin/python -m qlab.backup --restore <day> --into ~/restored

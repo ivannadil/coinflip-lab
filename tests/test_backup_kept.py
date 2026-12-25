@@ -190,6 +190,12 @@ def test_a_link_in_a_kept_folder_is_not_followed(bots, tmp_path):
     assert set(m["kept"]["files"]) == {INPUT, DAY_FILE, QUOTES} and m["ok"]
 
 
+def test_a_folder_inside_a_kept_folder_is_no_error(bots, tmp_path):
+    _write(bots / "var/stackbot/inputs/old/2026-12-21.npz", b"put aside by hand")
+    m = _backup(bots, tmp_path / "dest", "2026-12-18")
+    assert set(m["kept"]["files"]) == {INPUT, DAY_FILE, QUOTES} and m["ok"]
+
+
 def test_a_nearly_full_disk_still_gets_the_ledgers(bots, tmp_path, monkeypatch):
     """The files written once wait for room; the day itself does not. One warning, not one a file."""
     _night(bots, tmp_path, "2026-12-18", monkeypatch, "--no-mirror")
@@ -579,6 +585,85 @@ def test_a_folder_that_cannot_be_listed_keeps_its_files_named(bots, tmp_path, mo
         folder.chmod(0o755)
     r = backup.restore(tmp_path / "dest/2026-12-29", tmp_path / "back")
     assert r["ok"] and (tmp_path / "back" / DAY_FILE).read_bytes() == (bots / DAY_FILE).read_bytes()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root looks into every folder")
+@pytest.mark.parametrize("folder", ["lab/var/optionsbot/inputs", "lab/reports/ops", "dest/kept/var/optionsbot/inputs"])
+def test_a_folder_nobody_can_look_into_costs_itself_alone(bots, tmp_path, monkeypatch, capsys, folder):
+    """`chmod -R 644` takes the x of a folder too: its names can be listed, but nothing in it can be looked at. That cost
+    the whole night's copy, the ledgers included."""
+    _write(bots / "reports/ops/notes.md", b"notes")
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    (tmp_path / folder).chmod(0o444)
+    try:
+        code, sent = _night(bots, tmp_path, "2026-12-29", monkeypatch)
+    finally:
+        (tmp_path / folder).chmod(0o755)
+    m = json.loads((tmp_path / "dest/2026-12-29/manifest.json").read_text())
+    assert code == 1 and "Permission denied" in sent[0][1] and "reports/daily" in m["extras"]
+    assert _count(tmp_path / "dest/2026-12-29/lab.db") == 5 and DAY_FILE in m["kept"]["files"]
+    for day, incomplete in (("2026-12-28", False), ("2026-12-29", True)):       # a restored day says what it never had
+        capsys.readouterr()
+        backup.main(["--restore", day, "--into", str(tmp_path / f"back-{day}"), "--dest", str(tmp_path / "dest")])
+        assert ("could not be copied that night" in capsys.readouterr().out) is incomplete
+
+
+def test_whatever_goes_wrong_with_the_kept_files_the_ledgers_are_copied(bots, tmp_path, monkeypatch):
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    before = sorted(p.relative_to(tmp_path) for p in tmp_path.glob("*/kept/**/*") if p.is_file())
+    monkeypatch.setattr(backup, "keep_files", lambda root, dest: 1 / 0)
+    code, sent = _night(bots, tmp_path, "2026-12-29", monkeypatch)
+    m = json.loads((tmp_path / "dest/2026-12-29/manifest.json").read_text())
+    assert code == 1 and "ZeroDivisionError" in sent[0][1] and "reports/daily" in m["extras"]
+    assert _count(tmp_path / "dest/2026-12-29/lab.db") == _count(tmp_path / "mirror/2026-12-29/lab.db") == 5
+    assert sorted(p.relative_to(tmp_path) for p in tmp_path.glob("*/kept/**/*") if p.is_file()) == before
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+@pytest.mark.parametrize("state", ["the copies on this disk are lost", "it was away for one night"])
+def test_the_only_good_copy_stays_while_its_file_cannot_be_read(bots, tmp_path, monkeypatch, state):
+    """No later day names the file in these two states, so its copy went after 14 nights of "Backup failed"."""
+    good, aside = (bots / QUOTES).read_bytes(), bots / "aside.gz"
+    _write((bots / QUOTES).with_name("2026-12-09.json.gz"), b"another day's quotes")
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    if state == "it was away for one night":
+        (bots / QUOTES).rename(aside)
+        assert _night(bots, tmp_path, "2026-12-29", monkeypatch)[0] == 0
+        aside.rename(bots / QUOTES)
+    else:
+        shutil.rmtree(tmp_path / "dest")
+    (bots / QUOTES).chmod(0)
+    try:
+        assert {_night(bots, tmp_path, f"2027-01-{n:02d}", monkeypatch)[0] for n in range(1, 17)} == {1}
+    finally:
+        (bots / QUOTES).chmod(0o644)
+    assert _held(tmp_path, good) == ({"mirror"} if "lost" in state else {"dest", "mirror"})
+
+
+def test_on_a_nearly_full_disk_the_newest_whole_day_stays(bots, tmp_path, monkeypatch):
+    for day in ("2026-12-27", "2026-12-28"):
+        assert _night(bots, tmp_path, day, monkeypatch) == (0, [])
+    (bots / "var/stackbot/state.db").write_bytes(b"no database at all" * 400)
+    use = shutil.disk_usage(tmp_path)
+    monkeypatch.setattr(backup.shutil, "disk_usage", lambda p: use._replace(free=backup.ROOM - 1))
+    for n in range(1, 16):
+        assert _night(bots, tmp_path, f"2027-01-{n:02d}", monkeypatch)[0] == 1
+    assert _days(tmp_path) == ["2026-12-28", *(f"2027-01-{n:02d}" for n in range(2, 16))]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+def test_a_failing_file_is_named_as_in_the_newest_day(bots, tmp_path, monkeypatch):
+    new = (bots / QUOTES).with_name("2026-12-29.json.gz")
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    _write(new, b"the next day's quotes")
+    assert _night(bots, tmp_path, "2026-12-29", monkeypatch) == (0, [])
+    new.chmod(0)
+    try:
+        assert _night(bots, tmp_path, "2026-12-30", monkeypatch)[0] == 1
+    finally:
+        new.chmod(0o644)
+    m = json.loads((tmp_path / "dest/2026-12-30/manifest.json").read_text())
+    assert new.relative_to(bots).as_posix() in m["kept"]["files"]
 
 
 def test_the_mirrors_whole_days_are_known_when_icloud_has_taken_their_manifests(bots, tmp_path, monkeypatch):

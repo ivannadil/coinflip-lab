@@ -29,7 +29,7 @@ Where the copies go:
 - <dest>/<YYYY-MM-DD>/, by default ~/coinflip-lab-backups, on this disk;
 - mirrored to ~/Desktop/Claude/coinflip-lab/backups, a folder iCloud keeps off the Mac.
 
-Each place keeps the newest 14 days and the newest 14 whole ones, so nights that failed push out no good copy; only
+Each place keeps the newest 14 days and the newest 14 whole ones, so nights that failed push out no whole one; only
 folders named YYYY-MM-DD and kept files no day names are ever removed. A day's folder is written under a temporary name
 and renamed into place, so a run that dies leaves no half copy, and a second run on a day never puts a failed copy in the
 place of a whole one. Two things are never copied: the keys file (.env), not even through a link, and the market-data
@@ -132,10 +132,10 @@ def pack_extras(root: Path, out: Path) -> tuple[list[str], list[str]]:
                 files = sorted(Path(at) / n for at, _, names in os.walk(
                     p, onerror=lambda exc: errors.append(f"{type(exc).__name__}: {exc}"[:200])) for n in names)
             for f in files:
-                if _never(f.name) or f.name.endswith(".tmp") or f.is_symlink():
+                if _never(f.name) or f.name.endswith(".tmp"):
                     continue
                 try:
-                    if not f.is_file():
+                    if f.is_symlink() or not f.is_file():
                         continue
                     info, data = tf.gettarinfo(f, arcname=f.relative_to(root).as_posix()), f.read_bytes()
                 except FileNotFoundError:
@@ -201,11 +201,12 @@ def keep_files(root: Path, dest: Path) -> dict:
             out["files"] |= {rel: x for rel, x in last.items() if Path(rel).parent.as_posix() == folder}
             continue
         for src in names:
-            if not src.is_file() or src.is_symlink() or src.name.startswith(".") or src.name.endswith(".tmp") \
-                    or _never(src.name):
+            if src.name.startswith(".") or src.name.endswith(".tmp") or _never(src.name):
                 continue
             rel = f"{folder}/{src.name}"
             try:
+                if not src.is_file() or src.is_symlink():
+                    continue
                 sha = _sha256(src)
                 own, beside = (dest / "kept" / n for n in _stored_names(rel, sha))
                 if own.exists() and _sha256(own) != sha:             # changed after all: the first copy stays as it is
@@ -239,7 +240,7 @@ def _last_kept(dest: Path) -> dict:
         m = _manifest(p)
         if m is not None:
             files = (m.get("kept") or {}).get("files") or {}
-            return {rel: x for rel, x in files.items() if (dest / "kept" / x["stored"]).exists()}
+            return {rel: x for rel, x in files.items() if os.path.exists(dest / "kept" / x["stored"])}
     return {}
 
 
@@ -331,7 +332,10 @@ def make_backup(root: Path, dest: Path, day: str | None = None) -> dict:
     except Exception as exc:  # noqa: BLE001
         (tmp / "extras.tar.gz").unlink(missing_ok=True)
         extras, lost = [], [f"extras.tar.gz: {type(exc).__name__}: {exc}"[:200]]
-    kept = keep_files(root, dest)             # before the manifest is in place, so none names a file that is not there
+    try:                             # the same again; before the manifest is in place, so none names a file not there
+        kept = keep_files(root, dest)
+    except Exception as exc:  # noqa: BLE001
+        kept = {"files": {}, "new": 0, "changed": [], "errors": [f"files written once: {type(exc).__name__}: {exc}"[:200]]}
     files = {p.name: {"bytes": p.stat().st_size, "sha256": _sha256(p)} for p in sorted(tmp.iterdir()) if p.is_file()}
     manifest = {
         "day": day,
@@ -361,7 +365,7 @@ def _whole(m: dict | None) -> bool:
 
 def prune(dest: Path, keep: int = KEEP, manifests: Path | None = None) -> list[str]:
     """Keep the newest `keep` day folders and the newest `keep` whole ones (`_whole`; `manifests` as in `_manifest`): a
-    fault that lasts pushes out no good copy, nor does the night on which it ends. On a disk that is nearly full only the
+    fault that lasts pushes out no whole day, nor does the night on which it ends. On a disk that is nearly full only the
     newest whole one stays beside the newest days, so that the next night has room. Only folders named YYYY-MM-DD, or a
     dead run's .partial folder, go."""
     dest = Path(dest)
@@ -454,7 +458,8 @@ def mirror(day_dir: Path, mirror_root: Path, keep: int = KEEP) -> dict:
         same = all(_sha256(mirror_root / day_dir.name / n) == _sha256(day_dir / n)
                    for n in os.listdir(day_dir))
         mirror_kept(day_dir, mirror_root)
-        prune_kept(mirror_root, day_dir.parent)
+        if not ((_manifest(day_dir) or {}).get("kept") or {}).get("errors"):   # as in `main`
+            prune_kept(mirror_root, day_dir.parent)
         return {"status": "ok" if same else "differs", "path": str(mirror_root / day_dir.name), "removed": removed}
     except Exception as exc:  # noqa: BLE001 - the copy on this disk stands whatever happens here
         return {"status": "failed", "path": str(mirror_root), "error": f"{type(exc).__name__}: {exc}"}
@@ -476,8 +481,9 @@ def restore(day_dir: Path, into: Path) -> dict:
     """Rebuild one day's var/ and reports/ in `into`, a new or empty folder: every ledger under its own path and checked
     as a database, the small running output, and the kept files the day names. A file is written only when its sha256 is
     the manifest's. Returns {"ok", "restored": how many files, "not_restored": [name: why], "not_in_copy": [ledgers the
-    lab did not have that day]}. Raises Refused for a folder that holds something, or that lies inside a lab or the
-    copies: putting a restored file into the lab is a step for a person (docs/BACKUPS.md)."""
+    lab did not have that day], "failed_then": [what could not be copied that night]}. Raises Refused for a folder that
+    holds something, or that lies inside a lab or the copies: putting a restored file into the lab is a step for a
+    person (docs/BACKUPS.md)."""
     day_dir, into = Path(day_dir).expanduser().resolve(), Path(into).expanduser().resolve()
     if not (day_dir / "manifest.json").exists():
         raise Refused(f"no copy of that day in {day_dir.parent}")
@@ -488,7 +494,8 @@ def restore(day_dir: Path, into: Path) -> dict:
     if into.exists() and (not into.is_dir() or any(into.iterdir())):
         raise Refused(f"{into} is not empty")
     into.mkdir(parents=True, exist_ok=True)
-    out: dict = {"ok": True, "restored": 0, "not_restored": [], "not_in_copy": []}
+    out: dict = {"ok": True, "restored": 0, "not_restored": [], "not_in_copy": [],
+                 "failed_then": [*(m.get("extras_errors") or []), *((m.get("kept") or {}).get("errors") or [])]}
 
     def bad(name, why):
         out["not_restored"].append(f"{name}: {why}")
@@ -568,6 +575,8 @@ def _restore_main(a) -> int:
           "against the manifest")
     for x in r["not_in_copy"]:
         print(f"  not in this copy: {x} (the lab did not have it that day)")
+    for x in r["failed_then"]:
+        print(f"  could not be copied that night: {x}")
     for x in r["not_restored"]:
         print(f"  NOT RESTORED {x}")
     return 0 if r["ok"] else 1
@@ -616,7 +625,8 @@ def main(argv: list[str] | None = None) -> int:
             look.append(f"should never change and differs from its first copy: {_few(m['kept']['changed'])}")
         try:
             removed = prune(dest, a.keep)
-            if m["in_place"]:                    # otherwise no stored day names the files this run has just kept
+            # otherwise no stored day may name the files this run has just kept, or the last good copy of one that failed
+            if m["in_place"] and not m["kept"]["errors"]:
                 prune_kept(dest)
         except Exception as exc:  # noqa: BLE001 - the copy is whole; old ones stay for the next night
             stays = f"{type(exc).__name__}: {exc}"[:200]
