@@ -38,7 +38,7 @@ Run commands from the lab folder. If your working folder is not already `/Users/
    - the largest gap between a near-close stand-in price and the official close, and any opening fill
      booked off the official open.
 
-5. One sentence on the market's day from the report's Market section (SPY move, VIX level), and whether
+5. One sentence on the market's day from the report's Market section (SPY move), and whether
    anything about it was unusual for the bots that had decisions.
 
 6. The options bot: cards O01 and O02, which sell SPY puts, PAPER and SHADOW only (it has no order code; its page

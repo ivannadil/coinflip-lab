@@ -376,23 +376,34 @@ def cmd_brief(args) -> int:
     """The daily message: every bot in one small table, what each did, and what went wrong. It only reads; with --send
     it is also recorded in reports/ops/notes.md and sent, once for each session."""
     import pandas as pd
+    from . import cal
     from .live.paths import Paths
     from .reports import brief
     paths, now = Paths.live(), pd.Timestamp.now(tz=brief.NY)
+    today = now.tz_localize(None).normalize()
     if args.send:
         if args.date:
             print("refused: only the latest message can be sent; leave --date out")
             return 2
-        why = brief.not_now(args.kind, paths, now, again=args.again)
-        if why:
-            print(why)
-            return 0
-    m = {"evening": brief.evening, "morning": brief.morning}[args.kind](paths, args.date, None if args.date else now)
+        code, said = brief.send(args.kind, paths, now, again=args.again)
+        print(said)
+        return code
+    day = brief.latest_close(now) if args.kind == "evening" else today
+    if args.date:
+        try:
+            day, last = pd.Timestamp(args.date).normalize(), day
+        except ValueError:
+            print(f"refused: {args.date!r} is no date (YYYY-MM-DD)")
+            return 2
+        if day > last:
+            print(f"refused: {args.date} is not over yet" if args.kind == "evening" else f"refused: {args.date} has not begun")
+            return 2
+    if not cal.is_session(day):
+        print(f"The market is closed on {day:%Y-%m-%d}; the session before it was {cal.previous_session(day):%Y-%m-%d}, the "
+              f"next is {cal.next_session(day):%Y-%m-%d}.")
+        return 2 if args.date else 0
+    m = {"evening": brief.evening, "morning": brief.morning}[args.kind](paths, day, now)
     print(f"[{m.level}] {m.title}\n\n{m.text}")
-    if args.send:
-        res = brief.record(args.kind, m, paths)
-        print("\n(recorded; " + ("sent to Discord)" if res.get("delivered") else "Discord did not take it: it is in the "
-                                  "local notification log)"))
     return 0
 
 

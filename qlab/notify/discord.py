@@ -186,9 +186,10 @@ class Notifier:
         payload = build_payload(severity, title, body, fields)
         delivered, status, attempts = self._deliver(payload)
         self._log(severity, title, payload, delivered, status)
-        if attempts and not delivered and (status is None or status == 429 or status >= 500):
+        kept = attempts > 0 and not delivered and (status is None or status == 429 or status >= 500)
+        if kept:
             self._keep(severity, title, payload)        # it may well go through in two minutes: `resend`
-        return {"delivered": delivered, "status": status, "attempts": attempts, "payload": payload}
+        return {"delivered": delivered, "status": status, "attempts": attempts, "kept": kept, "payload": payload}
 
     # ------------------------------------------------------------------ messages Discord did not take
     @property

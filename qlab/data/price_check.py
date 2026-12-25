@@ -12,8 +12,10 @@ A disagreement, over the last SESSIONS finished sessions, is one of these:
 - a dividend is at one source only, or its two amounts are more than DIVIDEND_LEVEL of the price apart. One that only
   the lab's file has is given a night, since Alpaca may list it later.
 
-A disagreement is told on the first night it is seen and not again. Every night adds a line of figures to
-reports/ops/price-check.jsonl."""
+A disagreement is told on the first night it is seen, and again only when it changes (the other source lacks the day, or
+it grows past BIG). A session is compared on each of the ten nights after it; when the Mac is off for longer than that,
+the ones in between never are. Every night adds a line of figures to reports/ops/price-check.jsonl; the daily message
+says so when no line came for four days."""
 from __future__ import annotations
 
 import json
@@ -32,6 +34,7 @@ SESSIONS = 10
 LEVEL = 0.0025
 DIVIDEND_LEVEL = 0.0002
 TENTH = 0.001                                   # counted in the figures, not a disagreement
+BIG = 0.05                                      # a disagreement told as a small one is told again when it is over this
 READY = pd.Timedelta(minutes=30)                # after the close: from then on a session is compared
 PAID_WITHIN = pd.Timedelta(days=120)            # Alpaca lists a dividend by the day it is paid, six weeks after the ex-date for SPY
 LIMIT = 120                                     # seconds of asking; a source that does not answer is left for the next night
@@ -90,32 +93,46 @@ def _ours(fund: str) -> pd.DataFrame:
 
 
 def _theirs(bars: pd.DataFrame) -> pd.DataFrame:
-    """Alpaca's opens and closes by session."""
+    """Alpaca's opens and closes by session; the later bar when it sends two for one day."""
     day = pd.to_datetime(bars["t"], utc=True, format="ISO8601").dt.tz_convert(cal.NY).dt.tz_localize(None).dt.normalize()
     out = bars.assign(day=day).set_index("day")[["o", "c"]].astype(float)
-    return out[(np.isfinite(out) & (out > 0)).all(axis=1)]
+    out = out[(np.isfinite(out) & (out > 0)).all(axis=1)]
+    return out[~out.index.duplicated(keep="last")]
 
 
-def compare(days: pd.DatetimeIndex, get=None) -> dict:
-    """The two sources side by side on `days` (sessions in a row): the disagreements, and how close they are."""
+def _paid(items: list[dict], last: pd.Timestamp) -> dict[pd.Timestamp, float]:
+    """Alpaca's dividends by ex-date, in today's shares as Yahoo has them: one from before a split is divided by it."""
+    splits = [(pd.Timestamp(x["date"]), float(x["value"])) for x in items if x["kind"] == "split" and x["value"] > 0]
+    out: dict[pd.Timestamp, float] = {}
+    for x in items:
+        if x["kind"] == "dividend":
+            day = pd.Timestamp(x["date"])
+            shares = float(np.prod([n for at, n in splits if day < at <= last]))
+            out[day] = out.get(day, 0.0) + float(x["value"]) / shares
+    return out
+
+
+def compare(days: pd.DatetimeIndex, get=None, now=None) -> dict:
+    """The two sources side by side on `days` (sessions in a row): the disagreements, and how close they are. A fund
+    Alpaca refuses is named under `refused`, and the others are compared."""
     from ..stockbot import feed
 
-    funds, ask = list(store.UNIVERSE), _Ask(get)
-    bars, failed = feed.daily_rows_many(funds, None, days[0], days[-1], "split", get=ask)
-    if failed:
-        raise PriceCheckError(f"Alpaca gave no prices for {_names(failed)}: {ask.why}")
+    ask, now = _Ask(get), pd.Timestamp.now(tz=cal.NY) if now is None else pd.Timestamp(now)
+    bars, refused = feed.daily_rows_many(list(store.UNIVERSE), None, days[0], days[-1], "split", get=ask, now=now)
+    funds = [f for f in store.UNIVERSE if f not in refused]
+    alpaca = {f: _theirs(bars[f]) for f in funds}
+    if not any(len(x) for x in alpaca.values()):
+        raise PriceCheckError(f"Alpaca gave no prices: {ask.why or 'its answer held none'}")
     try:
         paid = feed.declared_actions(funds, days[0], days[-1] + PAID_WITHIN, get=ask)
     except feed.FeedError as exc:
         raise PriceCheckError(str(exc)) from None
-    gaps, apart, dividends = [], [], 0
+    lab = {f: _ours(f) for f in funds}
+    if len(days) > 1 and not any(days[-1] in x.index for x in lab.values()):
+        days = days[:-1]                        # not fetched yet (the Mac just woke up): the tick does that, and says so
+    gaps, apart, dividends = [], [], 0          # when it cannot
     for fund in funds:
-        ours, theirs = _ours(fund), _theirs(bars[fund])
-        cash: dict[pd.Timestamp, float] = {}
-        for item in paid.get(fund, []):
-            if item["kind"] == "dividend":
-                day = pd.Timestamp(item["date"])
-                cash[day] = cash.get(day, 0.0) + float(item["value"])
+        ours, theirs, cash = lab[fund], alpaca[fund], _paid(paid.get(fund, []), days[-1])
         for day in days:
             a = ours.loc[day] if day in ours.index else None
             b = theirs.loc[day] if day in theirs.index else None
@@ -137,7 +154,7 @@ def compare(days: pd.DatetimeIndex, get=None) -> dict:
     by_day = {f"{d:%Y-%m-%d}": [x for x in apart if x[1] == f"{d:%Y-%m-%d}"] for d in days}
     return {"first": f"{days[0]:%Y-%m-%d}", "last": f"{days[-1]:%Y-%m-%d}", "sessions": len(days), "funds": len(funds),
             "prices": len(apart), "over_a_tenth": sum(x[0] > TENTH for x in apart), "widest": _widest(apart),
-            "dividends": dividends, "gaps": [asdict(g) for g in gaps],
+            "dividends": dividends, "gaps": [asdict(g) for g in gaps], "refused": list(refused),
             "by_session": {d: {"prices": len(rows), "widest": _widest(rows)} for d, rows in by_day.items()}}
 
 
@@ -161,11 +178,21 @@ def _day(date: str) -> str:
 
 
 def words(gaps: list[dict]) -> list[str]:
-    """A line for each disagreement; more than two funds with the same trouble on the same day share one."""
-    groups: dict[tuple, list[Gap]] = {}
-    for g in (Gap(**g) for g in gaps):
-        groups.setdefault((g.day, g.what, g.ours is None, g.theirs is None), []).append(g)
-    out = []
+    """A line for each disagreement; more than two funds with the same trouble on the same day share one, and so do more
+    than two days of one fund's prices (a split that one source has not made yet)."""
+    groups, funds, out = {}, {}, []
+    gaps = [Gap(**g) for g in gaps]
+    for g in gaps:
+        if g.what in ("open", "close"):
+            funds.setdefault(g.fund, []).append(g)
+    many = {f: sorted(x, key=lambda g: g.day) for f, x in funds.items() if len({g.day for g in x}) > 2}
+    for fund, mine in many.items():
+        g = max(mine, key=_apart)
+        out.append(f"{fund}'s prices differ between the two price sources on {len({x.day for x in mine})} days, "
+                   f"{_day(mine[0].day)} to {_day(mine[-1].day)}, its {g.what} on {_day(g.day)} most: {_two(g)}.")
+    for g in gaps:
+        if not (g.fund in many and g.what in ("open", "close")):
+            groups.setdefault((g.day, g.what, g.ours is None, g.theirs is None), []).append(g)
     for (day, what, we_lack, they_lack), group in groups.items():
         on, names = _day(day), _names([g.fund for g in group])
         if what == "prices":
@@ -173,11 +200,16 @@ def words(gaps: list[dict]) -> list[str]:
                        f"The lab's file has no price of {names} for {on}; Alpaca has." if we_lack else
                        f"Alpaca has no price of {names} for {on}; the lab's file has.")
         elif len(group) > 2:
-            g = max(group, key=lambda g: abs(((g.ours or 0.0) - (g.theirs or 0.0)) / (g.theirs or g.ours)))
+            g = max(group, key=_apart)
             out.append(f"The {what}s of {names} on {on} differ between the two price sources, {g.fund}'s most: {_two(g)}.")
         else:
             out += [f"{g.fund}'s {what} on {on} differs between the two price sources: {_two(g)}." for g in group]
     return out
+
+
+def _apart(g: Gap) -> float:
+    """How far apart the two figures are; 1 or more when one source has none."""
+    return abs((g.ours or 0.0) - (g.theirs or 0.0)) / (g.theirs or g.ours or 1.0)
 
 
 def _two(g: Gap) -> str:
@@ -193,9 +225,10 @@ def summary(line: dict) -> str:
         return f"the fund prices were not compared with Alpaca's: {line['error']}"
     w = line["widest"]
     widest = f", the widest {w['apart']:.2%} apart ({w['fund']}'s {w['what']}, {_day(w['day'])})" if w else ""
-    found = len(line["gaps"])
+    found, refused = len(line["gaps"]), line.get("refused")
     return (f"{line['funds']} funds over {line['sessions']} sessions to {_day(line['last'])}: {line['prices']} opens and closes "
             f"compared with Alpaca's{widest}; {line['dividends']} dividends; "
+            + (f"Alpaca gave no prices for {_names(refused)}; " if refused else "")
             + (f"{found} disagreement{'s' if found > 1 else ''}: {' '.join(words(line['gaps']))}" if found else "no disagreement"))
 
 
@@ -203,7 +236,7 @@ def summary(line: dict) -> str:
 def records(path: Path) -> list[dict]:
     """The nights recorded so far, oldest first. A line nobody can read is left out."""
     out = []
-    for text in (path.read_text(encoding="utf-8").splitlines() if path.exists() else []):
+    for text in (path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []):
         try:
             line = json.loads(text)
             pd.Timestamp(line["at"])
@@ -213,18 +246,35 @@ def records(path: Path) -> list[dict]:
     return out
 
 
-def lost(nights: list[dict]) -> int:
-    """How many of the latest nights in a row had no comparison."""
-    n = 0
+def lost(nights: list[dict], fund: str | None = None) -> int:
+    """How many of the latest nights in a row had no comparison, at all or of one fund. Runs on one day (in UTC, so from
+    a Pacific afternoon to the next) are one night."""
+    days = set()
     for line in reversed(nights):
-        if "error" not in line:
+        if "error" not in line and (fund is None or fund not in line.get("refused", [])):
             break
-        n += 1
-    return n
+        days.add(str(line["at"])[:10])
+    return len(days)
+
+
+def silent(nights: list[dict]) -> dict[str, int]:
+    """What has not been compared for NIGHTS_LOST nights or more: {"The fund prices", or "XLB's prices": nights}."""
+    n = lost(nights)
+    if n >= NIGHTS_LOST:
+        return {"The fund prices": n}
+    refused = nights[-1].get("refused", []) if nights else []
+    return {f"{f}'s prices": k for f in refused if (k := lost(nights, f)) >= NIGHTS_LOST}
+
+
+def _key(g: dict) -> tuple:
+    """What makes a disagreement a new one: the fund, the day and the price; which source has none; whether it is big."""
+    gap = Gap(**g)
+    return gap.fund, gap.day, gap.what, gap.ours is None, gap.theirs is None, _apart(gap) > BIG
 
 
 def nightly(paths=None, now=None, get=None, notifier=None) -> dict:
-    """Compare, record the night, and tell what is new. A source that cannot be read is a recorded night too."""
+    """Compare, tell what is new, and record the night. A source that cannot be read is a recorded night too. It tells
+    before it records: a run that dies in between tells it twice, and never not at all."""
     from ..live.paths import Paths
     from ..notify.discord import Notifier
 
@@ -234,20 +284,23 @@ def nightly(paths=None, now=None, get=None, notifier=None) -> dict:
     line = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds") if now is None
             else pd.Timestamp(now).tz_convert("UTC").isoformat(timespec="seconds")}
     try:
-        line |= compare(finished(now), get)
+        line |= compare(finished(now), get, now)
         line.pop("by_session")
     except Exception as exc:  # noqa: BLE001 - a night without a comparison is recorded, and told if it goes on
         line["error"] = f"{exc if isinstance(exc, PriceCheckError) else f'{type(exc).__name__}: {exc}'}"[:300]
-    told = {(g["fund"], g["day"], g["what"]) for r in before for g in r.get("gaps", [])}
-    line["new"] = [g for g in line.get("gaps", []) if (g["fund"], g["day"], g["what"]) not in told]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(line) + "\n")
+    told = {_key(g) for r in before for g in r.get("gaps", [])}
+    line["new"] = [g for g in line.get("gaps", []) if _key(g) not in told]
     tell = notifier or Notifier(paths.ensure())
     if line["new"]:
         tell.send("WARNING", "The two price sources disagree", "\n".join(words(line["new"])) +
                   "\nNothing was changed: the bots read the lab's file, and no bot reads Alpaca's fund prices.")
-    elif lost([*before, line]) == NIGHTS_LOST:
-        tell.send("WARNING", f"The fund prices have not been checked for {NIGHTS_LOST} nights",
-                  f"The second source could not be read: {line['error']}")
+    known = silent(before)
+    for what, n in silent([*before, line]).items():
+        if what not in known:
+            tell.send("WARNING", f"{what} have not been checked for {n} nights",
+                      f"The second source could not be read: {line.get('error', 'Alpaca gave none')}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cut = path.exists() and path.stat().st_size and not path.read_bytes().endswith(b"\n")
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(("\n" if cut else "") + json.dumps(line) + "\n")        # after a line that was cut off: one of its own
     return line

@@ -68,7 +68,7 @@ Most pages were read through WebFetch, which summarizes with a small model, so f
      `qlab data check` lists both kinds (`validate.check_index`), and `tests/test_vix_quality.py` holds them.
      No live bot reads VIX.
    - **2026-12-25: no longer downloaded,** on the owner's yes. The licence is unclear (Cboe's index documents bar AI use
-     of its index data without consent) and no bot uses it. The stored file stays as it was, to 2026-12-24, for old
+     of its index data without consent) and no bot uses it. The stored file stays as it was, to 2026-12-23, for old
      research; a new card that needs VIX needs a source first.
 10. **launchd runs a missed calendar job once on wake.**
     - The local man page says: "Unlike cron which skips job invocations when the computer is asleep, launchd will start the job the next time the computer wakes up. If multiple intervals transpire... coalesced into one event" (local man launchd.plist, Darwin 25.6).

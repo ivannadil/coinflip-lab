@@ -1,9 +1,9 @@
 """The second price source (qlab/data/price_check.py; row 4 of the full review of 2026-12-24, the owner's yes of
 2026-12-25): the funds' stored prices beside Alpaca's, a flag and nothing else.
 
-What is pinned here: a planted wrong price is named, once; a missing day and a missing dividend are named too; whatever
-goes wrong with it, the backup it runs after is complete and no bot is touched; and no bot can read from it. The nightly
-download of Cboe's VIX file has ended.
+What is pinned here: a planted wrong price is named, once; a missing day and a missing dividend are named too; one fund
+the source refuses does not cost the others; whatever goes wrong with it, the backup it runs after is complete and no
+bot is touched; and no bot can read from it. The nightly download of Cboe's VIX file has ended.
 
 Synthetic prices in a throwaway home; the second source is a stand-in, no network.
 """
@@ -30,26 +30,28 @@ PAID_LATE = {"SPY": 42}                                                    # day
 
 class Alpaca:
     """The second source: the lab's own prices as they were when this was made, answered as Alpaca answers. It lists a
-    dividend by the day it is paid, not by its ex-date."""
+    dividend by the day it is paid, not by its ex-date; it refuses a whole request for one ticker it does not know, and
+    the feed then asks for each by itself."""
 
     def __init__(self):
         self.frames = {f: store.load(f) for f in store.UNIVERSE}
-        self.calls, self.down = [], None
+        self.calls, self.down, self.refuses, self.splits = [], None, set(), []
 
     def __call__(self, path, params):
         self.calls.append((path, dict(params)))
-        if self.down:
-            raise minute.MinuteDataError(self.down)
-        names = params["symbols"].split(",")
+        alone = re.fullmatch(r"/v2/stocks/([A-Z]+)/bars", path)
+        names = [alone[1]] if alone else params["symbols"].split(",")
+        if self.down or self.refuses & set(names):
+            raise minute.MinuteDataError(self.down or "HTTP 422")
         first, last = pd.Timestamp(params["start"]), pd.Timestamp(params["end"])
-        if path == "/v2/stocks/bars":
+        if alone or path == "/v2/stocks/bars":
             assert params["adjustment"] == "split" and params["timeframe"] == "1Day"
             out = {}
             for f in names:
                 stamps = self.frames[f].index.tz_localize(cal.NY).tz_convert("UTC")
                 out[f] = [{"t": t.strftime("%Y-%m-%dT%H:%M:%SZ"), "o": r.open, "h": r.high, "l": r.low, "c": r.close, "v": 1}
                           for t, r in zip(stamps, self.frames[f].itertuples()) if first <= t <= last and np.isfinite(r.close)]
-            return {"bars": out}
+            return {"bars": out[alone[1]] if alone else out}
         assert path == "/v1/corporate-actions"
         cash = []
         for f in names:
@@ -57,7 +59,7 @@ class Alpaca:
                 paid = day + pd.Timedelta(days=PAID_LATE.get(f, 5))
                 if amount > 0 and first <= paid <= last:
                     cash.append({"symbol": f, "ex_date": f"{day:%Y-%m-%d}", "payable_date": f"{paid:%Y-%m-%d}", "rate": amount})
-        return {"corporate_actions": {"cash_dividends": cash}}
+        return {"corporate_actions": {"cash_dividends": cash, "forward_splits": self.splits}}
 
 
 class Told:
@@ -137,6 +139,20 @@ def test_a_disagreement_is_told_on_its_first_night_only(two):
     assert [g["fund"] for g in third["new"]] == ["XLE"] and len(told.sent) == 2 and "IEF" not in told.sent[1][2]
 
 
+def test_a_known_disagreement_that_changes_is_told_again(two):
+    """A small one that grows past 5%, and one where the other source now lacks the dividend. Shrinking is no news."""
+    _, other, told = two
+    price = float(store.load("TLT").loc[WED, "close"])
+    for n, (apart, news) in enumerate([(1.01, True), (1.02, False), (1.30, True), (1.31, False), (1.01, False)]):
+        change("TLT", WED, close=price * apart)
+        assert bool(night(two, NIGHT + pd.Timedelta(days=n))["new"]) is news, apart
+    change("TLT", WED, close=price, dividend=0.0)
+    assert night(two, NIGHT + pd.Timedelta(days=5))["new"][0]["ours"] is None
+    change("TLT", WED, dividend=0.3)
+    other.frames["TLT"].loc[WED, "dividend"] = 0.0
+    assert night(two, NIGHT + pd.Timedelta(days=6))["new"][0]["theirs"] is None and len(told.sent) == 4
+
+
 def test_a_day_the_labs_file_lost_is_named_and_so_is_one_alpaca_lost(two):
     _, other, told = two
     drop("XLF", WED)
@@ -167,6 +183,26 @@ def test_a_bad_open_of_many_funds_is_one_line_with_the_worst(two):
     assert len(text) == 1 and text[0].startswith("The opens of SPY, QQQ and IWM on 24 Dec differ") and "QQQ's most" in text[0]
 
 
+def test_a_fund_that_is_off_for_days_is_one_line(two):
+    """A split that one source has made and the other has not: every day before it differs, and nothing else is hidden."""
+    split = store.load("IWM")
+    split[["open", "close"]] /= 4.0
+    split.to_csv(store._path("IWM"), compression="gzip", float_format="%.8f")
+    change("GLD", WED, open=1.0)
+    text = price_check.words(night(two)["gaps"])
+    assert len(text) == 2 and text[0].startswith("IWM's prices differ between the two price sources on 10 days, 11 Dec to "
+                                                 "24 Dec, its ") and "(75.0% apart)" in text[0]
+    assert text[1].startswith("GLD's open on 23 Dec differs")
+
+
+def test_two_bars_for_one_day_are_one_day(two):
+    _, other, _ = two
+    twice = other.frames["EEM"].loc[[pd.Timestamp(WED)]] * 2
+    twice.index = twice.index + pd.Timedelta(minutes=1)                        # the first one is the day's own
+    other.frames["EEM"] = pd.concat([other.frames["EEM"], twice]).sort_index()
+    assert [(g["fund"], g["day"]) for g in night(two)["gaps"]] == [("EEM", WED)] * 2
+
+
 def test_a_file_nobody_can_read_is_named(two):
     store._path("EEM").write_text("not a price file")
     gaps = night(two)["gaps"]
@@ -191,6 +227,14 @@ def test_a_dividend_of_another_size_is_named_and_a_rounding_is_not(two):
     assert [(g["ours"], round(g["theirs"], 3)) for g in night(two)["gaps"]] == [(1.8, 1.9)]
 
 
+def test_a_dividend_from_before_a_split_is_in_todays_shares(two):
+    """Yahoo divides an older dividend by a later split; Alpaca lists what was declared."""
+    _, other, _ = two
+    change("SPY", WED, dividend=1.9 / 2)
+    other.splits = [{"symbol": "SPY", "ex_date": THU, "new_rate": 2, "old_rate": 1}]
+    assert night(two)["gaps"] == []
+
+
 def test_one_only_the_labs_file_has_is_given_a_night(two):
     change("QQQ", THU, dividend=0.7)
     assert night(two)["gaps"] == []
@@ -211,7 +255,61 @@ def test_only_finished_sessions_are_compared(now, last):
     assert len(days) == 10 and f"{days[-1]:%Y-%m-%d}" == last and all(cal.is_session(d) for d in days)
 
 
+def test_a_session_no_fund_has_yet_waits_for_the_next_night(two):
+    """The Mac slept through the evening, and the backup runs at the moment it wakes: before the tick has fetched the
+    day. That is no disagreement (the tick says so itself when it cannot fetch it)."""
+    _, _, told = two
+    for f in store.UNIVERSE:
+        drop(f, THU)
+    line = night(two)
+    assert (line["last"], line["sessions"], line["gaps"], told.sent) == (WED, 9, [], [])
+    assert price_check.summary(line).startswith("21 funds over 9 sessions to 23 Dec")
+
+
+def test_a_session_one_fund_lacks_is_no_reason_to_wait(two):
+    drop("XLF", THU)
+    line = night(two)
+    assert line["last"] == THU and [(g["fund"], g["ours"]) for g in line["gaps"]] == [("XLF", None)]
+
+
+@pytest.mark.parametrize("refused", [set(), {"XLB"}])
+def test_alpaca_is_never_asked_for_the_last_sixteen_minutes(two, refused):
+    """The free plan refuses such a request as a whole, and a run by hand at 13:35 on a short day got nothing."""
+    _, other, _ = two
+    other.refuses = refused
+    line = night(two, ny(f"{THU} 13:35"))
+    ends = [pd.Timestamp(p["end"]) for path, p in other.calls if path.endswith("bars")]
+    assert len(ends) == (22 if refused else 1) and max(ends) <= ny(f"{THU} 13:19") and line["last"] == THU
+
+
 # ------------------------------------------------------------------------------------------------- when it fails
+def test_one_fund_alpaca_refuses_does_not_cost_the_others(two):
+    _, other, told = two
+    other.refuses = {"XLB"}
+    change("IEF", WED, close=1.0)
+    for n in range(5):
+        line = night(two, NIGHT + pd.Timedelta(days=n))
+        assert (line["refused"], line["funds"], [g["fund"] for g in line["gaps"]]) == (["XLB"], 20, ["IEF"])
+        assert len(told.sent) == (1 if n < 2 else 2)
+    assert "Alpaca gave no prices for XLB; 1 disagreement" in price_check.summary(line)
+    assert told.sent[1][1] == "XLB's prices have not been checked for 3 nights"
+
+
+@pytest.mark.parametrize("empty", ["no rows", "no names"])
+def test_an_answer_without_any_price_is_a_night_without_a_comparison(two, empty):
+    _, other, told = two
+    line = price_check.nightly(two[0].paths, now=NIGHT, notifier=told,
+                               get=lambda path, params: {"bars": {f: [] for f in store.UNIVERSE} if empty == "no rows" else {}})
+    assert line["error"] == "Alpaca gave no prices: its answer held none" and told.sent == []
+
+
+def test_a_fund_missing_from_the_answer_is_named(two):
+    _, other, told = two
+    other.frames["GLD"]["close"] = np.nan
+    night(two)
+    assert told.sent[0][2].splitlines()[0] == "Alpaca has no price of GLD for 11 Dec; the lab's file has."
+
+
 def test_a_source_that_does_not_answer_is_recorded_and_told_after_three_nights(two):
     lab, other, told = two  # noqa: F811
     other.down = "network error talking to Alpaca's data API: ConnectionError"
@@ -224,6 +322,27 @@ def test_a_source_that_does_not_answer_is_recorded_and_told_after_three_nights(t
     assert "error" not in night(two, NIGHT + pd.Timedelta(days=5)) and len(told.sent) == 1
     nights = price_check.records(lab.paths.reports / "ops" / price_check.FILE)
     assert len(nights) == 6 and price_check.lost(nights) == 0
+
+
+def test_two_runs_on_one_night_count_once(two):
+    lab, other, told = two  # noqa: F811
+    other.down = "no connection"
+    for at in ("21:30", "21:40", "22:10", "22:30"):
+        night(two, pd.Timestamp(f"{THU} {at}", tz="America/Los_Angeles"))
+    assert price_check.lost(price_check.records(lab.paths.reports / "ops" / price_check.FILE)) == 1 and told.sent == []
+
+
+def test_it_tells_before_it_records(two):
+    """A run that dies in between tells it again on the next night. The other way round nobody would ever hear of it."""
+    class Dies:
+        def send(self, *a, **k):
+            raise OSError("no space left on device")
+    lab, other, told = two  # noqa: F811
+    change("IEF", WED, close=1.0)
+    with pytest.raises(OSError):
+        price_check.nightly(lab.paths, now=NIGHT, get=other, notifier=Dies())
+    assert price_check.records(lab.paths.reports / "ops" / price_check.FILE) == []
+    assert len(night(two, NIGHT + pd.Timedelta(days=1))["new"]) == 1 and len(told.sent) == 1
 
 
 def test_it_stops_asking_when_its_time_is_over(two, monkeypatch):
@@ -250,9 +369,10 @@ def test_a_line_nobody_can_read_does_not_hide_the_others(two):
     change("IEF", WED, close=1.0)
     night(two)
     path = lab.paths.reports / "ops" / price_check.FILE
-    path.write_text(path.read_text() + "{half a li\n[]\n{}\n")
+    path.write_bytes(path.read_bytes() + b'\xff\xfe\n[]\n{}\n{"at": "half a li')        # bytes of no text; cut off at the end
     night(two, NIGHT + pd.Timedelta(days=1))
     assert len(price_check.records(path)) == 2 and len(told.sent) == 1
+    assert path.read_bytes().count(b"\n") == 6                                            # the new line is one of its own
 
 
 # ------------------------------------------------------------------------------------------------- a flag, nothing else
@@ -364,6 +484,10 @@ def test_the_daily_message_says_so_while_the_check_does_not_run(two):
         night(two, NIGHT + pd.Timedelta(days=n))
     said = [i.text for i in brief._price_sources(look(lab, f"{MON} 16:26", f"{MON} 13:46"))]
     assert said == ["The fund prices have not been compared with the second source for 3 nights."]
+    other.down, other.refuses = None, {"XLB"}
+    night(two, NIGHT + pd.Timedelta(days=3))
+    said = [i.text for i in brief._price_sources(look(lab, "2026-12-29 16:26", f"{MON} 13:46"))]
+    assert said == ["XLB's prices have not been compared with the second source for 4 nights."]
 
 
 # ------------------------------------------------------------------------------------------------- no more VIX download

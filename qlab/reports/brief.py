@@ -6,15 +6,22 @@ the two weekday check-ins run that, so no figure in a note is typed by hand (12 
 D09 started had a wrong one, and none had D09's result).
 
 A warning is told once, in the first message after it happened. It is told again only while it is still true (the kill
-switch is on, a price is still missing), never because it is still in a log.
+switch is on, a price is still missing), never because it is still in a log. What cannot be read or checked is said,
+and never hides anything else.
+
+The figures are the bots' own records, but for the fund bots and their copies: H004 and H007 are recorded, not traded,
+so theirs is what the rules would have made since the promotion, a missed order window included.
 """
 from __future__ import annotations
 
+import contextlib
+import fcntl
+import json
 import re
 import shutil
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -32,14 +39,19 @@ LATE_AFTER = pd.Timedelta(minutes=35)           # after the close: a close that 
 MAX_TICK_AGE_MIN = 15
 MIN_FREE_GB = 5.0
 MAX_ITEMS = 6
+BACKUP_AGE = pd.Timedelta(days=2)               # one night may be missed (the Mac was off); two are told
+UNSENT_AGE = pd.Timedelta(hours=1)              # the tick offers a message again every two minutes
+PRICE_CHECK_AGE = pd.Timedelta(days=4)
 
 
 @dataclass
 class Item:
-    """One thing that went wrong or is still wrong. `owner`: only the owner can end it."""
+    """One thing that went wrong or is still wrong. `owner`: only the owner can end it. `stops`: the lab is not ready
+    for the open while it lasts."""
     text: str
     level: str = "WARNING"
     owner: bool = False
+    stops: bool = False
 
 
 @dataclass
@@ -61,13 +73,18 @@ class Part:
     ahead: list[str] = field(default_factory=list)          # what they are due to do next (the morning message)
     items: list[Item] = field(default_factory=list)
     missed: list[str] = field(default_factory=list)         # bots that did not do all of the session's work
+    running: list[str] = field(default_factory=list)        # those of them that may still be at it
 
 
 @dataclass
 class Message:
+    """`at`: when the records were read; the next message takes over from there. `running`: the bots that may still be
+    working on the session."""
     level: str
     title: str
     text: str
+    at: pd.Timestamp | None = None
+    running: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -84,12 +101,18 @@ class Look:
 
 # --------------------------------------------------------------------------------------------- the market
 class Market:
-    """SPY, dividends included, from the lab's stored daily file."""
+    """SPY, dividends included, from the lab's stored daily file. A file nobody can read gives no figure, and `trouble`
+    names the error."""
 
     def __init__(self, frame: pd.DataFrame | None = None):
+        self.trouble = None
         if frame is None:
             from ..data import store
-            frame = store.load("SPY")
+            try:
+                frame = store.load("SPY")
+            except Exception as exc:  # noqa: BLE001 - the message must go out
+                self.trouble = type(exc).__name__
+                frame = pd.DataFrame(columns=["open", "close", "dividend"], index=pd.DatetimeIndex([]), dtype=float)
         self.px = frame[frame["close"].notna()]
 
     def day(self, session) -> float | None:
@@ -164,9 +187,15 @@ def _few(names, most: int = 4) -> str:
 
 
 def _count(n: int, total: int) -> str:
-    words = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+    if not total:
+        return "no bot is on"
+    words = ("none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
     say = lambda k: words[k] if k < len(words) else str(k)          # noqa: E731
-    return f"all {say(total)} bots ran" if n == total else f"{say(n)} of {say(total)} bots ran"
+    return f"all {say(total)} bots ran" if n == total else f"{say(n)} of {'the ' if n == 0 else ''}{say(total)} bots ran"
+
+
+def _stocks(n) -> str:
+    return f"{int(n)} stock{'' if int(n) == 1 else 's'}"
 
 
 def pct(x: float | None) -> str:
@@ -212,11 +241,17 @@ def _not_booked(look: Look, what: str) -> list[Item]:
     return [Item(f"{what}: the close of {day_words(cal.previous_session(look.session))} is not booked.", "ERROR")]
 
 
-def _late(look: Look, what: str) -> list[Item]:
-    """A session's work that is not finished: nothing to say while it may still be running."""
+def _unfinished(out: Part, look: Look, names: list[str], who: str | None = None, why: str | None = None) -> None:
+    """A session's close that `names` have not booked: no fault while they may still be at it (a run that failed is
+    tried again every two minutes), and then told, with the reason when there is one."""
+    out.missed += names
     if look.at < cal.session_close(look.session) + LATE_AFTER:
-        return [Item(f"{what}: still working on today's close.", "INFO")]
-    return [Item(f"{what}: today's close is not booked.")]
+        out.running += names
+    elif why:
+        out.items.append(Item(f"{who or _and(names)}: {_dates(why)}.", "ERROR"))
+    else:
+        of = "today's close" if _naive(look.at) == look.session else f"the close of {day_words(look.session)}"
+        out.items.append(Item(f"{who or _and(names)}: {of} is not booked."))
 
 
 # --------------------------------------------------------------------------------------------- the fund bots
@@ -249,6 +284,13 @@ def _held(rows: list[dict]) -> str:
     return ", ".join(FUNDS.get(s, s) if w > 0.995 else f"{w:.0%} {s}" for s, w in held)
 
 
+def _named(text, names: dict[str, str]) -> list[str]:
+    """The fund bots that one of the lab's own warnings names, or their coin-flip copies when it names only those."""
+    words = set(re.findall(r"\w+", str(text or "")))
+    return [n for i, n in names.items() if i in words] or \
+        [f"{n}'s coin-flip copy" for i, n in names.items() if f"{i}_coin" in words]
+
+
 def _fund_returns(entry: dict, promoted: str | None, until):
     from ..research.monitor import total_returns
     return total_returns(entry, promoted, until)
@@ -269,7 +311,6 @@ def _fund(look: Look, morning: bool = False) -> Part:
         alerts = [dict(r) for r in con.execute("SELECT * FROM alerts ORDER BY id")]
         decided = [dict(r) for r in con.execute("SELECT * FROM decisions WHERE session IN (?, ?) ORDER BY id",
                                                 (S, _iso(cal.previous_session(look.session))))]
-        parity = [dict(r) for r in con.execute("SELECT * FROM parity WHERE session=?", (S,))]
         booked_before = con.execute("SELECT 1 FROM phases WHERE session=? AND phase='POST_CLOSE' AND status='DONE'",
                                     (_iso(cal.previous_session(look.session)),)).fetchone() is not None
         idle = con.execute("SELECT COUNT(*) FROM orders WHERE session=? AND state IN ('rejected', 'expired')",
@@ -298,7 +339,11 @@ def _fund(look: Look, morning: bool = False) -> Part:
                 row.rival = float((1.0 + c).prod() - 1.0) if len(c) else None
         own = [d for d in decided if d["bot_id"] == b["id"]]
         today = [d for d in own if d["session"] == S]
-        if morning:                          # what it holds today, or what it was to hold overnight
+        if b["stage"] == "suspended":
+            row.holds = "suspended"
+            out.did.append(f"{row.name}: suspended in config/bots.yaml, so it holds nothing.")
+            out.missed.append(row.name)
+        elif morning:                        # what it holds today, or what it was to hold overnight
             now = [d for d in today if d["segment"] == "day"] or [d for d in own if d["session"] != S
                                                                   and d["segment"] == "night"]
             row.holds = _held(now) if now else "?"
@@ -319,28 +364,33 @@ def _fund(look: Look, morning: bool = False) -> Part:
         out.items += _before_the_open(who, phases, alerts, look) + ([] if booked_before else _not_booked(look, who))
     else:
         if phases.get("POST_CLOSE", {}).get("status") != "DONE":
-            out.items += _late(look, who)
-            out.missed = list(names.values())
+            _unfinished(out, look, list(names.values()))
         elif any(phases.get(p, {}).get("status") != "DONE" for p in WINDOWS):
-            out.missed = list(names.values())
-    wrong = [p for p in parity if not p["matched"]]
-    if wrong:
-        out.items.append(Item(f"{who}: {len(wrong)} of {len(parity)} decisions come out differently on the final "
-                              "prices."))
+            out.missed += names.values()
     if idle and not morning:
         out.items.append(Item(f"{idle} of the coin-flip copies' paper orders did not trade."))
     for a in alerts:                         # a phase's own trouble is told above, by how it ended
         key = str(a["key"] or "")
-        if a["severity"] != "INFO" and look.told < _utc(a["at"]) <= look.at and not key.startswith(
-                ("retry:", "skip:", "parity", "dd:")):
+        if a["severity"] == "INFO" or not look.told < _utc(a["at"]) <= look.at or \
+                key.startswith(("retry:", "skip:", "dd:")):
+            continue
+        about = _named(a["body"], names)
+        if key == "parity" and about:
+            out.items.append(Item(f"{_and(about)}: decided otherwise on {day_words(a['session'])} than the final prices "
+                                  "give.", a["severity"]))
+        elif key.startswith("stale:") and about:
+            at, why = WINDOWS.get(key[6:], key[6:]), _why(a["body"].split(": ", 1)[-1])
+            out.items.append(Item(f"{_and(about)}: stood aside at {at} on {day_words(a['session'])} ({why}).",
+                                  a["severity"]))
+            out.missed += about if a["session"] == S else []
+        else:
             out.items.append(Item(f"{_dates(a['title'])}.", a["severity"], owner=a["severity"] == "CRITICAL"))
-    for b in mine:
-        state = risk.get(b["id"], {})
-        if state.get("state") not in (None, "ok"):
-            out.items.append(Item(f"{names[b['id']]} is {state['state']}: {_number(state.get('dd')):.0%} below its peak.",
+    for bot, state in risk.items():
+        for name in _named(bot, names) if state.get("state") not in (None, "ok") else []:
+            out.items.append(Item(f"{name} is {state['state']}: {_number(state.get('dd')):.0%} below its peak.",
                                   "WARNING", owner=bool(state.get("suspended"))))
     if look.live:
-        out.items += _ranges(names)
+        out.items += _checked("range of results", lambda _: _ranges(names), look)
         if flags.get("portfolio_review"):
             out.items.append(Item("The account's fall from its peak waits for your review.", "ERROR", owner=True))
         out.items += _tick(flags.get("last_tick"), look.at)
@@ -363,7 +413,8 @@ def _missed_windows(who: str, alerts: list[dict], look: Look) -> list[Item]:
     for session, windows in sorted(ended.items()):
         day = "" if session == _iso(look.session) else f" on {day_words(session)}"
         out.append(Item(f"{who}: no decision{day} {' or '.join(w for w, _ in windows)}.",
-                        "ERROR" if any(failed for _, failed in windows) else "WARNING"))
+                        "ERROR" if any(failed for _, failed in windows) else "WARNING",
+                        stops=session == _iso(look.session)))
     return out
 
 
@@ -380,7 +431,7 @@ def _before_the_open(who: str, phases: dict, alerts: list[dict], look: Look) -> 
         waits = _waits(alerts, _iso(look.session), "PRE_OPEN")
         return [Item(f"{who}: no decision for the open yet ({_why(waits[-1] if waits else None)}).", "ERROR")]
     if status is None and look.live and look.at > cal.session_open(look.session) - pd.Timedelta(minutes=50):
-        return [Item(f"{who}: the decision for the open has not run yet.")]
+        return [Item(f"{who}: the decision for the open has not run yet.", stops=True)]
     return []
 
 
@@ -401,7 +452,8 @@ def _tick(last: str | None, at: pd.Timestamp) -> list[Item]:
     age = (at - _ny(last)).total_seconds() / 60.0 if last else None
     if age is not None and age <= MAX_TICK_AGE_MIN:
         return []
-    return [Item("The lab's scheduler has " + ("never run." if age is None else f"not run for {age:.0f} minutes."))]
+    return [Item("The lab's scheduler has " + ("never run." if age is None else f"not run for {age:.0f} minutes."),
+                 stops=True)]
 
 
 # --------------------------------------------------------------------------------------------- the stock bot
@@ -434,7 +486,7 @@ def _stock(look: Look, morning: bool = False) -> Part:
             base = [float(m[0]["equity"]) / (1.0 + float(m[0]["ret"])) if m else 1.0 for m in (marks, coin)]
             row = _growth([(m["session"], m["equity"]) for m in marks], [(m["session"], m["equity"]) for m in coin],
                           *base, "close", look, rule)
-            row.holds = f"{marks[-1]['held']} stocks" if marks else "nothing yet"
+            row.holds = _stocks(marks[-1]["held"]) if marks else "nothing yet"
             out.rows.append(row)
             if morning:
                 if led.phase_status(session, "CLOSE_BOOK") != "DONE":
@@ -445,12 +497,9 @@ def _stock(look: Look, morning: bool = False) -> Part:
             did = [f"{verb} {_few(mine[side])}" for side, verb in (("buy", "bought"), ("sell", "sold")) if mine[side]]
             if marks and marks[-1]["session"] == _iso(session):
                 out.did.append(f"{rule}: {'; '.join([*did, f'holds {row.holds}']) if did else f'no trades; holds {row.holds}'}.")
-            status = {p: led.phase_status(session, p) for p in ("DECIDE", "CLOSE_BOOK")}
-            if status["CLOSE_BOOK"] != "DONE":
-                out.items += _late(look, rule)
-            if status["CLOSE_BOOK"] != "DONE" or status["DECIDE"] != "DONE":
-                out.missed.append(rule)
-        out.items += _told_once(led.alerts(limit=200), look, " and ".join(rules))
+        if not morning:
+            _finished(out, look, rules, led)
+        out.items += _told_once(led.alerts(limit=200), look, rules)
         for name in ("suspended", *(f"stop_active:{r}:{k}" for r in rules for k in ("review", "flag"))):
             if led.get_flag(name):
                 out.items.append(Item(f"{_and(rules)}: suspended, sells only." if name == "suspended" else
@@ -460,12 +509,23 @@ def _stock(look: Look, morning: bool = False) -> Part:
     return out
 
 
-SHORT = {"check:mismatch": "{who}'s decision of {day} did not match a replay, so that day does not count as clean."}
+def _finished(out: Part, look: Look, names: list[str], led) -> None:
+    """Whether the stock or the options bot decided in the session and booked its close. One without its close is not
+    asked about its decision: the close tells that too."""
+    if led.phase_status(look.session, "CLOSE_BOOK") != "DONE":
+        _unfinished(out, look, names)
+    elif led.phase_status(look.session, "DECIDE") != "DONE":
+        out.missed += names
+        out.items.append(Item(SHORT["skip:DECIDE"].format(who=_and(names), day=day_words(look.session))))
 
 
-def _told_once(alerts: list[dict], look: Look, who: str) -> list[Item]:
+SHORT = {"check:mismatch": "{who}'s decision of {day} did not match a replay, so that day does not count as clean.",
+         "skip:DECIDE": "{who}: no decision on {day}, so everything was kept."}
+
+
+def _told_once(alerts: list[dict], look: Look, names: list[str]) -> list[Item]:
     """The bot's own warnings since the owner was last told anything."""
-    out = []
+    out, who = [], _and(names)
     for a in sorted(alerts, key=lambda a: (a["at"], a["session"], a["cause"])):
         if a["severity"] == "INFO" or not look.told < _utc(a["at"]) <= look.at:
             continue
@@ -474,7 +534,7 @@ def _told_once(alerts: list[dict], look: Look, who: str) -> list[Item]:
         else:
             title = _dates(re.sub(r"^(Stock|Options) bot \[[A-Z]+\]: ", "", a["title"]))
             why = str(a["body"] or "").split("\n")[0].split(". ")[0].rstrip(".")
-            text = title if title.startswith(tuple(who.split(" and "))) else f"{who}: {title}"
+            text = title if title.startswith(tuple(names)) else f"{who}: {title}"
             text += f": {_dates(why)}." if a["cause"].startswith("fail_closed") and len(why) <= 120 else "."
         out.append(Item(text, a["severity"], owner=a["cause"].startswith(("suspend:", "stop:review", "stop:retire",
                                                                            "stop:suspend", "retire:"))))
@@ -519,14 +579,10 @@ def _options(look: Look, morning: bool = False) -> Part:
                 continue
             if marks and marks[-1]["session"] == S:
                 out.did.append(f"{card}: {_put_story(led.events(card), S, row.holds)}")
-            status = {p: led.phase_status(session, p) for p in ("DECIDE", "CLOSE_BOOK")}
-            if status["CLOSE_BOOK"] != "DONE":
-                out.items += _late(look, card)
-            if status["CLOSE_BOOK"] != "DONE" or status["DECIDE"] != "DONE":
-                out.missed.append(card)
         if not morning:
-            out.did += _early_exits(led.events(session=session), led)
-        out.items += _told_once(led.alerts(), look, " and ".join(cards))
+            _finished(out, look, cards, led)
+        out.did += _early_exits(led, look, session)
+        out.items += _told_once(led.alerts(), look, cards)
         for name, since in led.flags().items():
             kind, _, rest = name.partition(":")
             if since and kind in ("suspended", "kill", "config", "fingerprint", "nofit"):
@@ -564,19 +620,22 @@ def _put_story(events: list[dict], S: str, holds: str) -> str:
     return ("; ".join(said) if said else f"no trade; {'in cash' if holds == 'cash' else f'keeps its {holds}'}") + "."
 
 
-def _early_exits(today: list[dict], led) -> list[str]:
+def _early_exits(led, look: Look, until) -> list[str]:
     """A copy of a card with the owner's own exits (take the profit at half the credit, stop at twice it) that bought
-    its put back early. Its card's book holds to the last day, so nothing else says so."""
+    its put back early, in a session up to `until` whose close no message has covered yet. Its card's book holds to the
+    last day, so nothing else says so."""
     out = []
-    for e in today:
+    for e in led.events():
         step = e["data"].get("step")
-        if e["kind"] != "buy" or step not in ("take_profit", "stop"):
+        if e["kind"] != "buy" or step not in ("take_profit", "stop") or e["session"] > _iso(until) or \
+                _utc(cal.session_close(e["session"])) < look.told:
             continue
         past = led.events(e["book"])
         got = _credit(past, e["data"]["symbol"], len(past))
         paid = -float(e["cash"])
-        out.append(f"Your exit rule {'took its profit' if step == 'take_profit' else 'stopped its loss'} early on the copy "
-                   f"of {e['book'].split('.')[0]}: bought back for {dollars(paid)}"
+        on = "" if e["session"] == _iso(look.session) else f" on {day_words(e['session'])}"
+        did = "took its profit" if step == "take_profit" else "stopped its loss"
+        out.append(f"Your exit rule {did} early{on} on the copy of {e['book'].split('.')[0]}: bought back for {dollars(paid)}"
                    + (f", sold for {dollars(got)} ({dollars(got - paid, signed=True)})." if got is not None else "."))
     return out
 
@@ -591,18 +650,18 @@ def _stack(look: Look, morning: bool = False) -> Part:
     from ..stackbot.ledger import Ledger
     out = Part()
     path = look.paths.var / "stackbot" / "state.db"
-    if not path.exists():
-        return out
     st = _stack_status(look)
     state = (st.get("config") or {}).get("state")
     if state in ("absent", "off"):
-        return Part(did=["Stack 2 is stopped: config/stackbot.yaml is not there or says so."])
+        return Part(did=["Stack 2 is stopped: config/stackbot.yaml is not there or says so."]) if path.exists() else out
     if state == "error":
-        return Part(rows=[Row("Stack")], missed=["Stack"], items=[Item("Stack 2: its settings file cannot be read.", "ERROR")])
+        return _stack_lost("its settings file (config/stackbot.yaml) cannot be read")
     session = cal.previous_session(look.session) if morning else look.session
     S = _iso(session)
-    if st.get("start") and S < st["start"]:
+    if st.get("not_started") or (st.get("start") and S < st["start"]):
         return out
+    if not path.exists():
+        return _stack_lost("its records (var/stackbot/state.db) are gone")
     led = Ledger(path, readonly=True)
     try:
         marks, coin = ([m for m in led.marks(book) if m["session"] <= S] for book in ("stack", "control"))
@@ -612,11 +671,18 @@ def _stack(look: Look, morning: bool = False) -> Part:
         row.holds = f"{marks[-1]['n_long']} long, {marks[-1]['n_short']} short" if marks else "nothing yet"
         out.rows.append(row)
         changed = len(led.fills(session, "stack"))
+        incidents = led.incidents()
     finally:
         led.close()
-    booked = st.get("booked") if st.get("due") == S else None
+    booked, first = (st.get(k) if st.get("due") == S else None for k in ("booked", "first_run_line"))
     told = morning and look.told >= _utc(cal.session_close(session))          # the evening message had its warnings
-    if booked:
+    if booked or first:
+        out.items += _failed_runs(incidents, look)
+    if first:                                # its first day: it decided, and has nothing to book yet
+        out.did += [] if morning else [f"Stack 2: made its first decision; it buys at {_naive(first['next']):%A}'s open."]
+        out.ahead += ["Stack 2 makes its first purchases at the open"] if morning else []
+        out.items += [Item(f"Stack 2: {_dates(first['error'])}.", "ERROR")] if first.get("error") and not told else []
+    elif booked:
         if not morning:
             did = [f"changed {changed} holdings at the open"] if changed else []
             if booked.get("rebalance"):
@@ -627,7 +693,7 @@ def _stack(look: Look, morning: bool = False) -> Part:
                 out.did.append(f"Stack 2: {'; '.join(did)}.")
         elif booked.get("rebalance") and _naive(booked["next"]) == _naive(look.session):
             out.ahead.append("Stack 2 changes its holdings at the open")
-        if booked.get("error"):
+        if booked.get("error") and not told:
             out.missed.append("Stack")
             out.items.append(Item(f"Stack 2: {_dates(booked['error'])}.", "ERROR"))
         out.items += [Item(f"Stack 2: {_dates(w)}.", owner="review is due" in w) for w in booked.get("warnings") or []
@@ -635,48 +701,133 @@ def _stack(look: Look, morning: bool = False) -> Part:
     elif morning:
         out.items += _not_booked(look, "Stack 2")
     else:
-        out.missed.append("Stack")
-        why = st.get("due_error") if st.get("due") == S else None
-        out.items += [Item(f"Stack 2: {_dates(why)}.", "ERROR")] if why else _late(look, "Stack 2")
+        _unfinished(out, look, ["Stack"], "Stack 2", st.get("due_error") if st.get("due") == S else None)
+    return out
+
+
+def _stack_lost(why: str) -> Part:
+    return Part(rows=[Row("Stack")], missed=["Stack"], items=[Item(f"Stack 2: {why}.", "ERROR", owner=True)])
+
+
+FAILED_RUNS = {"runner:error": "a run failed", "runner:died": "a run died", "runner:killed": "a run hung and was ended",
+               "runner:over_budget": "a run took too long and was ended"}
+
+
+def _failed_runs(incidents: list[dict], look: Look) -> list[Item]:
+    """The stack bot sends no message of its own: a run that failed after the day was booked stands in its ledger only."""
+    out = []
+    for x in incidents:
+        if x["cause"] in FAILED_RUNS and look.told < _utc(x["at"]) <= look.at:
+            why = (json.loads(x["detail"] or "{}") or {}).get("error")
+            out.append(Item(f"Stack 2: {FAILED_RUNS[x['cause']]} on {day_words(x['at'])}"
+                            + (f" ({_dates(str(why)[:120])})." if why else ".")))
     return out
 
 
 # --------------------------------------------------------------------------------------------- the machine
-def _machine(look: Look) -> list[Item]:
-    """What the check-ins look at besides the bots. Only for a message about now."""
-    if not look.live:
-        return []
+def _checked(what: str, look_at, look: Look) -> list[Item]:
+    """One look at the lab itself. One that fails is told, and hides none of the others."""
+    try:
+        return look_at(look)
+    except Exception as exc:  # noqa: BLE001 - the message must go out
+        return [Item(f"The lab's {what} could not be checked ({type(exc).__name__}).", "ERROR", owner=True)]
+
+
+def _kill_switch(look: Look) -> list[Item]:
+    return [Item("The kill switch is on: nothing new is bought until you turn it off (`qlab unkill`).", owner=True,
+                 stops=True)] if look.paths.kill_file.exists() else []
+
+
+def _rule_code(look: Look) -> list[Item]:
+    from ..research import promote
+    changed = {_short(i) for i, state in promote.frozen_report(look.paths.config_dir / "bots.yaml").items()
+               if state == "CHANGED"}
+    return [Item(f"The rule code of {_and(sorted(changed))} changed after it was promoted.", "ERROR", owner=True)] \
+        if changed else []
+
+
+def _scheduler(look: Look) -> list[Item]:
+    from ..live import cli_live
+    return [Item("The lab's scheduler is not loaded: no bot runs until `ops/install.sh --yes`.", "ERROR", owner=True)] \
+        if "not" in cli_live._scheduler_line().lower() else []
+
+
+def _stored_prices(look: Look) -> list[Item]:
     from ..live import cli_live
     from ..live.settings import load
-    from ..research import promote
-    out = []
-    if look.paths.kill_file.exists():
-        out.append(Item("The kill switch is on: nothing new is bought until you turn it off (`qlab unkill`).", owner=True))
-    changed = [i.split("_")[0].upper() for i, s in promote.frozen_report(look.paths.config_dir / "bots.yaml").items()
-               if s == "CHANGED"]
-    if changed:
-        out.append(Item(f"The rule code of {_and(sorted(set(changed)))} changed after it was promoted.", "ERROR", owner=True))
-    scheduler = cli_live._scheduler_line()
-    if "not" in scheduler.lower():
-        out.append(Item("The lab's scheduler is not loaded: no bot runs until `ops/install.sh --yes`.", "ERROR", owner=True))
-    _, expected = cli_live._calendar_lines(look.at, load(look.paths).system["schedule"])
-    prices = cli_live._data_line(load(look.paths), expected)
-    if "(current)" not in prices:
-        out.append(Item("The stored prices are not whole: " + _dates(prices.split(":", 1)[1].strip()) + ".", "ERROR"))
+    settings = load(look.paths)
+    _, expected = cli_live._calendar_lines(look.at, settings.system["schedule"])
+    line = cli_live._data_line(settings, expected)
+    return [] if "(current)" in line else \
+        [Item("The stored prices are not whole: " + _dates(line.split(":", 1)[1].strip()) + ".", "ERROR")]
+
+
+def _disk(look: Look) -> list[Item]:
     free = shutil.disk_usage(look.paths.root).free / 1e9
-    if free < MIN_FREE_GB:
-        out.append(Item(f"The disk has {free:.1f} GB free; the lab needs {MIN_FREE_GB:.0f}.", owner=True))
-    return out
+    return [Item(f"The disk has {free:.1f} GB free; the lab needs {MIN_FREE_GB:.0f}.", owner=True)] \
+        if free < MIN_FREE_GB else []
+
+
+def _backup(look: Look) -> list[Item]:
+    """The nightly backup warns on the night it fails; one that never runs warns nobody. It writes a line for each run."""
+    log = look.paths.logs / "backup.log"
+    whole = re.findall(r"^(\d{4}-\d\d-\d\dT\S+) OK ", log.read_text(encoding="utf-8", errors="replace"), re.M) \
+        if log.exists() else []
+    if whole and _utc(look.at) - _utc(whole[-1]) <= BACKUP_AGE:
+        return []
+    return [Item(f"The last complete backup is from {day_words(whole[-1][:10])}." if whole else
+                 "No complete backup is on record.")]
+
+
+def _unsent(look: Look) -> list[Item]:
+    """Messages Discord did not take. The tick offers them again on every run, and gives them up after two days."""
+    path, waiting = look.paths.logs / "unsent.jsonl", []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []:
+        try:
+            waiting.append(_utc(json.loads(line)["first_tried"]))
+        except (ValueError, KeyError, TypeError):
+            continue
+    n = sum(_utc(look.at) - t > UNSENT_AGE for t in waiting)
+    return [Item(f"Discord has not taken {n} earlier message{'' if n == 1 else 's'} (var/logs/unsent.jsonl).")] if n else []
+
+
+def _price_check_runs(look: Look) -> list[Item]:
+    """The nightly comparison counts its own failures; a night that leaves no record at all is seen here only."""
+    nights = _price_checks(look)
+    age = _utc(look.at) - _utc(nights[-1]["at"]) if nights else None
+    if age is not None and age <= PRICE_CHECK_AGE:
+        return []
+    return [Item("The nightly comparison with the second price source has "
+                 + (f"not run for {age.days} days." if nights else "never run."))]
+
+
+def _notes(look: Look) -> list[Item]:
+    """Without its own notes a message does not know what was told before, nor the next one whether it was sent."""
+    if notes_file(look.paths).exists():
+        notes_file(look.paths).read_bytes()
+    return []
+
+
+HEALTH = (("kill switch", _kill_switch), ("rule code", _rule_code), ("scheduler", _scheduler),
+          ("stored prices", _stored_prices), ("disk", _disk), ("backup", _backup), ("list of unsent messages", _unsent),
+          ("second price source", _price_check_runs), ("notes", _notes))
+
+
+def _machine(look: Look) -> list[Item]:
+    """What the check-ins look at besides the bots. Only for a message about now."""
+    return [i for what, look_at in HEALTH for i in _checked(what, look_at, look)] if look.live else []
+
+
+def _price_checks(look: Look) -> list[dict]:
+    return [r for r in price_check.records(look.paths.reports / "ops" / price_check.FILE) if _utc(r["at"]) <= _utc(look.at)]
 
 
 def _price_sources(look: Look) -> list[Item]:
-    """What the nightly comparison with the second price source found since the last message, and whether it still runs."""
-    nights = [r for r in price_check.records(look.paths.reports / "ops" / price_check.FILE) if _utc(r["at"]) <= _utc(look.at)]
+    """What the nightly comparison with the second price source found since the last message, and whether it still works."""
+    nights = _price_checks(look)
     out = [Item(t) for r in nights if _utc(r["at"]) > look.told for t in price_check.words(r.get("new", []))]
-    lost = price_check.lost(nights)
-    if lost >= price_check.NIGHTS_LOST:
-        out.append(Item(f"The fund prices have not been compared with the second source for {lost} nights."))
-    return out
+    return out + [Item(f"{what} have not been compared with the second source for {n} nights.")
+                  for what, n in price_check.silent(nights).items()]
 
 
 # --------------------------------------------------------------------------------------------- the two messages
@@ -685,18 +836,25 @@ def notes_file(paths: Paths) -> Path:
 
 
 def recorded(paths: Paths) -> list[tuple[pd.Timestamp, str]]:
-    """When each morning and evening message was recorded: [(UTC time, kind)], oldest first."""
-    path = notes_file(paths)
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
-    return sorted((_utc(t), kind) for t, kind in re.findall(r"^## (\S+) (morning|evening) \[", text, re.M))
+    """When each morning and evening message was recorded: [(UTC time, kind)], oldest first. A heading without a real
+    time (one written by hand) is no message. Notes nobody can read hold none (the message says so: `_notes`)."""
+    path, out = notes_file(paths), []
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+    except OSError:
+        text = ""
+    for t, kind in re.findall(r"^## (\S+) (morning|evening) \[", text, re.M):
+        with contextlib.suppress(ValueError):
+            out.append((_utc(pd.Timestamp(datetime.fromisoformat(t))), kind))
+    return sorted(out)
 
 
 def _look(paths: Paths, session, now, kind: str, frame) -> Look:
     session, now = _naive(session), _ny(now)
     today = now.tz_localize(None).normalize()
-    if kind == "evening":
+    if kind == "evening":                    # about now until the next close, however late it comes
         cut = cal.session_close(session)
-        live = session == (today if cal.is_session(today) and now >= cut else cal.previous_session(today))
+        live = session == latest_close(now)
         at = now if live else cut + pd.Timedelta(hours=3)
     else:
         cut = pd.Timestamp(session).tz_localize(NY)
@@ -715,6 +873,8 @@ FAMILIES = (("the fund bots", "Funds", _fund_names, _fund), ("the stock bot", "S
 def _gather(look: Look, morning: bool) -> Part:
     """Every family's part. A family that cannot be read keeps its rows, with question marks, and the message says so."""
     out = Part()
+    if look.market.trouble:
+        out.items.append(Item(f"SPY's stored prices could not be read ({look.market.trouble}).", "ERROR", owner=True))
     for words, short, names, build in FAMILIES:
         try:
             part = build(look, morning)
@@ -723,14 +883,11 @@ def _gather(look: Look, morning: bool) -> Part:
                 who = names(look.paths) or [short]
             except Exception:  # noqa: BLE001 - not even its settings can be read
                 who = [short]
-            part = Part([Row(n) for n in who], items=[Item(f"The records of {words} could not be read "
-                                                           f"({type(exc).__name__}).", "ERROR")], missed=who)
-        for f in ("rows", "did", "ahead", "items", "missed"):
+            lost = Item(f"The records of {words} could not be read ({type(exc).__name__}).", "ERROR", owner=True)
+            part = Part([Row(n) for n in who], items=[lost], missed=list(who))
+        for f in ("rows", "did", "ahead", "items", "missed", "running"):
             getattr(out, f).extend(getattr(part, f))
-    try:
-        out.items += _price_sources(look) + _machine(look)
-    except Exception as exc:  # noqa: BLE001
-        out.items.append(Item(f"The lab's own health could not be checked ({type(exc).__name__}).", "ERROR"))
+    out.items += _checked("record of the price check", _price_sources, look) + _machine(look)
     return out
 
 
@@ -739,9 +896,9 @@ def _level(items: list[Item]) -> str:
 
 
 def _closing(items: list[Item]) -> list[str]:
-    """What went wrong, once each; then whether anything needs the owner."""
+    """What went wrong, once each and the worst first; then whether anything needs the owner."""
     seen: dict[str, Item] = {}
-    for i in items:
+    for i in sorted(items, key=lambda i: -LEVELS.index(i.level)):
         seen.setdefault(i.text, i)
     items = list(seen.values())
     wrong, mine = [i.text for i in items if not i.owner], [i.text for i in items if i.owner]
@@ -756,15 +913,18 @@ def _closing(items: list[Item]) -> list[str]:
 
 
 def table(rows: list[Row], market_today: float | None) -> str:
-    """At most 30 characters wide, so that a phone does not wrap it."""
-    out = [f"{'':5}{'':6}{'So':>6}{'Must':>6}{'':6}".rstrip(), f"{'':5}{'Today':>6}{'far':>6}{'beat':>6}{'SPY':>6}"]
-    out += [f"{r.name:5}{pct(r.today):>6}{pct(r.so_far):>6}{pct(r.rival):>6}{pct(r.market):>6}" for r in rows]
-    return "\n".join([*out, f"{'SPY':5}{pct(market_today):>6}"])
+    """At most 30 characters wide with names of up to five letters, so that a phone does not wrap it. A longer name is
+    cut to eight, and the columns move with it."""
+    w = min(8, max([5, *(len(r.name) for r in rows)]))
+    out = [f"{'':{w}}{'':6}{'So':>6}{'Must':>6}{'':6}".rstrip(), f"{'':{w}}{'Today':>6}{'far':>6}{'beat':>6}{'SPY':>6}"]
+    out += [f"{r.name[:8]:{w}}{pct(r.today):>6}{pct(r.so_far):>6}{pct(r.rival):>6}{pct(r.market):>6}" for r in rows]
+    return "\n".join([*out, f"{'SPY':{w}}{pct(market_today):>6}"])
 
 
 def _standing(rows: list[Row]) -> str:
+    """Who leads the account it must beat, by the figures as the table shows them."""
     known = [r for r in rows if r.so_far is not None and r.rival is not None]
-    ahead = [r.name for r in known if r.so_far > r.rival]
+    ahead = [r.name for r in known if round(100.0 * r.so_far, 1) > round(100.0 * r.rival, 1)]
     if not known:
         return "Too early for a comparison."
     who = "None" if not ahead else "All" if len(ahead) == len(known) else f"Only {_and(ahead)}" if len(ahead) == 1 else _and(ahead)
@@ -780,13 +940,15 @@ def evening(paths: Paths | None = None, session=None, now=None, spy: pd.DataFram
     look = _look(paths, session, now, "evening", spy)
     p = _gather(look, morning=False)
     moved = look.market.day(session)
-    missed = {m for m in p.missed}
+    missed = set(p.missed)
     ran = _count(sum(1 for r in p.rows if r.name not in missed), len(p.rows))
     short = " (short day)" if cal.is_early_close(session) else ""
-    title = f"{day_words(session, True)}{short}: {ran}, SPY {pct(moved)}%"
+    title = f"{day_words(session, True)}{short}: {ran}, " + (f"SPY {pct(moved)}%" if moved is not None else
+                                                            "SPY's close is missing")
+    still = [f"Still working on the close: {_and(p.running)}."] if p.running else []
     body = ["```\n" + table(p.rows, moved) + "\n```\nPercent, after costs. SPY is the market over the same days.\n"
-            + _standing(p.rows), "\n".join(p.did), "\n".join(_closing(p.items))]
-    return Message(_level(p.items), title, "\n\n".join(x for x in body if x))
+            + _standing(p.rows), "\n".join([*p.did, *still]), "\n".join(_closing(p.items))]
+    return Message(_level(p.items), title, "\n\n".join(x for x in body if x), look.at, p.running)
 
 
 def morning(paths: Paths | None = None, session=None, now=None, spy: pd.DataFrame | None = None) -> Message:
@@ -796,7 +958,7 @@ def morning(paths: Paths | None = None, session=None, now=None, spy: pd.DataFram
     session = _naive(session) if session is not None else _naive(now)
     look = _look(paths, session, now, "morning", spy)
     p = _gather(look, morning=True)
-    ready = _level(p.items) in ("INFO", "WARNING")
+    ready = _level(p.items) in ("INFO", "WARNING") and not any(i.stops for i in p.items)
     until = f"{cal.session_close(session):%H:%M}"
     short = f" (short day, to {until} New York)" if cal.is_early_close(session) else ""
     title = f"{day_words(session, True)}{short}: {'ready for the open' if ready else 'NOT ready for the open'}"
@@ -805,8 +967,8 @@ def morning(paths: Paths | None = None, session=None, now=None, spy: pd.DataFram
     lines = [f"{r.name:6}{r.holds or '?'}" for r in p.rows]
     lines.append(f"{'SPY':6}" + (f"{close:,.2f} on {day_words(before)}" if close is not None else "?"))
     body = ["Each bot now, on paper:\n```\n" + "\n".join(lines) + "\n```", "Today: " + "; ".join(p.ahead) + "." if p.ahead else "",
-            "\n".join(_closing(p.items))]
-    return Message(_level(p.items), title, "\n\n".join(x for x in body if x))
+            "\n".join(p.did), "\n".join(_closing(p.items))]
+    return Message(_level(p.items), title, "\n\n".join(x for x in body if x), look.at)
 
 
 def latest_close(now) -> pd.Timestamp:
@@ -832,8 +994,8 @@ def not_now(kind: str, paths: Paths, now, again: bool = False) -> str | None:
         from_ = pd.Timestamp(today).tz_localize(NY)
         if not cal.is_session(today):
             return f"The market is closed today; the next session is {day_words(cal.next_session(today), True)}."
-        if now >= cal.session_close(today):
-            return "Today's session is over: the evening message covers it."
+        if now >= cal.session_open(today):
+            return "The market has opened: the evening message covers today."
     sent = [t for t, k in recorded(paths) if k == kind and _utc(from_) <= t]
     if sent and not again:
         closed = "" if cal.is_session(today) else "The market is closed today. "
@@ -843,13 +1005,52 @@ def not_now(kind: str, paths: Paths, now, again: bool = False) -> str | None:
 
 
 def record(kind: str, m: Message, paths: Paths, notifier=None) -> dict:
-    """Append the message to reports/ops/notes.md, then send it. The note is kept whatever happens to the sending."""
-    path = notes_file(paths)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).isoformat(timespec="minutes")
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(f"\n## {stamp} {kind} [{m.level}] (PAPER)\n\n{m.title}\n\n{m.text}\n")
+    """Append the message to reports/ops/notes.md, then send it. Neither stops the other: a note that cannot be written
+    is `unnoted` in what comes back. The heading has the moment the records were read, so that a warning raised while
+    the message was made belongs to the next one."""
+    unnoted, path = None, notes_file(paths)
+    stamp = _utc(m.at if m.at is not None else pd.Timestamp.now(tz="UTC")).isoformat(timespec="seconds")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(f"\n## {stamp} {kind} [{m.level}] (PAPER)\n\n{m.title}\n\n{m.text}\n")
+    except OSError as exc:
+        unnoted = type(exc).__name__
     if notifier is None:
         from ..notify.discord import Notifier
         notifier = Notifier(paths.ensure())
-    return notifier.send(m.level, m.title, m.text)
+    return {**notifier.send(m.level, m.title, m.text), "unnoted": unnoted}
+
+
+@contextlib.contextmanager
+def _alone(paths: Paths):
+    """One sending at a time: a second one waits, and then finds the first one's note."""
+    paths.var.mkdir(parents=True, exist_ok=True)
+    with (paths.var / "brief.lock").open("w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        yield
+
+
+def send(kind: str, paths: Paths, now=None, again: bool = False, notifier=None) -> tuple[int, str]:
+    """Make, record and send the session's message, once. Returns the exit code and what to print: 0 when it was sent,
+    or when there is nothing to send now; 1 when Discord or the notes did not get it."""
+    now = _ny(now) if now is not None else pd.Timestamp.now(tz=NY)
+    with _alone(paths):
+        why = not_now(kind, paths, now, again)
+        if why:
+            return 0, why
+        m = {"evening": evening, "morning": morning}[kind](paths, None, now)
+        if m.running and not again:
+            return 0, (f"Not sent yet: {_and(m.running)} may still be working on the close. Run this again in five "
+                       f"minutes; from {cal.session_close(latest_close(now)) + LATE_AFTER:%H:%M} New York time it is sent "
+                       "as it stands.")
+        res = record(kind, m, paths, notifier)
+    if res["delivered"]:
+        how = "sent to Discord"
+    elif res["kept"]:
+        how = "Discord did not take it yet: the tick offers it again every two minutes"
+    else:
+        how = f"NOT sent: {'Discord refused it, HTTP ' + str(res['status']) if res['attempts'] else 'no Discord address'}"
+    if res["unnoted"]:
+        how += f"; NOT recorded in {notes_file(paths).name} ({res['unnoted']}), so a second run would send it again"
+    return int("NOT" in how), f"[{m.level}] {m.title}\n\n{m.text}\n\n({how})"
