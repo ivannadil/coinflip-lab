@@ -36,3 +36,18 @@ and the card wins over both.
    - The bot (the tick hook and `qlab/stackbot`) merges only on Monday 2026-12-14 after 14:30 Pacific (after D09's
      first paper CHECK), or on Tuesday 2026-12-15 between 06:45 and 12:00 Pacific. Either way, only when no bot lock
      is held and no tick is running.
+8. **Prices that are not there (2026-12-25, the owner's yes).** The full review of 2026-12-24 found that the bot looked
+   for its signal funds on the decision day only, said "restated" for changes far below a cent, and was in no backup.
+   The owner's words: "Let the stack bot refuse to decide when an earlier day's price is missing, speak up when a price
+   disappears, and stop saying "restated" over less than a cent", with "No changes to gates, thresholds or what any bot
+   buys or sells, except that the stack bot may refuse to decide when prices are missing". So:
+   - **Refuse.** 7.5 (e) also covers the days before the decision day that the day's rules read: the closes of the 15
+     signal funds over 252 sessions for the monthly sleeves; SPY over the same stretch, the nine sector funds at the
+     week-end before and their volumes over 26 weeks for N2. A missing volume fails N2 only. More than 2% of the listed
+     stocks without a bar on an earlier session of the stretch counts as missing too, the limit 7.5 (b) sets for the day
+     itself. The waiting times are those of the day's own inputs. Nothing the rules do not read refuses anything.
+   - **Speak up.** A WARNING on the line until the price is back; for a single stock's bar, on one evening. Item 6's "No
+     Discord alert" stands.
+   - **"restated"** (13.1) is said from $0.01 on a book's equity. The ledger still keeps every restatement above 1e-9,
+     and one that cannot be explained is an ERROR whatever its size.
+   - **Backups** (item 6): done, `docs/BACKUPS.md`.

@@ -43,6 +43,8 @@ REASONS = {
     "NO_DECISION_STORED_FUND": "no decision (the stored file of {fund} has no row for {d})",
     "NO_DECISION_SHARE_BASIS": "no decision for N2: the stored volume of {fund} is not shown to be on one share basis "
                                "across its split of {split}",
+    "NO_DECISION_EARLIER": "no decision ({what})",
+    "NO_DECISION_VOLUME": "no decision for N2 ({what})",
     "LATE": "{d} was booked after the open of {n}",
     "CONFIG": "config/stackbot.yaml could not be read ({error})",
     "PATH": "self-check: the {book} book's equity does not follow its accepted path",
@@ -58,6 +60,54 @@ def _short(text) -> str:
 
 def reason(name: str, **kw) -> str:
     return REASONS[name].format(**{("HH_MM" if k == "HH:MM" else k): v for k, v in kw.items()})
+
+
+def _and(names) -> str:
+    names = [str(n) for n in names]
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _days(days) -> str:
+    """"2026-12-14"; "2026-12-14 and 2026-12-15"; "2026-12-14 and 2 more days"."""
+    days = sorted(set(days))
+    return _and(days) if len(days) <= 2 else f"{days[0]} and {len(days) - 1} more days"
+
+
+def missing(what: str, gaps: dict, many: str) -> str | None:
+    """Which prices (or volumes) are missing, in a few words, from {name: [days]}; None when none is:
+    "missing price: XLK on 2026-12-16"; "missing prices: 13 funds on 2026-12-22 (GLD, HYG, IEF and 10 more)"."""
+    gaps = {k: v for k, v in (gaps or {}).items() if v}
+    if not gaps:
+        return None
+    names = sorted(gaps)
+    days = _days(d for v in gaps.values() for d in v)
+    one = len(names) == 1 and len(gaps[names[0]]) == 1
+    who = f"{_and(names)} on {days}" if len(names) <= 2 else \
+        f"{len(names)} {many} on {days} ({_and(names if len(names) <= 4 else [*names[:3], f'{len(names) - 3} more'])})"
+    return f"missing {what}{'' if one else 's'}: {who}"
+
+
+def thin(days: dict) -> str | None:
+    """The same for {day: (stocks without a bar, stocks wanted)}: "missing prices: 6 of 200 stocks on 2026-12-18"."""
+    if not days:
+        return None
+    first = min(days)
+    n, m = days[first]
+    more = f" and {len(days) - 1} more day{'s' if len(days) > 2 else ''}" if len(days) > 1 else ""
+    return f"missing prices: {n} of {m} stocks on {first}{more}"
+
+
+def unread(days) -> str | None:
+    return f"the stored day{'s' if len(days) > 1 else ''} {_days(days)} could not be read" if days else None
+
+
+def joined(*texts) -> str | None:
+    return " and ".join(x for x in texts if x) or None
+
+
+def failed(hhmm: str, day: str, what: str | None = None) -> str:
+    """A decision that failed on incomplete inputs; `what` names a price missing on an earlier day."""
+    return reason("FAILED", HH_MM=hhmm, d=day) + (f" ({what})" if what else "")
 
 
 def pct(x: float, decimals: int) -> str:
@@ -216,7 +266,8 @@ def status_text(st: dict) -> str:
     lines.append(f"data: {dd.get('session', '-')}: {dd.get('keys_with_bar', '-')} of {dd.get('keys_wanted', '-')} stocks "
                  f"with a bar; signal funds {dd.get('funds', '-')} of 15; ^IRX to {dd.get('irx_last', '-')}; lists to "
                  f"{dd.get('lists_to', '-')} (own copy from {dd.get('own_from', '-')}); vendor check "
-                 f"{dd.get('vendor', '-')}; revisions {dd.get('revisions', 0)} (last {dd.get('revision_last', '-')})")
+                 f"{dd.get('vendor', '-')}; revisions {dd.get('revisions', 0)} (last {dd.get('revision_last', '-')}); "
+                 f"{dd.get('missing') or 'no price missing'}")
     kl = st.get("kill") or {}
     if kl.get("set"):
         lines.append(f"kill levels: drawdown {100 * kl.get('drawdown', 0.0):.1f}% (95% level {100 * kl['p95']:.1f}%, 99% "
@@ -228,7 +279,7 @@ def status_text(st: dict) -> str:
     if rs:
         r = rs[-1]
         lines.append(f"restatements: {len(rs)} (latest: {r['found']} {r['book']} {r['cause']} "
-                     f"{100 * r['adjustment']:+.6f}%)")
+                     f"{100 * r['adjustment']:+.6f}%); the line says it from one cent up")
     else:
         lines.append("restatements: none")
     cd = st.get("control_draws") or {}

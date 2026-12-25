@@ -159,7 +159,7 @@ passes. Nothing is pushed. Weekly usage after that night: about half of the Fabl
 | Stock gates (option A, 2026-12-04): a stock G1 and G5 (`gates.pre_lockbox_stocks`), every other gate as for funds; a stock card is never promoted without a passed ranks 201-400 replication look | working | 254 tests written from the spec alone (55 planted faults, all caught); a mutation pass on the code (72 faults, 69 caught, then tests for the other 3); an independent review (`research/audits/stock-gates-review.md`, no blockers) |
 | The counted runner for stock cards (`qlab research run H0xx` hands a stock card to `qlab/research/stock_runner.py`) | working | first used on H037 (2026-12-04); refuses an uncommitted card, code, tracked file or data file, and a new or empty ledger |
 | Stock gate calibration (`qlab noise-test --stocks`) | passing | 1 of 200 no-edge stock rules passed G1 to G5 and G8 (0.5%; limit 5%), 2026-12-04 (`research/reports/noise_test_stocks.md`) |
-| Daily backups of the three ledgers (and the options bot's, from 2026-12-05, optional until it exists) at 21:30, 14 days kept, in ~/coinflip-lab-backups and the Desktop folder (docs/BACKUPS.md); added 2026-12-04 on the owner's yes | installed | see `docs/BACKUPS.md` |
+| Daily backups of the three ledgers (and the options bot's, the stock bot's paper book and, from 2026-12-25, Stack 2's records and both bots' stored inputs) at 21:30, 14 days kept, in ~/coinflip-lab-backups and the Desktop folder (docs/BACKUPS.md); added 2026-12-04 on the owner's yes | installed | one restore tried on 2026-12-25: the same totals |
 | The options bot (`qlab/optionsbot/`, `config/optionsbot.yaml`, `docs/OPTIONS-BOT.md`): cards O01 and O02, two baselines, eight neighbours, a delta-matched control each; its own process started by the fund tick; shadow only, UNPROVEN; merged 2026-12-05 00:53 Pacific, first session 2026-12-07 | installed, not yet run on a session | 666 tests (521 written blind from the SPEC, 110 of 112 planted faults caught); an independent review (`research/audits/options-bot-review.md`, no blockers, its fixes made); a first live read of the chain (`research/drafts/options-1/FIRST-READ.md`); the first tick after the merge exited 0 and the bot's first run found nothing due |
 | The data fence (`qlab/data/minute.py`) also admits Alpaca's options chain, option snapshots and option trades (market data only, OCC symbols checked), on the owner's yes of 2026-12-04 | working | a test proves every trading path and host still refused |
 | Paper simulator, risk manager, tick, reports, dashboard, Discord sender | working | 100 tests; 10-session replay with the real bot list, 40 of 40 phases, all decisions matched on final data (re-run 2026-11-21 after the report change) |
@@ -804,8 +804,9 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
       read the files). CRSP through Berkeley's WRDS is free but academic-only, and AI use needs written approval first.
 00h. **The stack bot (new, 2026-12-14).** Shadow, UNPROVEN, paper only; first run after the close of Tuesday 12-15.
     - Nothing to do for it to run. To stop it, move `config/stackbot.yaml` aside (`docs/STACK-BOT.md` section 10).
-    - Optional: its ledger (`var/stackbot/state.db`) is not in the nightly backup yet. Adding it is a small change to
-      the backup and needs your yes.
+    - ~~Optional: its ledger is not in the nightly backup yet~~ Done on your yes (2026-12-25), with one restore tried
+      (`docs/BACKUPS.md`). The same day: it refuses to decide when a price its rules read on an earlier day is missing,
+      warns when a price disappears, and says "restated" from one cent up.
     - Paper status, like D09 (`research/drafts/stack-2/BOT-SPEC.md` section 20): ten clean sessions in a row that
       include a month-end decision (about mid-January at the earliest), a paper-stage build with opening-auction and
       short orders, and your yes. An Alpaca mirror would need its own paper account of roughly $1M to $5M.
@@ -895,8 +896,8 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
     inputs (`var/optionsbot/inputs/2026-12-07.json.gz`): how late Alpaca's free quotes are (if every book failed closed
     as "older than 20 minutes", say so; never change the rule quietly), the spreads at 15:45, the fill check. Follow-ups
     from its review: the stock bot's own corporate-actions read (`qlab/stockbot/feed.py`) may filter on the payment
-    date (D09 does not read ex-date flags, so its decisions are unaffected); and the options bot's stored quotes
-    (`var/optionsbot/inputs/`) are not in the nightly backup yet. ~~The check-ins do not read the options bot~~ Done
+    date (D09 does not read ex-date flags, so its decisions are unaffected). ~~The options bot's stored quotes are not
+    in the nightly backup yet~~ Done on your yes (2026-12-25). ~~The check-ins do not read the options bot~~ Done
     for the evening review on the owner's "add the options bot to the evening check-in" (2026-12-05): its step 6
     reads `qlab optionsbot status` and the day's options-bot messages, and the task's own prompt (`coinflip-evening-
     review`) allows that one `optionsbot` command. The morning check (`prompts/morning-check.md`) still does not.

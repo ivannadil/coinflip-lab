@@ -284,15 +284,16 @@ New York on a session.
 | "ERROR: config/stackbot.yaml could not be read (...)" | nothing runs; the tick's log has one line a day for it | fix the file (the line names the problem: an unknown key, `enabled: ture`, ...) |
 | "Stack 2: ERROR: status unavailable (...)." | the status command itself failed, often because code it imports cannot load | run `Q stackbot status` to see the error; nothing else is affected |
 | "ERROR: no decision: missed (...)" or "... its inputs were still incomplete ..." | no decision; the sleeve keeps its previous one; the session is not clean. A fund input seen missing and not there by 16:55 (13:55) fails the day's decision even if it comes later; on the first run's own decision day the first run moves to the next session | nothing; check the Mac's sleep, or the fund tick's refresh of the stored files |
+| "ERROR: no decision (missing price: ... on ...)" or "WARNING: missing price: ..." | a price its rules read on an earlier day is not in the data. It refuses to decide until the price is back; the books carry on. A fund's stays on the line until then, a single stock's is said once | usually nothing: every download asks for the whole history again. If it is still there two evenings before a decision (each Friday; the month's last session), look at the fund's file: `data/cache/daily/<FUND>.csv.gz`, or `var/stackbot/funds/` for USO and UUP. The nightly copy has the last two (`docs/BACKUPS.md`); a stored file of the other thirteen keeps the days it had, so a gap there means the file itself was damaged |
+| "WARNING: the stored day ... could not be read" | that day's file in `var/stackbot/days/` is damaged; nothing waits for it | put the nightly copy back (`docs/BACKUPS.md`) |
 | "ERROR: not booked (...)" | waits; retries at each tick (five tries, then every 20 minutes) | a data problem clears itself; a long one needs a look at Alpaca or the stored files |
 | "no decision: the card file differs ..." or "... the rule code changed ..." | no new decisions until fixed; the books carry on | restore the card or the code from git; a changed rule is a new card, never a silent re-seal |
 | "self-check: ..." or "a restatement ... could not be explained" | an incident; the session not clean | a bug until shown otherwise: read the incident (`var/stackbot/state.db`, tables `incidents` and `checks`). "the ... book's equity does not follow its accepted path" means a restatement's adjustment was lost or doubled |
 | "a run ... died" or "hung and was stopped" | the next run continues | read `var/logs/stackbot.log` |
-| "its ledger could not be read" | nothing decided or booked | keep a copy of `var/stackbot/state.db`; restore a copy, or rebuild the books as `docs/STACK-BOT.md` section 10 says |
+| "its ledger could not be read" | nothing decided or booked | keep a copy of `var/stackbot/state.db`; restore the nightly copy (`docs/BACKUPS.md`), or rebuild the books as `docs/STACK-BOT.md` section 10 says |
 
-Backups: the stack bot's ledger is not in the nightly backup yet. Adding it (`OPTIONAL_LEDGERS["stackbot-state.db"]` in
-`qlab/backup.py`) needs the owner's yes. Until then, copy `var/stackbot/state.db` by hand while no stack-bot run holds
-`var/stackbot/lock`.
+Backups: since 2026-12-25 the nightly backup copies `var/stackbot/state.db`, the day files, the decisions' inputs, the
+USO and UUP files and the lists (`docs/BACKUPS.md`), all but the price cache, which the next run fetches again.
 
 ## The stock bot's paper stage (D09)
 

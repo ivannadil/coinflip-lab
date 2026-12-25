@@ -88,6 +88,22 @@ funds have the session (the stored files' row, Alpaca's USO and UUP bar), on a m
 the next session blank, the config sound, and on a week-end the share-basis check of the sector funds' volume (a
 failure there fails N2 only).
 
+**Earlier days count too** (since 2026-12-25, the owner's yes; `BOT-SPEC-DECISIONS.md` item 8). The rules read a year of
+prices, so a decision is also refused when an earlier price they read is missing, and the refusal names it, for example
+`no decision (missing price: XLK on 2026-12-16)`:
+
+| Missing | Which decisions | What happens |
+|---|---|---|
+| the close of any of the 15 signal funds on one of the 252 sessions before | the eight monthly sleeves (and N2 on the same day) | as a fund missing on the day itself: it waits until 16:55 (13:55 on an early close), then no decision |
+| SPY's close on one of those sessions, or a sector fund's close at the end of the week before | N2 on its own | the same |
+| a sector fund's volume in N2's 26 weeks before, or earlier in its own week | N2 only; the monthly sleeves read no volume | N2 is not decided, the others are |
+| the bars of more than 2% of the listed stocks on one of the 252 sessions before | all of them | it waits, with the other stock data, until 07:50 the next session |
+
+A price that the day's rules do not read never stops them. A single stock without a bar is normal (a halt) and the
+rules handle it. What the bot decides on whole data did not change. On the 289 decision days of the 2017 to 2021 research
+data, the only ones it would have refused are the 11 after 2021-10-25, a day on which the stored bars of 119 of 200
+stocks are missing; none of its first four live decisions had a gap.
+
 ## 4. The books in one session
 
     night_net = sum H- x night - L- x rfn - borrow      E_open  = E_prev x (1 + night_net + rfn)
@@ -115,6 +131,8 @@ so the kill levels' drawdown counts it.
   (the booked fractions, as restated). A restatement whose adjustment was lost or doubled breaks it: an incident and the
   session is not clean.
 - **Revisions**: each booked session's day file (`var/stackbot/days/`) against the next run's data.
+- **Missing prices**: every run looks at the prices the next decision will need and at every day file of the year. What
+  is missing, or was there and has disappeared, becomes a WARNING on the line (section 6) and an incident.
 - **Vendor check**: USO and UUP, Alpaca against the stored Yahoo files (99% of days within 50 bp on the close and 10 bp
   on the return). Shown in status; never stops a decision.
 - **Clean session**: booked before the next open; its decision (if any) made with complete inputs before the deadline;
@@ -131,7 +149,12 @@ so the kill levels' drawdown counts it.
 
 It says `ERROR: <reason>` when the session is not clean (a missed or failed decision, a self-check that differed, an
 unexplained restatement, a config problem) or not booked, `rebalances at the open of <date>` on a decision day, and
-`WARNING: ...` for a kill level or the notice. A `config/stackbot.yaml` in place that cannot be read is `Stack 2
+`WARNING: ...` for a kill level, the notice or a missing price. A fund's price, too thin an earlier session or a day file
+that cannot be read stays on the line every evening until it is back, because a decision will need it. A single stock's
+price that disappeared is said once, on the evening it is first missed, and stays in the full status. `restated (see
+status)` means a booked value moved by a cent or more that evening; smaller ones, which come with nearly every
+download, are kept in the ledger and counted in the status. An unexplained one is an ERROR whatever its size. A
+`config/stackbot.yaml` in place that cannot be read is `Stack 2
 [SHADOW, UNPROVEN]: ERROR: config/stackbot.yaml could not be read (<why>).`, never "stopped". It writes nothing,
 downloads nothing and exits 0 even for an ERROR; if it fails itself (its code cannot load, say), it prints `Stack 2:
 ERROR: status unavailable (<error type>).` and still exits 0.
@@ -153,8 +176,8 @@ draws, the last runs and incidents.
 
 Its log is `var/logs/stackbot.log`, one line per run. The tick hook keeps the day's errors, as short hashes, in
 `var/logs/stackbot-hook.json`, so that each distinct error is one line a day in the tick's log. A dry run works in
-`var/stackbot-dry-<pid>` and removes it. The ledger is not in the nightly backup yet (that needs the owner's yes; see
-`OPERATIONS.md`).
+`var/stackbot-dry-<pid>` and removes it. Since 2026-12-25 the nightly backup copies everything above but `cache/` and
+the run files (`docs/BACKUPS.md`).
 
 ## 8. Its own process
 
@@ -192,7 +215,10 @@ possible it makes a plain copy only if the disk keeps 2 GB free afterwards, else
   and catches up when the data are there.
 - **"a restatement ... could not be explained"** or **"self-check: ..."**: a bug until shown otherwise; read the
   incident (`incidents` and `checks` tables).
-- **"its ledger could not be read"**: keep a copy of `var/stackbot/state.db` and restore the latest copy if one exists.
+- **"no decision (missing price: ...)"** or **"WARNING: missing price: ..."**: see the row in `OPERATIONS.md`. The bot
+  decides again by itself when the price is back before the cutoff.
+- **"its ledger could not be read"**: keep a copy of `var/stackbot/state.db` and restore the latest nightly copy
+  (`docs/BACKUPS.md`).
 - **The ledger is lost** and no copy exists: the books are rebuilt from the stored data. Stop the bot, move the damaged
   folder aside, and replay every session from the first run on the stored data into a fresh folder (the same rules,
   the same control seed, the same order of draws, so the same decisions and books, except where data were revised

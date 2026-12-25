@@ -135,8 +135,8 @@ fix-lane entry in the improvement bank, or a commit.
     - Check: a test stores a good file, offers a worse one (a lost day, an empty answer, another scale, a write that
       dies half way) and reads the good one back.
 29. [ ] Check the whole stretch of data a rule reads, not only its last row.
-    - From: B040 (the fund tick looked at the last row only); `research/bank/2026-12-24-sweep.md` (the stack bot still
-      looks at the decision day only).
+    - From: B040 (the fund tick looked at the last row only); B049 (the stack bot looked for its funds on the decision
+      day only).
     - Check: a test takes out one earlier day and expects a refusal that names it.
 30. [ ] Do not count a message as said until it was delivered.
     - From: B041 (the warning of 2026-12-17 never arrived, and the lab believed it had).

@@ -37,6 +37,7 @@ from .ledger import Ledger
 BOOKS = book.BOOKS
 EPS = 1e-12
 FUND_REASONS = {"NO_DECISION_FUND", "NO_DECISION_SECTORS"}     # the inputs that wait for the fund cutoff (item 2)
+RESTATED_FROM = 0.01            # dollars: a smaller restatement is kept in the ledger and not said on the line (B051)
 MONTH_END_RECORDS = 12
 
 
@@ -255,12 +256,15 @@ class StackBot:
         if res.get("list_error"):
             rep.list_error = res["list_error"]
         for d in days:
-            drep = self._report(d, live, now, None, book_part=False)
+            drep = self._look_back(self._report(d, live, now, None, book_part=False), live)
             if res.get("list_error") and d == t:
                 drep.list_error = res["list_error"]
             pairs = drep.decision_reasons(d == me, d == we)
             own_fund = own_fund or (d == t and any(n in FUND_REASONS for n, _ in pairs))
             reasons += [r for _, r in pairs]
+            if d == we and drep.volume_gaps:
+                reasons.append(messages.reason("NO_DECISION_VOLUME", what=messages.missing("volume", drep.volume_gaps,
+                                                                                         "funds")))
         if own_fund and past_cutoff:
             return self._fail_first_run(t, now, deciding)
         if rep.blank:
@@ -374,11 +378,15 @@ class StackBot:
             panel_error = f"{type(exc).__name__}: {exc}"
         # 3. decide t
         dec_t = clock.deciding_sleeves(t)
-        rep_t = self._report(t, live, now, panel_error)
+        rep_t = self._look_back(self._report(t, live, now, panel_error), live)
         if list_error:
             rep_t.list_error = list_error
         if live is not None:
             self._record_data_day(t, live, rep_t, now)
+            try:
+                self._watch_prices(t, live, rep_t, now)
+            except Exception as exc:  # noqa: BLE001 - it only speaks: no decision and no booking waits for it
+                self.notes.append(f"looking for missing prices failed ({type(exc).__name__}: {exc})")
         if dec_t and self._budget_left(deadline):
             self._maybe_decide(t, live, rep_t, now, started, probs, out)
         # 4. decisions that can no longer be made
@@ -453,6 +461,49 @@ class StackBot:
             rep.blank = data_mod.blank_problems(live)
         return rep
 
+    def _look_back(self, rep: data_mod.DataReport, live) -> data_mod.DataReport:
+        """Add to a session's report what earlier days lack (B049): the prices its decisions read, the volumes N2 reads
+        and the sessions too few of whose stocks have a bar. Looked at in every run, so that a price that disappears is
+        seen before the decision that needs it."""
+        if live is None or rep.session not in pd.DatetimeIndex(live.sessions):
+            return rep
+        i = int(pd.DatetimeIndex(live.sessions).get_loc(rep.session))
+        rep.month_gaps = data_mod.price_gaps(live, i, True, False)
+        rep.week_gaps = data_mod.price_gaps(live, i, False, True)
+        rep.volume_gaps = data_mod.volume_gaps(live, i)
+        rep.thin = data_mod.thin_days(live, i)
+        return rep
+
+    def _watch_prices(self, t, live, rep: data_mod.DataReport, now) -> None:
+        """Speak up when a price is missing or has disappeared (B050). It decides nothing: a decision that needs a
+        missing price is refused by decision_reasons.
+        Flag `prices_missing`: a signal fund's price or volume, too few stock bars on an earlier session, a stored day
+        that cannot be read. A decision will need them, so the line says so as a WARNING every evening until a run finds
+        them back. Flag `prices_gone`: single stock bars a day file holds and the data no longer have. The rules go on
+        without them, so the line says each once, on the evening it is first missed (incident `price_gone`), and the
+        status names them for as long as they are gone."""
+        if rep.thin is None:
+            return
+        i = int(pd.DatetimeIndex(live.sessions).get_loc(rep.session))
+        gone, unread = data_mod.gone_bars(live, i, self.days_dir)
+        volume = {f: [d for d in v if d not in rep.month_gaps.get(f, [])] for f, v in rep.volume_gaps.items()}
+        lasting = messages.joined(messages.missing("price", rep.month_gaps, "funds"), messages.thin(rep.thin),
+                                  messages.missing("volume", volume, "funds"), messages.unread(unread))
+        flags = self.led.flags()
+        known = json.loads(flags.get("prices_gone") or "{}")
+        fresh = {k: [d for d in v if d not in known.get(k, []) and d not in rep.thin] for k, v in gone.items()}
+        once = messages.missing("price", {self.ticker(k): v for k, v in fresh.items()}, "stocks")
+        with self.led.tx() as con:
+            if lasting and lasting != flags.get("prices_missing"):
+                self.led.incident(con, t, "prices_missing", {"text": lasting, "funds": rep.month_gaps, "thin": rep.thin,
+                                                             "volumes": volume, "unread": unread}, _iso(now))
+            self.led.set_flag(con, "prices_missing", lasting, _iso(now))
+            if once and not self.led.incident(con, t, "price_gone", {"text": once, "stocks": fresh}, _iso(now)):
+                gone = {k: [d for d in v if d not in fresh.get(k, [])] for k, v in gone.items()}    # said tomorrow
+            gone = {k: v for k, v in gone.items() if v}
+            self.led.set_flag(con, "prices_gone", json.dumps(gone, sort_keys=True) if gone else None, _iso(now))
+        self.notes += [x for x in (lasting, once) if x]
+
     def _wanted_in_data(self, live, i) -> set:
         """The keys wanted for session index i of the live data: in the universe that session, or held by either book
         there (7.5 b)."""
@@ -489,12 +540,14 @@ class StackBot:
         monthly, weekly = any(s in clock.MONTHLY for s in deciding), "N2" in deciding
         reasons = rep.book_reasons() + rep.decision_reasons(monthly, weekly)
         reasons += [("PROBLEM", p) for p in probs]
+        # what earlier days lacked, now or when a run of this session first saw it: it names a decision that fails
+        earlier = rep.earlier_words(monthly, weekly) or json.loads(row.get("decide_detail") or "{}").get("missing")
         with self.led.tx() as con:
             self.led.update_session(con, t, decide_tries=int(row.get("decide_tries") or 0) + 1)
         fund_missing = bool({n for n, _ in reasons} & FUND_REASONS)
         if clock.as_ny(now) >= clock.fund_cutoff(t) and (fund_missing or row.get("fund_wait")):
             cut = clock.fund_cutoff(t)                   # missing at the cutoff, or seen missing and still undecided
-            why = messages.reason("FAILED", HH_MM=_hhmm(cut), d=_d(t))
+            why = messages.failed(_hhmm(cut), _d(t), earlier)
             with self.led.tx() as con:
                 self.led.update_session(con, t, decide_status="FAILED", decide_error=why, fund_wait=1,
                                         decide_detail=json.dumps({s: "FAILED" for s in deciding}))
@@ -505,6 +558,8 @@ class StackBot:
             vals = {"decide_error": reasons[0][1]}
             if fund_missing:
                 vals["fund_wait"] = 1
+            if earlier:
+                vals["decide_detail"] = json.dumps({"missing": earlier})
             with self.led.tx() as con:
                 self.led.update_session(con, t, **vals)
             return
@@ -518,8 +573,12 @@ class StackBot:
                                    _iso(now))
             if not share.get("ok", True):
                 bad = next((x for x in share.get("splits", []) if not x.get("ok")), {})
-                n2_failed = messages.reason("NO_DECISION_SHARE_BASIS", fund=bad.get("fund", "?"),
-                                            split=bad.get("split", "?"))
+                n2_failed, cause = messages.reason("NO_DECISION_SHARE_BASIS", fund=bad.get("fund", "?"),
+                                                   split=bad.get("split", "?")), "decision:share_basis"
+            elif rep.volume_gaps:                        # only N2 reads a volume (B049)
+                n2_failed, cause = messages.reason("NO_DECISION_VOLUME", what=messages.missing(
+                    "volume", rep.volume_gaps, "funds")), "decision:volume"
+            if n2_failed:
                 sleeves = [s for s in sleeves if s != "N2"]
                 detail["N2"] = "FAILED"
         made = {}
@@ -530,7 +589,7 @@ class StackBot:
             self.led.update_session(con, t, decide_status=status, decided_at=_iso(now), decide_detail=json.dumps(detail),
                                     decide_error=n2_failed)
             if n2_failed:
-                self.led.incident(con, t, "decision:share_basis", {"why": n2_failed}, _iso(now))
+                self.led.incident(con, t, cause, {"why": n2_failed}, _iso(now))
         out["decided"].append({"session": _d(t), "sleeves": sorted(made), "n2_failed": bool(n2_failed)})
 
     def _decide(self, strategy, live, d, sleeves: tuple, now, first_run: bool) -> dict:
@@ -721,7 +780,8 @@ class StackBot:
                 continue
             deciding = clock.deciding_sleeves(d)
             if int(r["decide_tries"] or 0) > 0:
-                status, why = "FAILED", messages.reason("FAILED", HH_MM=_hhmm(dl), d=_d(dl))
+                status, why = "FAILED", messages.failed(_hhmm(dl), _d(dl), json.loads(r["decide_detail"] or
+                                                                                    "{}").get("missing"))
                 out["failed"].append(_d(d))
             else:
                 status, why = "SKIPPED", messages.reason("MISSED", HH_MM=_hhmm(dl), d=_d(dl))
@@ -1635,16 +1695,35 @@ def _booked_line(led, meta, d) -> dict:
 
     row = led.session(d)
     rebalance = bool((row["monthly"] or row["weekly"]) and led.queued(d, "stack"))
-    restated = any(r["found"] == _d(d) for r in led.restatements())
+    restated = any(r["found"] == _d(d) and _worth_saying(r) for r in led.restatements())
+    error = _line_error(led, d)
     flags = led.flags()
-    warnings = [flags[n] for n in ("kill_p99", "kill_p95", "notice") if flags.get(n)]
+    warnings = [flags[n] for n in ("kill_p99", "kill_p95", "notice", "prices_missing") if flags.get(n)]
     if flags.get("kill_p99") and flags.get("kill_p95"):
         warnings = [w for w in warnings if w != flags["kill_p95"]]
+    if error and flags.get("prices_missing") and flags["prices_missing"] in error:      # the ERROR names it already
+        warnings.remove(flags["prices_missing"])
+    warnings += [json.loads(x["detail"])["text"] for x in led.incidents() if x["cause"] == "price_gone" and
+                 x["session"] == _d(d)]                                                  # said on its own evening only
     return {"holds": (m["stack"]["n_long"], m["stack"]["n_short"], m["stack"]["gross"]),
             "today": (today_of("stack"), today_of("control")),
             "total": (m["stack"]["total_return"], m["control"]["total_return"]), "since": meta.get("first_trade"),
-            "error": _line_error(led, d), "rebalance": rebalance, "restated": restated, "warnings": warnings,
+            "error": error, "rebalance": rebalance, "restated": restated, "warnings": warnings,
             "next": _d(clock.next_session(d))}
+
+
+def _missing_now(flags: dict) -> str | None:
+    """Every price the status names as missing: the lasting ones and the single stock bars that are gone."""
+    gone = {k.split("_")[0]: v for k, v in json.loads(flags.get("prices_gone") or "{}").items()}
+    return messages.joined(flags.get("prices_missing"), messages.missing("price", gone, "stocks"))
+
+
+def _worth_saying(r: dict) -> bool:
+    """Whether the line says a restatement: from one cent on that book's equity (B051: a price revised in its last
+    digits moved it by less, and the line said "restated" every evening). A row without money (positions only) counts."""
+    if r["booked_equity"] is None or r["restated_equity"] is None:
+        return True
+    return abs(float(r["restated_equity"]) - float(r["booked_equity"])) >= RESTATED_FROM - 1e-9
 
 
 def _line_error(led, d) -> str | None:
@@ -1750,6 +1829,7 @@ def _fill_full(out: dict, led, meta, cfg, root: Path, now) -> None:
         out["data"] = {"session": r["session"], "keys_with_bar": r["keys_with_bar"], "keys_wanted": r["keys_wanted"],
                        "funds": r["funds_with_bar"], "irx_last": r["irx_last"], "lists_to": r["top_month"],
                        "own_from": own, "vendor": (ck.get("vendor") or ("-",))[0],
+                       "missing": _missing_now(led.flags()),
                        "revisions": len(revs), "revision_last": revs[-1]["session"] if revs else "-"}
     lv = {"set": meta.get("kill_p95") is not None}
     if lv["set"]:

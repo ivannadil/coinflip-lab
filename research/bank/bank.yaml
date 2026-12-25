@@ -660,6 +660,57 @@ entries:
     test: tests/test_december_review.py::test_the_daily_message_shows_every_bots_line_whole_and_warns_when_a_phase_failed
     status: fixed
     closed: '2026-12-24'
+  - id: B049
+    lane: fix
+    opened: '2026-12-25'
+    source: the code sweep of 2026-12-24 (its first weak spot), taken up on the owner's yes of 2026-12-25
+    what_went_wrong: 'The stack bot looked for its 15 signal funds on the decision day only. A price missing on an earlier
+      day of the year its rules read would have changed its choices in silence: one missing month-end close sends the
+      sleeve N1 to cash. It has not happened: its first four decisions had no gap.'
+    one_change: A decision is refused, and the refusal names the fund and the day, when a price its rules read on an
+      earlier day is missing. A missing volume stops N2 only. What the rules do not read refuses nothing.
+    touches: [code:qlab/stackbot/data.py, code:qlab/stackbot/bot.py, code:qlab/stackbot/messages.py]
+    test: tests/test_stackbot_gaps.py::test_a_planted_earlier_gap_stops_the_month_end_decision_and_is_named
+    status: fixed
+    closed: '2026-12-25'
+    note: 'That the check covers all the rules read is a test of its own: everything it does not look at is taken away at
+      once, and the decisions stay the same.'
+  - id: B050
+    lane: fix
+    opened: '2026-12-25'
+    source: the code sweep of 2026-12-24, taken up on the owner's yes of 2026-12-25
+    what_went_wrong: 'On 2026-12-23 the stored prices of 13 funds came back without 2026-12-22. The stack bot wrote it into
+      its ledger and nowhere else: its line, the only thing people read, said nothing.'
+    one_change: A missing or vanished price is a WARNING on the line until it is back (a single stock's on one evening),
+      and an incident.
+    touches: [code:qlab/stackbot/bot.py, code:qlab/stackbot/data.py]
+    test: tests/test_stackbot_gaps.py::test_a_price_that_disappears_is_a_warning_until_it_is_back
+    status: fixed
+    closed: '2026-12-25'
+  - id: B051
+    lane: fix
+    opened: '2026-12-25'
+    source: the code sweep of 2026-12-24, taken up on the owner's yes of 2026-12-25
+    what_went_wrong: 'The stack bot''s line said "restated (see status)" on every evening it could, for changes of at most
+      $0.006 on $10,000 that come with nearly every download, so a real restatement would not have stood out.'
+    one_change: The line says it from one cent up. The ledger keeps every one, and an unexplained one is an ERROR whatever
+      its size.
+    touches: [code:qlab/stackbot/bot.py]
+    test: tests/test_stackbot_gaps.py::test_restated_is_said_from_one_cent_up
+    status: fixed
+    closed: '2026-12-25'
+  - id: B052
+    lane: fix
+    opened: '2026-12-25'
+    source: the code sweep of 2026-12-24, taken up on the owner's yes of 2026-12-25
+    what_went_wrong: 'The stack bot''s ledger, its day files and decisions'' inputs, and the options bot''s saved quotes
+      were in no backup, and nobody had ever tried to restore one.'
+    one_change: 'The nightly backup copies them, each file that never changes only once, and `python -m qlab.backup
+      --restore DAY --into FOLDER` rebuilds a day with every file checked. One restore was tried on the live records.'
+    touches: [code:qlab/backup.py]
+    test: tests/test_backup_kept.py::test_a_restored_stack_bot_has_the_same_totals_and_goes_on_the_same_way
+    status: fixed
+    closed: '2026-12-25'
   # ------------------------------------------------------------------------------------------------ watch
   - id: W001
     lane: watch

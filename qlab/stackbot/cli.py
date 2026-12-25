@@ -112,7 +112,9 @@ def cmd_run(args) -> int:
             start = pd.Timestamp(cfg.start)
             if t < start:
                 cfg = dataclasses.replace(cfg, start=t)
-        provider = data_mod.StoredProvider() if args.no_download else data_mod.AlpacaProvider()
+        # USO and UUP as the bot reads them, when its copy has them: the lab's stored files of the two end in 2026-12
+        own = all(data_mod.funds_path(tmp, s).exists() for s in data_mod.ALPACA_FUNDS)
+        provider = data_mod.StoredProvider(own_funds=own) if args.no_download else data_mod.AlpacaProvider()
         bot = StackBot(cfg, tmp, provider, positions_only=args.positions_only)
         try:
             out = bot.run(now)

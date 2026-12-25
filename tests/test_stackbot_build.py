@@ -1111,7 +1111,9 @@ def test_f6_a_stock_that_stops_trading_is_restated_at_its_last_close_or_at_zero(
     if fail:
         assert (rs[0]["adjustment"] < 0) == (side == "long")                 # a long loses it, a short gains it
     assert b.led.held("stack", "2026-12-29").get(key) is None              # the freed share is in T-bills
-    assert "restated (see status)" in line_at(b.root, at("2026-12-29", "16:30"))
+    moved = max(abs(r["restated_equity"] - r["booked_equity"]) for r in b.led.restatements() if r["found"] == "2026-12-29")
+    assert moved >= 1.0 if fail else 0 < moved < 0.01                       # its last close: a fraction of a cent of
+    assert ("restated (see status)" in line_at(b.root, at("2026-12-29", "16:30"))) is fail    # interest, not said
     live = b.provider.live_data(b, pd.Timestamp("2026-12-30"), pd.Timestamp(b.led.meta()["history_from"]))
     path = b._paths(live, pd.Timestamp("2026-12-30"), money=True)
     comp = path["stack"].result.components
@@ -1435,7 +1437,7 @@ def test_h5_warnings_are_joined_with_and_and_restated_is_said(run_dec, tmp_path)
                      "x")
         led.set_flag(con, "notice", M.REASONS["WARN_NOTICE"], "x")
         con.execute("INSERT INTO restatements (found, book, first_session, booked_equity, restated_equity, adjustment, "
-                    "cause, detail) VALUES ('2027-01-05', 'control', '2027-01-04', 1, 1, 0, 'data revised', '{}')")
+                    "cause, detail) VALUES ('2027-01-05', 'control', '2027-01-04', 1, 1.01, 0.01, 'data revised', '{}')")
     led.close()
     text = line_at(copy, at("2027-01-05", "16:30"))
     assert text.endswith("; restated (see status); WARNING: 6.4% below its peak, past the counted run's 95% one-year "

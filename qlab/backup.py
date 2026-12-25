@@ -1,7 +1,6 @@
 """Daily copies of the lab's records, added on the owner's yes of 2026-12-04 ("Yes, add backups").
 
-Until then no copy of the lab's ledgers existed anywhere (found by the 2026-12-04 sprint). They are small, under 1 MB
-together, and they cannot be rebuilt:
+Until then no copy of the lab's ledgers existed anywhere (found by the 2026-12-04 sprint). They cannot be rebuilt:
 
     var/lab.db              every research trial, its verdict and every lockbox look: the count of tries
     var/paper.db            the fund bots' paper book
@@ -10,23 +9,33 @@ together, and they cannot be rebuilt:
                             the bot's first run, and until then its absence is no failure)
     var/stockbot/paper.db   the stock bot's paper book, copied as stockbot-paper.db (optional: it exists from the
                             stock bot's first promotion to stage paper)
+    var/stackbot/state.db   Stack 2's books, decisions and checks (optional: added on the owner's yes of 2026-12-25)
 
 Each ledger is copied with SQLite's online backup, which is consistent even while the tick writes, and then checked
 with PRAGMA integrity_check. A separate archive, extras.tar.gz, holds the small running output that git does not keep:
-reports/daily, reports/ops, var/logs/notifications.jsonl, var/stockbot/top200_live.csv and var/stockbot/cache/today
-(the bars each decision read). manifest.json lists every file with its size and sha256, the checks and the lab's git
-commit.
+reports/daily, reports/ops, var/logs/notifications.jsonl, var/stockbot/top200_live.csv, var/stockbot/cache/today
+(the bars each decision read), var/stackbot/top200_live.csv and var/stackbot/funds (its USO and UUP prices).
+manifest.json lists every file with its size and sha256, the checks and the lab's git commit.
+
+Three folders hold files that are written once and never change: var/stackbot/inputs (the prices each Stack 2 decision
+read), var/stackbot/days (the prices each of its sessions was booked on) and var/optionsbot/inputs (the quotes each
+options decision read). Copying them into fourteen day folders would store the same bytes fourteen times, so each is
+copied once, into <dest>/kept/, and every day's manifest names the ones that belong with it. One that changed after
+all is stored beside the first copy, never over it. A copy goes only when no stored day names it any more.
 
 Where the copies go:
 - <dest>/<YYYY-MM-DD>/, by default ~/coinflip-lab-backups, on this disk;
 - mirrored to ~/Desktop/Claude/coinflip-lab/backups, a folder iCloud keeps off the Mac.
 
-Each place keeps the newest 14 days, and only folders named YYYY-MM-DD are ever removed. A day's folder is written
-under a temporary name and renamed into place, so a run that dies leaves no half copy. Two things are never copied:
-the keys file (.env) and the market-data cache, which is rebuilt from the provider.
+Each place keeps the newest 14 days, and only folders named YYYY-MM-DD and kept files no day names are ever removed. A
+day's folder is written under a temporary name and renamed into place, so a run that dies leaves no half copy. Two
+things are never copied: the keys file (.env) and the market-data cache, which is rebuilt from the provider.
 
     python -m qlab.backup                  the daily run (launchd job com.coinfliplab.backup, ops/install-backup.sh)
     python -m qlab.backup --no-mirror      this disk only
+    python -m qlab.backup --restore 2026-12-28 --into ~/restored
+                                           rebuild that day's var/ and reports/ in a new folder, every file checked
+                                           against its sha256; it never writes into the lab
 
 Exit code 0 means the copy on this disk is complete and every ledger passed its check. Otherwise the exit code is 1
 and one Discord warning is sent. A mirror that cannot be written is a warning, never a failure of the copy on this
@@ -43,6 +52,7 @@ import shutil
 import sqlite3
 import subprocess
 import tarfile
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -50,15 +60,20 @@ from . import config
 
 LEDGERS = {"lab.db": "var/lab.db", "paper.db": "var/paper.db", "stockbot-state.db": "var/stockbot/state.db"}
 # copied and checked whenever they exist; a missing one is recorded as "missing" and does not make the copy fail
-OPTIONAL_LEDGERS = {"optionsbot-state.db": "var/optionsbot/state.db", "stockbot-paper.db": "var/stockbot/paper.db"}
+OPTIONAL_LEDGERS = {"optionsbot-state.db": "var/optionsbot/state.db", "stockbot-paper.db": "var/stockbot/paper.db",
+                    "stackbot-state.db": "var/stackbot/state.db"}
 EXTRAS = ("reports/daily", "reports/ops", "var/logs/notifications.jsonl", "var/stockbot/top200_live.csv",
-          "var/stockbot/cache/today")
+          "var/stockbot/cache/today", "var/stackbot/top200_live.csv", "var/stackbot/funds")
+# folders of files written once: each file is stored once, under <dest>/kept/, and named by every day's manifest
+KEPT = ("var/stackbot/inputs", "var/stackbot/days", "var/optionsbot/inputs")
 NEVER = {".env"}
 KEEP = 14
 DEFAULT_DEST = Path.home() / "coinflip-lab-backups"
 DEFAULT_MIRROR = Path.home() / "Desktop" / "Claude" / "coinflip-lab" / "backups"
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 PARTIAL = re.compile(r"^\.\d{4}-\d{2}-\d{2}\.partial-\d+$")
+KEPT_PARTIAL = re.compile(r"^\..+\.partial-\d+$")
+SF_DATALESS = 0x40000000                # macOS: iCloud holds the content, this disk only the name (reading downloads it)
 
 
 def _sha256(path: Path) -> str:
@@ -109,6 +124,63 @@ def pack_extras(root: Path, out: Path) -> list[str]:
     return added
 
 
+def _evicted(path: Path) -> bool:
+    """Whether iCloud has taken the file's content off this Mac."""
+    return bool(getattr(os.stat(path), "st_flags", 0) & SF_DATALESS)
+
+
+def _store(src: Path, dst: Path, sha: str) -> None:
+    """Copy one file whole: under a temporary name, checked, then renamed into place."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f".{dst.name}.partial-{os.getpid()}")
+    try:
+        shutil.copyfile(src, tmp)
+        if _sha256(tmp) != sha:
+            raise OSError(f"the copy of {src.name} differs from it")
+        os.replace(tmp, dst)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _stored_names(rel: str, sha: str) -> tuple[str, str]:
+    """Where a kept file may lie under kept/: its own path, or beside it if its content changed after the first copy."""
+    return rel, f"{rel}.{sha[:12]}"
+
+
+def keep_files(root: Path, dest: Path) -> dict:
+    """Copy into <dest>/kept/ each file of the KEPT folders that is not there yet. Returns the manifest's entry:
+    {"files": {path: {"stored", "bytes", "sha256"}}, "new": how many were copied now, "errors": [text]}. A file that
+    cannot be copied is an error of the run and stops no other copy; one the bot deletes meanwhile is no error."""
+    out: dict = {"files": {}, "new": 0, "errors": []}
+    for folder in KEPT:
+        base = root / folder
+        try:
+            names = sorted(base.iterdir()) if base.is_dir() else []
+        except OSError as exc:
+            out["errors"].append(f"{folder}: {type(exc).__name__}: {exc}"[:200])
+            continue
+        for src in names:
+            if not src.is_file() or src.is_symlink() or src.name.startswith(".") or src.name.endswith(".tmp") \
+                    or _never(src.name):
+                continue
+            rel = f"{folder}/{src.name}"
+            try:
+                sha = _sha256(src)
+                own, beside = (dest / "kept" / n for n in _stored_names(rel, sha))
+                if own.exists() and _sha256(own) != sha:             # changed after all: the first copy stays as it is
+                    own = beside
+                if not own.exists() or _sha256(own) != sha:
+                    _store(src, own, sha)
+                    out["new"] += 1
+                out["files"][rel] = {"stored": str(own.relative_to(dest / "kept")), "bytes": src.stat().st_size,
+                                     "sha256": sha}
+            except FileNotFoundError:
+                continue
+            except Exception as exc:  # noqa: BLE001 - named in the manifest and the warning
+                out["errors"].append(f"{rel}: {type(exc).__name__}: {exc}"[:200])
+    return out
+
+
 def _git_head(root: Path) -> str | None:
     try:
         r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=root, capture_output=True, text=True,
@@ -126,8 +198,8 @@ def _replace(tmp: Path, final: Path) -> None:
 
 
 def make_backup(root: Path, dest: Path, day: str | None = None) -> dict:
-    """Write <dest>/<day>/: the three ledgers (and each optional one that exists), extras.tar.gz and manifest.json.
-    Returns the manifest."""
+    """Write <dest>/<day>/: the three ledgers (and each optional one that exists), extras.tar.gz and manifest.json, and
+    into <dest>/kept/ the files written once that are not there yet. Returns the manifest."""
     root, dest = Path(root), Path(dest)
     day = day or datetime.now().strftime("%Y-%m-%d")
     if not DAY.match(day):
@@ -146,6 +218,7 @@ def make_backup(root: Path, dest: Path, day: str | None = None) -> dict:
             ledgers[name] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"[:200],
                              "source": str(root / rel), "optional": True}
     extras = pack_extras(root, tmp / "extras.tar.gz")
+    kept = keep_files(root, dest)             # before the manifest is in place, so none names a file that is not there
     files = {p.name: {"bytes": p.stat().st_size, "sha256": _sha256(p)} for p in sorted(tmp.iterdir()) if p.is_file()}
     manifest = {
         "day": day,
@@ -155,7 +228,9 @@ def make_backup(root: Path, dest: Path, day: str | None = None) -> dict:
         "ledgers": ledgers,
         "extras": extras,
         "files": files,
-        "ok": all(v["status"] == "ok" or (v.get("optional") and v["status"] == "missing") for v in ledgers.values()),
+        "kept": kept,
+        "ok": not kept["errors"] and all(v["status"] == "ok" or (v.get("optional") and v["status"] == "missing")
+                                         for v in ledgers.values()),
     }
     (tmp / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
     _replace(tmp, dest / day)
@@ -175,8 +250,65 @@ def prune(dest: Path, keep: int = KEEP) -> list[str]:
     return [p.name for p in gone]
 
 
+def _named(dest: Path, manifests: Path | None = None) -> set | None:
+    """The stored names under kept/ that the day folders of `dest` still need; None when one day's manifest cannot be
+    read. A day's manifest is read from `manifests` (the copies on this disk) when it is there: the mirror holds the
+    same one, and iCloud may have taken it off the Mac."""
+    named = set()
+    for day in (p for p in dest.iterdir() if p.is_dir() and DAY.match(p.name)):
+        path = day / "manifest.json"
+        if manifests is not None and (manifests / day.name / "manifest.json").exists():
+            path = manifests / day.name / "manifest.json"
+        try:
+            if _evicted(path):
+                return None
+            named |= {f["stored"] for f in (json.loads(path.read_text()).get("kept") or {}).get("files", {}).values()}
+        except Exception:  # noqa: BLE001 - what it names is unknown
+            return None
+    return named
+
+
+def prune_kept(dest: Path, manifests: Path | None = None) -> list[str]:
+    """Remove the kept files that no stored day names any more, and what a dead run left half copied. Nothing is removed
+    when any day's manifest is missing, unreadable or off this Mac; nothing outside the KEPT folders ever is. One that
+    cannot be removed stays for the next night."""
+    dest = Path(dest)
+    if not (dest / "kept").is_dir():
+        return []
+    named = _named(dest, manifests)
+    gone = []
+    for folder in KEPT:
+        base = dest / "kept" / folder
+        for p in sorted(base.iterdir()) if base.is_dir() else []:
+            try:
+                if KEPT_PARTIAL.match(p.name):
+                    if time.time() - p.stat().st_mtime > 86400:
+                        p.unlink()
+                elif named is not None and p.is_file() and not p.name.startswith(".") \
+                        and f"{folder}/{p.name}" not in named:
+                    p.unlink()
+                    gone.append(f"{folder}/{p.name}")
+            except OSError:
+                continue
+    return gone
+
+
+def mirror_kept(day_dir: Path, mirror_root: Path) -> int:
+    """Copy to the second place the kept files the day names and the place lacks. One that is there is compared by size
+    alone: reading it back may mean downloading it from iCloud. Returns how many were copied."""
+    files = (json.loads((day_dir / "manifest.json").read_text()).get("kept") or {}).get("files", {})
+    n = 0
+    for f in files.values():
+        src, dst = day_dir.parent / "kept" / f["stored"], mirror_root / "kept" / f["stored"]
+        if not dst.exists() or dst.stat().st_size != f["bytes"]:
+            _store(src, dst, f["sha256"])
+            n += 1
+    return n
+
+
 def mirror(day_dir: Path, mirror_root: Path, keep: int = KEEP) -> dict:
-    """Copy one finished day folder to the second place and prune there. Any failure is reported, not raised."""
+    """Copy one finished day folder, and the kept files it names, to the second place and prune there. Any failure is
+    reported, not raised."""
     try:
         mirror_root = Path(mirror_root)
         mirror_root.mkdir(parents=True, exist_ok=True)
@@ -188,9 +320,120 @@ def mirror(day_dir: Path, mirror_root: Path, keep: int = KEEP) -> dict:
         removed = prune(mirror_root, keep)
         same = all(_sha256(mirror_root / day_dir.name / n) == _sha256(day_dir / n)
                    for n in os.listdir(day_dir))
+        mirror_kept(day_dir, mirror_root)
+        prune_kept(mirror_root, manifests=day_dir.parent)
         return {"status": "ok" if same else "differs", "path": str(mirror_root / day_dir.name), "removed": removed}
     except Exception as exc:  # noqa: BLE001 - the copy on this disk stands whatever happens here
         return {"status": "failed", "path": str(mirror_root), "error": f"{type(exc).__name__}: {exc}"}
+
+
+class Refused(ValueError):
+    """A restore that must not run as asked."""
+
+
+def _inside(path: Path, folder: Path) -> bool:
+    return path == folder or folder in path.parents
+
+
+def restore(day_dir: Path, into: Path) -> dict:
+    """Rebuild one day's var/ and reports/ in `into`, a new or empty folder: every ledger under its own path and checked
+    as a database, the small running output, and the kept files the day names. A file is written only when its sha256 is
+    the manifest's. Returns {"ok", "restored": how many files, "not_restored": [name: why], "not_in_copy": [ledgers the
+    lab did not have that day]}. Raises Refused for a folder that holds something, or that lies inside a lab or the
+    copies: putting a restored file into the lab is a step for a person (docs/BACKUPS.md)."""
+    day_dir, into = Path(day_dir).expanduser().resolve(), Path(into).expanduser().resolve()
+    if not (day_dir / "manifest.json").exists():
+        raise Refused(f"no copy of that day in {day_dir.parent}")
+    m = json.loads((day_dir / "manifest.json").read_text())
+    for lab in {config.ROOT.resolve(), Path(m.get("root") or config.ROOT).resolve(), day_dir.parent}:
+        if _inside(into, lab):
+            raise Refused(f"{into} is inside {lab}; restore into a new folder outside it")
+    if into.exists() and (not into.is_dir() or any(into.iterdir())):
+        raise Refused(f"{into} is not empty")
+    into.mkdir(parents=True, exist_ok=True)
+    out: dict = {"ok": True, "restored": 0, "not_restored": [], "not_in_copy": []}
+
+    def bad(name, why):
+        out["not_restored"].append(f"{name}: {why}")
+
+    def whole(name) -> bool:
+        path, want = day_dir / name, (m["files"].get(name) or {}).get("sha256")
+        if not path.exists():
+            bad(name, "the file is missing from the copy")
+        elif _sha256(path) != want:
+            bad(name, "the file is damaged (its sha256 is not the manifest's)")
+        else:
+            return True
+        return False
+
+    for name, rel in {**LEDGERS, **OPTIONAL_LEDGERS}.items():
+        status = (m["ledgers"].get(name) or {"status": "missing"})["status"]
+        if status == "missing":
+            out["not_in_copy"].append(rel)
+        elif status != "ok":
+            bad(name, f"it was {status} when the copy was made")
+        elif whole(name):
+            got = copy_ledger_into(day_dir / name, into / rel)
+            if got == "ok":
+                out["restored"] += 1
+            else:
+                (into / rel).unlink()
+                bad(name, f"integrity check: {got}")
+    if whole("extras.tar.gz"):
+        try:
+            with tarfile.open(day_dir / "extras.tar.gz") as tf:
+                tf.extractall(into, filter="data")                  # never outside `into`, never a device or a link out
+                out["restored"] += sum(1 for x in tf.getmembers() if x.isfile())
+        except (tarfile.TarError, OSError) as exc:
+            bad("extras.tar.gz", f"{type(exc).__name__}: {exc}")
+    for rel, f in sorted(((m.get("kept") or {}).get("files") or {}).items()):
+        if Path(rel).parent.as_posix() not in KEPT or Path(rel).name in ("", ".", ".."):
+            bad(rel, "not a path the lab keeps")
+            continue
+        names = dict.fromkeys([f["stored"], *_stored_names(rel, f["sha256"])])
+        found = [p for p in (day_dir.parent / "kept" / n for n in names) if p.is_file()]
+        src = next((p for p in found if _sha256(p) == f["sha256"]), None)
+        if src is None:
+            bad(rel, "the file is damaged (its sha256 is not the manifest's)" if found else "the file is missing from kept/")
+            continue
+        _store(src, into / rel, f["sha256"])
+        out["restored"] += 1
+    out["ok"] = not out["not_restored"]
+    return out
+
+
+def copy_ledger_into(src: Path, dst: Path) -> str:
+    """One stored ledger under its own path in a restored folder; "ok" or what its integrity check said."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dst)
+    con = sqlite3.connect(dst)
+    try:
+        return con.execute("PRAGMA integrity_check").fetchone()[0]
+    except sqlite3.DatabaseError as exc:
+        return str(exc)
+    finally:
+        con.close()
+
+
+def _restore_main(a) -> int:
+    if not a.into:
+        print("refused: say where to with --into <a new folder outside the lab>")
+        return 1
+    if not DAY.match(a.restore):
+        print(f"refused: not a day: {a.restore!r}")
+        return 1
+    try:
+        r = restore(Path(a.dest).expanduser() / a.restore, Path(a.into))
+    except Refused as exc:
+        print(f"refused: {exc}")
+        return 1
+    print(f"restored {r['restored']} files of {a.restore} into {Path(a.into).expanduser().resolve()}, each checked "
+          "against the manifest")
+    for x in r["not_in_copy"]:
+        print(f"  not in this copy: {x} (the lab did not have it that day)")
+    for x in r["not_restored"]:
+        print(f"  NOT RESTORED {x}")
+    return 0 if r["ok"] else 1
 
 
 def _warn(title: str, body: str) -> None:
@@ -211,11 +454,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-mirror", action="store_true", help="skip the second copy")
     ap.add_argument("--keep", type=int, default=KEEP, help=f"days kept in each place (default {KEEP})")
     ap.add_argument("--day", default=None, help="the day's folder name (default today); for tests")
+    ap.add_argument("--restore", metavar="DAY", default=None, help="rebuild one stored day (YYYY-MM-DD) from --dest "
+                                                                   "in the folder --into names; copies nothing")
+    ap.add_argument("--into", default=None, help="with --restore: a new or empty folder outside the lab")
     a = ap.parse_args(argv)
+    if a.restore:
+        return _restore_main(a)
     root, dest = Path(a.root), Path(a.dest)
     try:
         m = make_backup(root, dest, a.day)
         removed = prune(dest, a.keep)
+        prune_kept(dest)
         error = None
     except Exception as exc:  # noqa: BLE001 - reported below, never silent
         m, removed, error = None, [], f"{type(exc).__name__}: {exc}"
@@ -226,7 +475,9 @@ def main(argv: list[str] | None = None) -> int:
     stamp = datetime.now().astimezone().isoformat(timespec="seconds")
     if m is not None:
         states = ", ".join(f"{k} {v['status']}" for k, v in m["ledgers"].items())
-        line = f"{stamp} {'OK' if ok else 'FAILED'} {dest / m['day']} ({states}); mirror " \
+        k = m["kept"]
+        line = f"{stamp} {'OK' if ok else 'FAILED'} {dest / m['day']} ({states}); kept files {len(k['files'])} " \
+               f"({k['new']} new{'; NOT COPIED: ' + '; '.join(k['errors']) if k['errors'] else ''}); mirror " \
                f"{'skipped' if mir is None else mir['status']}; removed {len(removed)} old day(s)"
     else:
         line = f"{stamp} FAILED before the copy was complete: {error}"

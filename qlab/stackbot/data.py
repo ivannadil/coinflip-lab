@@ -37,6 +37,7 @@ from .. import cal
 from ..stockbot import feed
 from ..stocks import ls_data
 from ..stocks.ls_data import LSData
+from . import clock
 
 INPUT_SESSIONS = 300            # a decision's window: t+1 back to t-298 (8.2)
 HISTORY_PAD = 320               # sessions of history before the first run's earliest decision (7.4)
@@ -47,6 +48,8 @@ YAHOO_FUNDS = tuple(f for f in SIGNAL_FUNDS if f not in ALPACA_FUNDS)
 SECTOR_FUNDS = tuple(ls_data.SECTOR_FUNDS)
 FUND_FROM = "2016-01-04"
 IRX_STALE_DAYS = 5              # ^IRX's last row may be at most this many calendar days before s-1 (7.5 c)
+READ_SESSIONS = 252             # the rules read closes this many sessions back from a decision (R5's betas, SP12, N1)
+VOLUME_WEEKS = 26               # N2 reads the sector funds' volumes of this many weeks before the decision's own week
 FUND_READ_TRIES, FUND_READ_PAUSE = 3, 2.0   # the fund tick may be rewriting a stored file (7.5 f)
 LIST_SIZE = 200
 MARKET_FIELDS = ("O", "H", "L", "C", "V", "night", "day")
@@ -312,6 +315,12 @@ class DataReport:
     list_expected: int = LIST_SIZE
     blank: list = field(default_factory=list)
     share_basis: dict | None = None
+    # what earlier days lack (B049; the owner's yes of 2026-12-25): {fund: [days]} a month-end and a week-end decision
+    # read, the volumes N2 reads, and {day: (stocks without a bar, stocks wanted)}; None when nothing was looked at
+    month_gaps: dict | None = None
+    week_gaps: dict | None = None
+    volume_gaps: dict | None = None
+    thin: dict | None = None
 
     @property
     def keys_with_bar(self) -> int:
@@ -361,6 +370,7 @@ class DataReport:
             else:                       # the lead's item 2: SPY, IEF, HYG, GLD and the sector funds are the stored files
                 out.append(("NO_DECISION_FUND", REASONS["NO_DECISION_STORED_FUND"].format(fund=f, d=day)))
             break
+        out += self.earlier_reasons(monthly, weekly)
         if monthly and (self.list_error or (self.list_size or 0) < self.list_expected):
             out.append(("NO_DECISION_LIST", REASONS["NO_DECISION_LIST"].format(
                 month=self.list_month, error=_short(self.list_error or f"it has {self.list_size or 0} keys"))))
@@ -368,13 +378,38 @@ class DataReport:
             out.append(("NO_DECISION_BLANK", REASONS["NO_DECISION_BLANK"]))
         return out
 
+    def earlier_reasons(self, monthly: bool, weekly: bool) -> list[tuple[str, str]]:
+        """(name, text) of the prices missing on earlier days that these decisions read: first the funds', which wait
+        for the fund cutoff as the day's own do, then the sessions too few of whose stocks have a bar."""
+        from .messages import REASONS, missing, thin
+        out = []
+        funds = missing("price", (self.month_gaps if monthly else self.week_gaps if weekly else None) or {}, "funds")
+        if funds:
+            out.append(("NO_DECISION_FUND", REASONS["NO_DECISION_EARLIER"].format(what=funds)))
+        stocks_ = thin(self.thin or {}) if (monthly or weekly) else None
+        if stocks_:
+            out.append(("NO_DECISION_THIN", REASONS["NO_DECISION_EARLIER"].format(what=stocks_)))
+        return out
+
+    def earlier_words(self, monthly: bool, weekly: bool) -> str | None:
+        """What earlier_reasons names, in words, for the text of a decision that failed on it."""
+        from .messages import joined, missing, thin
+        return joined(missing("price", (self.month_gaps if monthly else self.week_gaps if weekly else None) or {},
+                              "funds"), thin(self.thin or {}) if (monthly or weekly) else None)
+
     def as_dict(self) -> dict:
+        def few(gaps):
+            return {k: [*v[:3], *([f"{len(v) - 3} more"] if len(v) > 3 else [])] for k, v in (gaps or {}).items()}
         return {"session": f"{self.session:%Y-%m-%d}", "at": str(self.at), "complete": self.complete,
                 "feed_error": self.feed_error, "keys_wanted": self.keys_wanted, "keys_missing": self.keys_missing[:50],
                 "irx_retrieved": str(self.irx_retrieved), "irx_last": str(self.irx_last),
                 "panel_error": self.panel_error, "funds_missing": self.funds_missing,
                 "sector_last": str(self.sector_last), "list_month": self.list_month, "list_size": self.list_size,
-                "list_error": self.list_error, "blank": self.blank, "share_basis": self.share_basis}
+                "list_error": self.list_error, "blank": self.blank, "share_basis": self.share_basis,
+                "earlier": None if self.thin is None else {
+                    "month_end": few(self.month_gaps), "week_end": few(self.week_gaps),
+                    "volume": few(self.volume_gaps),
+                    "thin": {k: list(v) for k, v in list(self.thin.items())[:10]}}}
 
 
 def _short(text) -> str:
@@ -393,6 +428,96 @@ def funds_missing(live: LSData, i: int) -> list[str]:
         if not (np.isfinite(f["adj_close"][i]) and np.isfinite(f["volume"][i])):
             out.append(sym)
     return out
+
+
+def _lacking(live: LSData, sym: str, field_: str, rows) -> list[str]:
+    """The days among the session indexes `rows` on which a fund has no usable value: a price is a number above zero, a
+    volume a number. A fund that is not in the data lacks them all."""
+    f = live.funds.get(sym)
+    rows = np.asarray(rows, dtype=np.int64)
+    if f is None:
+        bad = np.ones(len(rows), dtype=bool)
+    else:
+        x = np.asarray(f[field_], dtype=float)[rows]
+        bad = ~np.isfinite(x) if field_ == "volume" else ~(np.isfinite(x) & (x > 0))
+    return [f"{live.sessions[r]:%Y-%m-%d}" for r in rows[bad]]
+
+
+def price_gaps(live: LSData, i: int, monthly: bool, weekly: bool) -> dict[str, list[str]]:
+    """{fund: [days]}: the closes of days before session index i that the decision after i's close reads and the data
+    lack ({} when they are all there). A month-end reads every signal fund over the READ_SESSIONS returns that end at i
+    (SP12 and N1 regress on them; SP11's and N1's close of the previous month-end lies inside). A week-end reads SPY
+    over the same stretch (R5's betas) and the nine sector funds at the previous week-end (N2)."""
+    stretch = np.arange(max(0, i - READ_SESSIONS), i)
+    if weekly and not monthly:
+        week = clock._week(live.sessions[i])
+        before = next((r for r in range(i - 1, -1, -1) if clock._week(live.sessions[r]) != week), None)
+    out = {}
+    for sym in SIGNAL_FUNDS:
+        if monthly or (weekly and sym == "SPY"):
+            rows = stretch
+        elif weekly and sym in SECTOR_FUNDS:
+            rows = [] if before is None else [before]
+        else:
+            continue
+        days = _lacking(live, sym, "adj_close", rows)
+        if days:
+            out[sym] = days
+    return out
+
+
+def volume_gaps(live: LSData, i: int) -> dict[str, list[str]]:
+    """{sector fund: [days]}: the volumes of days before session index i that N2 reads at i (its own week and the
+    VOLUME_WEEKS weeks before) and the data lack."""
+    first = clock._week(live.sessions[i]) - VOLUME_WEEKS
+    rows = []
+    for r in range(i - 1, -1, -1):
+        if clock._week(live.sessions[r]) < first:
+            break
+        rows.append(r)
+    out = {}
+    for sym in SECTOR_FUNDS:
+        days = _lacking(live, sym, "volume", rows[::-1])
+        if days:
+            out[sym] = days
+    return out
+
+
+def thin_days(live: LSData, i: int) -> dict[str, tuple[int, int]]:
+    """{day: (stocks without a bar, stocks on the list)}: the sessions of the stretch before index i on which more than
+    MISSING_LIMIT of that session's listed stocks have no bar, the limit a session must meet to be booked (7.5 b). A
+    few halted stocks are normal; more means the data, not the market, are missing."""
+    rows = np.arange(max(0, i - READ_SESSIONS), i)
+    listed = np.asarray(live.U)[rows].astype(bool)
+    without = (listed & ~np.asarray(live.has_bar)[rows].astype(bool)).sum(axis=1)
+    wanted = listed.sum(axis=1)
+    return {f"{live.sessions[r]:%Y-%m-%d}": (int(n), int(m)) for r, n, m in zip(rows, without, wanted)
+            if n > MISSING_LIMIT * m + 1e-9}
+
+
+def gone_bars(live: LSData, i: int, days_dir) -> tuple[dict[str, list[str]], list[str]]:
+    """({key: [days]}, [days]): the stock bars that a day file of the stretch before index i holds and the data no
+    longer have, and the day files that could not be read. The run after a booking compares its day file once
+    (compare_day); this looks at every day file, so a price that goes later is seen too."""
+    col = {str(k): j for j, k in enumerate(live.keys)}
+    has = np.asarray(live.has_bar)
+    gone: dict = {}
+    unread = []
+    for r in range(max(0, i - READ_SESSIONS), i):
+        day = f"{live.sessions[r]:%Y-%m-%d}"
+        path = Path(days_dir) / f"{day}.csv.gz"
+        if not path.exists():
+            continue
+        try:
+            old = pd.read_csv(path, usecols=["kind", "name", "has_bar"])
+            keys = old.loc[(old["kind"] == "key") & (old["has_bar"] == 1), "name"]
+        except Exception:  # noqa: BLE001 - said on the line; a damaged copy of the past stops no booking
+            unread.append(day)
+            continue
+        for k in keys:
+            if k not in col or not has[r, col[k]]:
+                gone.setdefault(str(k), []).append(day)
+    return gone, unread
 
 
 def sector_last(live: LSData, i: int) -> pd.Timestamp | None:
@@ -1180,7 +1305,7 @@ class StoredProvider(AlpacaProvider):
     """A run from stored data only (`qlab stackbot run --dry-run --no-download`): the research caches, the bot's copied
     cache and, for all 15 signal funds, the lab's stored files (the research build's own inputs). It never downloads.
     own_funds: USO and UUP from the bot's own Alpaca files (var/stackbot/funds) instead, as the live runs read them (a
-    rebuild of the books after a lost ledger; docs/STACK-BOT.md)."""
+    dry run on a copy that has them, and a rebuild of the books after a lost ledger; docs/STACK-BOT.md)."""
     replay = True
 
     def __init__(self, own_funds: bool = False):

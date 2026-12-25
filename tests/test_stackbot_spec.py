@@ -1117,7 +1117,8 @@ def test_C2_a_signal_fund_without_todays_bar_fails_the_decision_after_the_cutoff
     feed has no USO bar: the session is booked, the decision waits (the line says ERROR: no decision (Alpaca had no
     daily bar for USO on 2026-12-18)), and past the cutoff before 17:00 New York it is FAILED; when the bar arrives
     at 18:00 the decision is still not made. N2 carries its 12-11 decision, and Monday's books are the engine's with
-    that carry."""
+    that carry. Monday's data still lack Friday's price, and the month-end will need it, so Monday's line warns of it
+    (decisions item 8, the owner's yes of 2026-12-25)."""
     bad = sp.fund_gap(base.world.copy(), "USO", "2026-12-18")
     sim = scenario(base, tmp_path, "2026-12-17", world=bad)
     sim.session("2026-12-18", world=bad)
@@ -1133,7 +1134,9 @@ def test_C2_a_signal_fund_without_todays_bar_fails_the_decision_after_the_cutoff
     assert ("N2", "2026-12-18") not in {(d["sleeve"], d["decide"]) for d in sp.decisions(lv, "stack")}
     sim.session("2026-12-21")
     o = sp.Oracle(base.world, sp.START, "2026-12-21", sim.costs, missed=[("N2", "2026-12-18")])
-    assert sim.line(run_time("2026-12-21") + pd.Timedelta(minutes=2)) == o.booked_line("2026-12-21", LABEL)
+    want = o.booked_line("2026-12-21", LABEL)
+    assert sim.line(run_time("2026-12-21") + pd.Timedelta(minutes=2)) == \
+        want[:-1] + "; WARNING: missing price: USO on 2026-12-18."
 
 
 def test_C2_a_signal_fund_without_a_bar_on_a_day_without_a_decision_changes_nothing(base, tmp_path):

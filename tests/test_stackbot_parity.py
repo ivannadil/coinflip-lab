@@ -92,6 +92,14 @@ def _names(keys, idx) -> list[str]:
 
 HOLE = "2021-10-25"            # the one stored session with more than 2% of the universe without a bar (119 of 200)
 SEGMENTS = (("2021-03-16", "2021-10-22"), ("2021-10-26", "2021-12-30"))
+THIN_DAYS = D.thin_days
+
+
+def beside_the_hole(live, i):
+    """thin_days without the hole. The counted run decided with it inside its year of data; the bot refuses to since
+    2026-12-25 (bank B049). What this module compares is the decisions, so the runs after the hole pass over it;
+    test_j_the_bot_refuses_a_month_end_after_the_hole pins the refusal."""
+    return {d: v for d, v in THIN_DAYS(live, i).items() if d != HOLE}
 
 
 @pytest.fixture(scope="module")
@@ -120,6 +128,7 @@ def j_run(tmp_path_factory):
     confs = [cfg(start=pd.Timestamp(a)) for a, _ in SEGMENTS]          # sealed before the patch
     mp.setattr(book, "dollars", never)
     mp.setattr(ls_engine, "run_ls", only_the_fingerprint)
+    mp.setattr(D, "thin_days", beside_the_hole)
     timings = {}
     bots = []
     try:
@@ -202,6 +211,16 @@ def test_j_the_stored_hole_of_2021_10_25_is_refused_as_live_data_would_be(j_run)
     m = re.fullmatch(r"not booked \(Alpaca had no daily bar for (\d+) of (\d+) stocks at 16:18 New York\)",
                      row["last_error"])
     assert m and int(m.group(1)) >= 119 and int(m.group(2)) >= 200, row["last_error"]   # the universe's 119 of 200
+
+
+def test_j_the_bot_refuses_a_month_end_after_the_hole(j_run, monkeypatch):
+    """119 of 200 stocks have no bar on 2021-10-25, which 2021-10-29's decisions read: no decision, and the day named."""
+    monkeypatch.setattr(D, "thin_days", THIN_DAYS)
+    b, t = j_run[0][1], pd.Timestamp("2021-10-29")
+    live = b.provider.live_data(b, t, pd.Timestamp(b.led.meta()["history_from"]))
+    rep = b._look_back(b._report(t, live, at("2021-10-29"), None, book_part=False), live)
+    assert rep.decision_reasons(True, True) == [
+        ("NO_DECISION_THIN", "no decision (missing prices: 119 of 200 stocks on 2021-10-25)")]
 
 
 def test_j3_every_2021_decision_on_its_window_is_the_decision_on_the_whole_history():

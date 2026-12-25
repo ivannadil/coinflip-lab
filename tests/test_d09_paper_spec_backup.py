@@ -72,11 +72,12 @@ def backup_lab(tmp_path):
 # ===================================================================================================== T49
 def test_T49_the_ledgers_lists_gain_exactly_one_optional_entry():
     """SPEC 8, C8, F9: LEDGERS keeps its three; OPTIONAL_LEDGERS gains stockbot-paper.db -> var/stockbot/paper.db; the
-    module docstring names it."""
+    module docstring names it. (Stack 2's ledger joined them on the owner's yes of 2026-12-25.)"""
     assert backup.LEDGERS == {"lab.db": "var/lab.db", "paper.db": "var/paper.db",
                               "stockbot-state.db": "var/stockbot/state.db"}
     assert backup.OPTIONAL_LEDGERS == {"optionsbot-state.db": "var/optionsbot/state.db",
-                                       "stockbot-paper.db": "var/stockbot/paper.db"}
+                                       "stockbot-paper.db": "var/stockbot/paper.db",
+                                       "stackbot-state.db": "var/stackbot/state.db"}
     assert "var/stockbot/paper.db" in (backup.__doc__ or "")
 
 
