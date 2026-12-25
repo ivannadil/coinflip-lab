@@ -59,6 +59,17 @@ def test_the_fallback_note_does_not_count_as_the_message(tmp_path):
     assert brief.recorded(paths) == [] and brief.not_now("evening", paths, now) is None
 
 
+def test_each_prompt_names_every_line_that_can_stand_in_for_a_message():
+    """A line the prompt did not name could be taken for a failure, and reported as one."""
+    morning, evening = (" ".join(prompt(k).split()) for k in KINDS)
+    named = {"The market is closed today": "the market is closed", "The morning message is made from": "it is too early",
+             "The market has opened": "it has opened already", "was already sent": "the message was already sent"}
+    program = inspect.getsource(brief.not_now)
+    assert all(line in program and words in morning for line, words in named.items())
+    assert program.count("return f\"") + program.count("return (f\"") + program.count("return \"") == 5
+    assert "Today's close is booked from" in program and "it is too early, or the message was already sent" in evening
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_both_commands_are_ones_the_program_knows(kind, monkeypatch):
     message, fallback = commands(prompt(kind))

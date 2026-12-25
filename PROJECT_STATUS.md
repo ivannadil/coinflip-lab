@@ -6,8 +6,8 @@ merged. No rule, gate or threshold changed.** See the entries of "2026-12-25" in
   read is missing, and names it (B049); a missing or vanished price is a WARNING on its line (B050); "restated" is
   said from one cent up (B051); the nightly backup copies its records and both bots' stored inputs, and can rebuild a
   day in a new folder with every file checked (B052). The sealed fingerprint is the same.
-- **The daily message** (`qlab brief`) shows every bot in one table beside the market. It is not switched on: the two
-  check-ins change only on the owner's yes to the sample (branch `december-five-switch`).
+- **The daily message** (`qlab brief`) shows every bot in one table beside the market. The two weekday check-ins send it
+  since the owner's yes to the sample (B034).
 - **A second price source:** after each backup the 21 funds' prices are compared with Alpaca's. It only raises a flag
   (`docs/BACKUPS.md`). Cboe's VIX file is no longer downloaded.
 - **Missed edges** (`research/reports/planted_edge.md`, made-up prices): mixed. Of rules that really earn 5% a year,
@@ -16,7 +16,7 @@ merged. No rule, gate or threshold changed.** See the entries of "2026-12-25" in
   after the research files, as the approved spec says. Without them the half day of 12-24 would have had no price for
   six of January's seven, and every decision from 2026-12-31 on would have been refused (`docs/STACK-BOT.md`,
   section 3).
-- **Waiting for the owner.** (1) The sample. (2) By 2026-12-30: the newer S&P 500 list for D09's January ranking (W003).
+- **Waiting for the owner,** by 2026-12-30: the newer S&P 500 list for D09's January ranking (W003).
 
 Before that: 2026-12-24, about 23:30 Pacific, by the parent session. **The whole lab was reviewed on the owner's
 request, and thirteen plain bugs were repaired and merged on his "fix only the bugs on the list that change no gate or

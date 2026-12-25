@@ -21,8 +21,8 @@ Run commands from the lab folder. If your working folder is not already `/Users/
    `reports/ops/notes.md` and sends it to Discord. Every figure and name in it comes from the lab's records.
 
 2. Reply with what it printed, word for word, and stop. Add nothing, leave nothing out, and do not round, explain or
-   correct a figure. One line instead of a message is a complete answer too: the market is closed, or the message
-   was already sent. Do not run it a second time, and never use `--again`.
+   correct a figure. One line instead of a message is a complete answer too: the market is closed, it is too early, it
+   has opened already, or the message was already sent. Do not run it a second time, and never use `--again`.
 
 3. Only if the command fails (it ends with an error, or prints nothing): record that in one note, and reply with the
    same sentence. Pass the text through a quoted heredoc, in exactly this shape. The closing NOTE must stand alone
