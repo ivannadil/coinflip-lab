@@ -158,7 +158,8 @@ passes. Nothing is pushed. Weekly usage after that night: about half of the Fabl
 
 | Part | State | Checked by |
 |---|---|---|
-| Data layer (Yahoo daily bars for 21 ETFs, Cboe VIX, T-bill yield; cache with provenance; quality checks) | working | `qlab data refresh`: all series usable; raw closes agree with nasdaq.com within 0.1% on 99.96%+ of days (SPY, IEF, TLT, last ten years) |
+| Data layer (Yahoo daily bars for 21 ETFs, T-bill yield, Cboe VIX to 2026-12-24; cache with provenance; quality checks) | working | `qlab data refresh`: all series usable; raw closes agree with nasdaq.com within 0.1% on 99.96%+ of days (SPY, IEF, TLT, last ten years) |
+| Second price source (since 2026-12-25): the 21 funds' stored prices beside Alpaca's every night after the backup; a flag only, no bot reads it | working | the bots' first 23 sessions: 966 opens and closes, the widest 0.05% apart, all 25 dividends the same; planted wrong prices are named (`tests/test_price_check.py`) |
 | Exchange calendar helpers (holidays, early closes, month positions, option expiry) | working | tests |
 | Backtest engine (night/day segments, auction fills, costs, cash accrual) | working | hand-computed portfolio to the cent; dividend and weekend-interest tests; independent clean-room replication of five strategies |
 | Look-ahead scramble test | working | planted look-ahead is caught; all strategies pass |
@@ -785,8 +786,8 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
     - ~~**B033** (options summary: the neighbours' fill checks)~~ Done 2026-12-24. **B034** (the evening note leaves out
       the stock bot; a `prompts/` change) still needs your yes: 12 of 19 evening notes were wrong because of it.
     - **O03** (weekly put spread): a watched session to build a bought leg into the options bot, then your yes.
-    - **Cboe's data terms:** the lab reads Cboe's VIX file daily; Cboe's index documents bar AI use of its index data
-      without consent. Worth reading the VIX history's terms.
+    - ~~**Cboe's data terms:** the lab reads Cboe's VIX file daily~~ Done 2026-12-25: the download is stopped, on your
+      yes; no bot used it.
     - **Dividend payment dates** (for the best untested forced flow): a university database; you would check terms.
     - A cost rule for less-traded funds (country ETFs) before any country-fund card.
 00c. **Disk.** 11 GB free on 2026-12-11 (15 GB on the evening of 12-04, 42 GB on 11-27); the minute-bar cache

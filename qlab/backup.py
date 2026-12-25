@@ -45,6 +45,10 @@ Exit code 0 means the copy on this disk is complete and every ledger passed its 
 and one Discord warning is sent. One file that cannot be read costs itself alone: everything else is copied. A mirror
 that cannot be written is a warning, never a failure of the copy on this disk; so are a record that the copy before
 still had and the lab no longer has, and a written-once file that changed. Restoring is described in docs/BACKUPS.md.
+
+When the copies are done, the daily run also compares the funds' stored prices with a second source (the owner's yes of
+2026-12-25). That is a program of its own, qlab.data.price_check, with a time limit; whatever comes of it, the copies
+and the exit code stand.
 """
 from __future__ import annotations
 
@@ -57,6 +61,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tarfile
 import time
 from datetime import datetime
@@ -75,6 +80,7 @@ KEPT = ("var/stackbot/inputs", "var/stackbot/days", "var/optionsbot/inputs")
 NEVER = {".env"}
 KEEP = 14
 ROOM = 20 * 2 ** 20                     # what a kept file must leave free on the disk, so that the day itself fits
+PRICE_CHECK_SECONDS = 600
 DEFAULT_DEST = Path.home() / "coinflip-lab-backups"
 DEFAULT_MIRROR = Path.home() / "Desktop" / "Claude" / "coinflip-lab" / "backups"
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -596,6 +602,33 @@ def _warn(title: str, body: str) -> None:
         pass
 
 
+def price_check(root: Path) -> str:
+    """The nightly look at a second price source (qlab.data.price_check), and what it said in a line. It uses the network
+    and the stored keys, which the backup never does, so it runs in a process of its own, which is ended if it takes too
+    long. Never raises."""
+    try:
+        r = subprocess.run([sys.executable, "-m", "qlab.cli", "data", "price-check", "--nightly"], cwd=root,
+                           capture_output=True, text=True, timeout=PRICE_CHECK_SECONDS)
+        said = (r.stdout.strip() or r.stderr.strip()).splitlines()
+        return said[-1][:600] if said else f"the price check said nothing (exit code {r.returncode})"
+    except subprocess.TimeoutExpired:
+        return f"the price check was ended after {PRICE_CHECK_SECONDS} seconds"
+    except Exception as exc:  # noqa: BLE001
+        return f"the price check could not be started ({type(exc).__name__}: {exc})"
+
+
+def _log(root: Path, line: str) -> None:
+    """One line in var/logs/backup.log and on the screen. A log that cannot be written never fails the run."""
+    try:
+        log = root / "var" / "logs" / "backup.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("a") as fh:
+            fh.write(line + "\n")
+    except Exception:  # noqa: BLE001
+        pass
+    print(line)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m qlab.backup", description=__doc__.split("\n\n")[0])
     ap.add_argument("--root", default=str(config.ROOT), help="the lab folder (default: this lab)")
@@ -645,14 +678,7 @@ def main(argv: list[str] | None = None) -> int:
                f"{'; OLD COPIES NOT REMOVED: ' + stays if stays else ''}{''.join('; LOOK: ' + x for x in look)}"
     else:
         line = f"{stamp} FAILED before the copy was complete: {error}"
-    try:
-        log = root / "var" / "logs" / "backup.log"
-        log.parent.mkdir(parents=True, exist_ok=True)
-        with log.open("a") as fh:
-            fh.write(line + "\n")
-    except Exception:  # noqa: BLE001
-        pass
-    print(line)
+    _log(root, line)
     if not ok:
         _warn("Backup failed", line)
     elif mir is not None and mir["status"] != "ok":
@@ -661,6 +687,8 @@ def main(argv: list[str] | None = None) -> int:
         _warn("Backup made, but look at this", "; ".join([*look, *([f"old copies not removed: {stays}"] if stays else [])])
               + (f". The last copy that has it goes after {a.keep} nights" if gone else "")
               + ". How to restore: docs/BACKUPS.md")
+    if root == config.ROOT and a.day is None:             # the lab's own daily run, not a copy of another folder
+        _log(root, f"{datetime.now().astimezone().isoformat(timespec='seconds')} PRICES {price_check(root)}")
     return 0 if ok else 1
 
 

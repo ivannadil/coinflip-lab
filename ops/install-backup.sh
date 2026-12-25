@@ -18,6 +18,7 @@ This installs a background job for your user account only:
            small running output git does not keep
   to       ~/coinflip-lab-backups/<day>/ and ~/Desktop/Claude/coinflip-lab/backups/<day>/ (14 days each)
   never    the keys file (.env) or the market-data cache
+  then     a comparison of the funds' stored prices with a second source, which only raises a flag (docs/BACKUPS.md)
   writes   $TARGET
   logs     $REPO/var/logs/backup.log (one line a run), backup.out.log and backup.err.log
 

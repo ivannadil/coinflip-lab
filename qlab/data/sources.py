@@ -63,17 +63,6 @@ def _curl(url: str, timeout: int = 60) -> str:
     return out.stdout
 
 
-def cboe_vix() -> pd.DataFrame:
-    """VIX daily OHLC from Cboe (1990 onward)."""
-    text = _curl("https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv")
-    if not text.startswith("DATE"):
-        raise DataError("unexpected Cboe VIX payload")
-    df = pd.read_csv(io.StringIO(text))
-    df["date"] = pd.to_datetime(df["DATE"], format="%m/%d/%Y")
-    df = df.rename(columns={"OPEN": "open", "HIGH": "high", "LOW": "low", "CLOSE": "close"})
-    return df.set_index("date")[["open", "high", "low", "close"]].sort_index().astype(float)
-
-
 def fred_series(series_id: str) -> pd.Series:
     """A FRED series as a float Series (missing values dropped). No key needed."""
     text = _curl(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}")

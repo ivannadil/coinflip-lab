@@ -38,6 +38,12 @@ Most pages were read through WebFetch, which summarizes with a small model, so f
    - Paid Algo Trader Plus is $99 per month: all exchanges, 10,000 calls per minute, unlimited websocket symbols.
    - Sources: https://docs.alpaca.markets/docs/about-market-data-api (updated 2026-10-06) and https://docs.alpaca.markets/docs/market-data-faq (updated 2026-09-21).
    - IEX volume and prices are not consolidated, so open and close auction prints on paper will differ from the real consolidated tape.
+   - **2026-12-25, checked by asking:** the corporate-actions list goes by the day an action is processed, which for a
+     dividend is the day it is paid, not the ex-date. SPY's of 2026-12-18 is paid on 2027-01-29, and a request for
+     December does not show it. Ask for a window that reaches 120 days further and pick the ex-dates yourself. Asked
+     that way, its dividends for the 21 funds agree with Yahoo's on 677 of 680 days from September 2016 to 2021 and on
+     all 25 of 2026-11-23 to 12-24. The three: SPY's of 2018-06-15 is not at Alpaca; QQQ's of 2020-09-21 ($0.388) and
+     XLF's of 2016-09-19 ($0.139) are not at Yahoo.
 6. **Yahoo and yfinance are research-only and unreliable.**
    - yfinance states the Yahoo API is "for personal use only" and is not affiliated with Yahoo: https://ranaroussi.github.io/yfinance/
    - Community reports (none dated 2026) say 1-minute data covers about 7 days, other intraday intervals about 60 days, and 60m/1h about 730 days.
@@ -61,6 +67,9 @@ Most pages were read through WebFetch, which summarizes with a small model, so f
      reindexed to exchange sessions in `qlab/data/panel.py`, so closed-day rows never reach a panel.
      `qlab data check` lists both kinds (`validate.check_index`), and `tests/test_vix_quality.py` holds them.
      No live bot reads VIX.
+   - **2026-12-25: no longer downloaded,** on the owner's yes. The licence is unclear (Cboe's index documents bar AI use
+     of its index data without consent) and no bot uses it. The stored file stays as it was, to 2026-12-24, for old
+     research; a new card that needs VIX needs a source first.
 10. **launchd runs a missed calendar job once on wake.**
     - The local man page says: "Unlike cron which skips job invocations when the computer is asleep, launchd will start the job the next time the computer wakes up. If multiple intervals transpire... coalesced into one event" (local man launchd.plist, Darwin 25.6).
     - Jobs do not fire while the Mac sleeps. Scheduling a wake is a separate step (see F).

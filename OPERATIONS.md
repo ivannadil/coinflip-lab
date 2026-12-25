@@ -66,6 +66,8 @@ Behaviour worth knowing:
     Q research status        # every hypothesis and its status; rewrites STRATEGY_REGISTRY.md
     Q data refresh           # re-download history and run the quality checks
     Q data second-source     # compare Yahoo's raw prices with nasdaq.com for the last ten years
+    Q data price-check --since 2026-11-23   # the 21 funds' stored prices beside Alpaca's, session by session; it only
+                             # reads. The nightly job compares the last ten sessions (docs/BACKUPS.md, last section)
     .venv/bin/python -m pytest   # all tests
 
 ## Start

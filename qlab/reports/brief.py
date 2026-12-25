@@ -21,6 +21,7 @@ import pandas as pd
 import yaml
 
 from .. import cal
+from ..data import price_check
 from ..live.paths import Paths
 
 NY = "America/New_York"
@@ -668,6 +669,16 @@ def _machine(look: Look) -> list[Item]:
     return out
 
 
+def _price_sources(look: Look) -> list[Item]:
+    """What the nightly comparison with the second price source found since the last message, and whether it still runs."""
+    nights = [r for r in price_check.records(look.paths.reports / "ops" / price_check.FILE) if _utc(r["at"]) <= _utc(look.at)]
+    out = [Item(t) for r in nights if _utc(r["at"]) > look.told for t in price_check.words(r.get("new", []))]
+    lost = price_check.lost(nights)
+    if lost >= price_check.NIGHTS_LOST:
+        out.append(Item(f"The fund prices have not been compared with the second source for {lost} nights."))
+    return out
+
+
 # --------------------------------------------------------------------------------------------- the two messages
 def notes_file(paths: Paths) -> Path:
     return paths.reports / "ops" / "notes.md"
@@ -717,7 +728,7 @@ def _gather(look: Look, morning: bool) -> Part:
         for f in ("rows", "did", "ahead", "items", "missed"):
             getattr(out, f).extend(getattr(part, f))
     try:
-        out.items += _machine(look)
+        out.items += _price_sources(look) + _machine(look)
     except Exception as exc:  # noqa: BLE001
         out.items.append(Item(f"The lab's own health could not be checked ({type(exc).__name__}).", "ERROR"))
     return out

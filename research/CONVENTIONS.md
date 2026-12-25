@@ -12,7 +12,8 @@ hypothesis card, the cached data files and this page, without reading the engine
 - The calendar is the NYSE session calendar (`exchange_calendars`, code `XNYS`). Series are aligned to it.
 - Risk-free rate: `_IRX.csv.gz` (`^IRX`, 13-week T-bill yield in percent, annual). Forward-fill missing days,
   divide by 100, floor at zero.
-- VIX: `VIX.csv.gz`, column `close` (Cboe).
+- VIX: `VIX.csv.gz`, column `close` (Cboe). The file ends on 2026-12-24: the nightly download was stopped on 2026-12-25
+  on the owner's yes (unclear licence, no bot uses it). From then on the panel's VIX is unknown (NaN).
 - FOMC dates: `data/reference/fomc_dates.csv`; use rows with `scheduled == 1` only.
 
 ## Segments

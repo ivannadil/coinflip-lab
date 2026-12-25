@@ -60,7 +60,7 @@ Two things are never copied:
 - **Size:** on 2026-12-25 a day folder was 5.7 MB and `kept/` 11.5 MB. Stack 2's ledger grows by about 0.15 MB a
   session, so after a year the 14 day folders could take about 600 MB in each place, and `kept/` about 80 MB. Look
   again in the summer of 2027.
-- **Each run** writes one line to `var/logs/backup.log`.
+- **Each run** writes one line to `var/logs/backup.log`, and one more, marked `PRICES`, for the price check below.
 - **Problems:**
   - A failed copy sends one Discord warning, "Backup failed". One file that can't be read costs itself alone:
     everything else is copied, and the warning names the file.
@@ -123,3 +123,26 @@ folder as from the lab.
 Anything recorded after the copy was taken is not in it. Write down what the restore lost in `RESEARCH_LOG.md`. For
 `lab.db`, this matters most: a trial that ran after the copy still counts. List it by hand from the research log, so
 the count of tries stays honest.
+
+## The price check that follows the copies
+
+Added 2026-12-25 on the owner's yes. Every bot reads its fund prices from one unofficial source, Yahoo. When the copies
+are done, the same nightly run compares the 21 funds' stored opens, closes and dividends of the last ten sessions with
+Alpaca's (`qlab/data/price_check.py`).
+
+- **It only raises a flag.** No bot reads from it, nothing is corrected, and the stored prices stay as they are. Of
+  Alpaca's prices it keeps only the one beside a disagreement.
+- **A disagreement** is a whole day at one source only, an open or a close more than 0.25% apart, or a dividend that is
+  at one source only or of another size.
+- **It is told once:** a Discord warning that night, and a line in the next daily message. Three nights in a row without
+  a comparison are told too.
+- **It cannot hold up the backup.** It starts when the copies are done, in a process of its own that is ended after ten
+  minutes, and the backup's result stands whatever comes of it. It is the only part of the run that uses the network
+  and the stored Alpaca keys.
+- **Its figures** are in `reports/ops/price-check.jsonl`, one line a night.
+- **By hand, reading only:** `.venv/bin/python -m qlab.cli data price-check --since 2026-11-23`.
+
+What it said on its first day about the bots' first 23 sessions (2026-11-23 to 12-24): 966 opens and closes, the widest
+0.05% apart (XLY's close of 12-24, stored minutes after the bell; older days are within 0.01%), all 25 dividends the
+same, no disagreement. In 2016 to 2021 the 0.25% level would have been passed on 2 to 28 days a year (XLF left out
+before its spin-off of September 2016, which Yahoo takes out of its older prices and Alpaca does not).

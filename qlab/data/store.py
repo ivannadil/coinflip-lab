@@ -201,7 +201,6 @@ def refresh(symbols: list[str] | None = None, verbose: bool = True) -> dict:
     for sym in (symbols or UNIVERSE + INDEX_SERIES):
         take(sym, sources.yahoo_daily(sym), "yahoo/yfinance")
     if symbols is None:
-        take("VIX", sources.cboe_vix(), "cboe")
         try:
             take("DTB3", sources.fred_series("DTB3").to_frame("close"), "fred")
         except Exception as exc:  # noqa: BLE001 - cross-check only (^IRX is the working series): it must

@@ -34,6 +34,8 @@ def cmd_data(args) -> int:
                       f"open differs >0.1% on {r['open']['bad_share']:.2%} of days (max {r['open']['max_rel_diff']:.2%}), "
                       f"close on {r['close']['bad_share']:.2%} (max {r['close']['max_rel_diff']:.2%})  {'OK' if r['ok'] else 'CHECK'}")
         return 0
+    if args.action == "price-check":
+        return _price_check(args)
     rep = validate.run_all()
     bad = [k for k, v in rep.items() if not v.get("ok")]
     for k, v in rep.items():
@@ -41,6 +43,29 @@ def cmd_data(args) -> int:
         print(f"  {'OK ' if v.get('ok') else 'BAD'} {k:14s} {v.get('first', '')} .. {v.get('last', '')}  {notes}")
     print("data quality:", "all series usable" if not bad else f"NOT usable: {bad}")
     return 1 if bad else 0
+
+
+def _price_check(args) -> int:
+    from .data import price_check
+    if args.nightly:
+        line = price_check.nightly()
+        print(price_check.summary(line))
+        return 1 if "error" in line else 0
+    days = price_check.finished()
+    if args.since:
+        from . import cal
+        days = cal.sessions(args.since, days[-1])
+    try:
+        got = price_check.compare(days)
+    except price_check.PriceCheckError as exc:
+        print(price_check.summary({"error": str(exc)}))
+        return 1
+    print("session     prices  the widest difference")
+    for day, r in got["by_session"].items():
+        w = r["widest"]
+        print(f"{day}  {r['prices']:6d}  " + (f"{w['apart']:.3%}  {w['fund']} {w['what']}" if w else "nothing to compare"))
+    print(price_check.summary(got))
+    return 0
 
 
 def _register() -> list:
@@ -549,7 +574,10 @@ def main(argv: list[str] | None = None) -> int:
     lg.set_defaults(fn=cmd_league)
 
     d = sub.add_parser("data", help="download or check market data")
-    d.add_argument("action", choices=["refresh", "check", "second-source"])
+    d.add_argument("action", choices=["refresh", "check", "second-source", "price-check"])
+    d.add_argument("--since", default=None, metavar="YYYY-MM-DD", help="price-check: compare every session from this one")
+    d.add_argument("--nightly", action="store_true", help="price-check: also record the night and tell what is new (the "
+                                                          "nightly job runs this)")
     d.set_defaults(fn=cmd_data)
 
     r = sub.add_parser("research", help="run hypothesis cards through the gates")
