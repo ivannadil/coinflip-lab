@@ -32,7 +32,8 @@ Every trade is placed at random inside its own quarter, month, half-month or wee
 get for being in the fund that share of the time. The days it holds get more, the other days get less, and the fund's own
 long-run return stays the same. The edge is steady for all 34 years, which is kinder than real life.
 
-**Sizes: 2%, 5% and 10% a year,** plus 0% as a check on the test itself.
+**Sizes: 2%, 5% and 10% a year,** plus 0% as a check on the test itself. At 0% nothing is planted: the rule has no skill
+and still pays its costs, as in the noise test. (Made exact on 2026-12-25, before any code existed.)
 
 **Everything else a card brings:**
 - three neighbours, each with three quarters of the rule's trades and the rest placed again at random;
