@@ -431,15 +431,15 @@ def funds_missing(live: LSData, i: int) -> list[str]:
 
 
 def _lacking(live: LSData, sym: str, field_: str, rows) -> list[str]:
-    """The days among the session indexes `rows` on which a fund has no usable value: a price is a number above zero, a
-    volume a number. A fund that is not in the data lacks them all."""
+    """The days among the session indexes `rows` on which a fund has no usable value, a number above zero: a volume the
+    source does not have arrives as 0 (yfinance fills it so). A fund that is not in the data lacks them all."""
     f = live.funds.get(sym)
     rows = np.asarray(rows, dtype=np.int64)
     if f is None:
         bad = np.ones(len(rows), dtype=bool)
     else:
         x = np.asarray(f[field_], dtype=float)[rows]
-        bad = ~np.isfinite(x) if field_ == "volume" else ~(np.isfinite(x) & (x > 0))
+        bad = ~(np.isfinite(x) & (x > 0))
     return [f"{live.sessions[r]:%Y-%m-%d}" for r in rows[bad]]
 
 
@@ -467,8 +467,9 @@ def price_gaps(live: LSData, i: int, monthly: bool, weekly: bool) -> dict[str, l
 
 
 def volume_gaps(live: LSData, i: int) -> dict[str, list[str]]:
-    """{sector fund: [days]}: the volumes of days before session index i that N2 reads at i (its own week and the
-    VOLUME_WEEKS weeks before) and the data lack."""
+    """{sector fund: [days]}: the volumes N2 reads at session index i (its own week and the VOLUME_WEEKS weeks before)
+    and the data lack. Day i itself counts when its price is there: without a price the whole row is missing, and
+    funds_missing says so."""
     first = clock._week(live.sessions[i]) - VOLUME_WEEKS
     rows = []
     for r in range(i - 1, -1, -1):
@@ -478,21 +479,29 @@ def volume_gaps(live: LSData, i: int) -> dict[str, list[str]]:
     out = {}
     for sym in SECTOR_FUNDS:
         days = _lacking(live, sym, "volume", rows[::-1])
+        if not _lacking(live, sym, "adj_close", [i]):
+            days += _lacking(live, sym, "volume", [i])
         if days:
             out[sym] = days
     return out
 
 
 def thin_days(live: LSData, i: int) -> dict[str, tuple[int, int]]:
-    """{day: (stocks without a bar, stocks on the list)}: the sessions of the stretch before index i on which more than
-    MISSING_LIMIT of that session's listed stocks have no bar, the limit a session must meet to be booked (7.5 b). A
-    few halted stocks are normal; more means the data, not the market, are missing."""
+    """{day: (stocks without a bar, stocks looked at)}: the sessions of the stretch before index i on which more than
+    MISSING_LIMIT of the stocks have no bar, the limit a session must meet to be booked (7.5 b). A few halted stocks are
+    normal; more means the data, not the market, are missing. Two lists are looked at: that session's own, and the next
+    session's, which the decision after i chooses from. On a month's last session that is the new month's list, and the
+    stocks new on it can lack days the old list has (2026-12-24 for January's). There a stock counts from its first bar
+    on: one that was not trading yet lacks nothing."""
     rows = np.arange(max(0, i - READ_SESSIONS), i)
-    listed = np.asarray(live.U)[rows].astype(bool)
-    without = (listed & ~np.asarray(live.has_bar)[rows].astype(bool)).sum(axis=1)
-    wanted = listed.sum(axis=1)
-    return {f"{live.sessions[r]:%Y-%m-%d}": (int(n), int(m)) for r, n, m in zip(rows, without, wanted)
-            if n > MISSING_LIMIT * m + 1e-9}
+    U, has = np.asarray(live.U).astype(bool), np.asarray(live.has_bar).astype(bool)
+    began = np.maximum.accumulate(has, axis=0)[rows]
+    out: dict = {}
+    for listed in (U[rows], began & U[min(i + 1, len(U) - 1)]):
+        for r, n, m in zip(rows, (listed & ~has[rows]).sum(axis=1), listed.sum(axis=1)):
+            if n > MISSING_LIMIT * m + 1e-9:
+                out.setdefault(f"{live.sessions[r]:%Y-%m-%d}", (int(n), int(m)))
+    return dict(sorted(out.items()))
 
 
 def gone_bars(live: LSData, i: int, days_dir) -> tuple[dict[str, list[str]], list[str]]:

@@ -273,9 +273,13 @@ class Ledger:
         return self._rows("SELECT * FROM incidents ORDER BY id")
 
     def incident(self, con, s, cause: str, detail, at: str) -> bool:
-        """At most one per cause per session; True when this one is new."""
+        """At most one per cause per session; True when this one is new. A detail too long to keep whole is cut inside
+        an object that is still JSON, with its `text` whole: the line reads that back."""
+        text = json.dumps(detail, sort_keys=True, default=str)
+        if len(text) > 4000:
+            text = json.dumps({"text": detail.get("text") if isinstance(detail, dict) else None, "cut": text[:3000]})
         cur = con.execute("INSERT OR IGNORE INTO incidents (session, cause, detail, at) VALUES (?, ?, ?, ?)",
-                          (_day(s), cause, json.dumps(detail, sort_keys=True, default=str)[:4000], at))
+                          (_day(s), cause, text, at))
         return cur.rowcount > 0
 
     def accepted(self, book: str) -> dict:

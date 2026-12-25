@@ -668,7 +668,8 @@ entries:
       day of the year its rules read would have changed its choices in silence: one missing month-end close sends the
       sleeve N1 to cash. It has not happened: its first four decisions had no gap.'
     one_change: A decision is refused, and the refusal names the fund and the day, when a price its rules read on an
-      earlier day is missing. A missing volume stops N2 only. What the rules do not read refuses nothing.
+      earlier day is missing, or when too many of the stocks it chooses from lack a day. A missing volume stops N2 only.
+      What none of the day's rules reads refuses nothing.
     touches: [code:qlab/stackbot/data.py, code:qlab/stackbot/bot.py, code:qlab/stackbot/messages.py]
     test: tests/test_stackbot_gaps.py::test_a_planted_earlier_gap_stops_the_month_end_decision_and_is_named
     status: fixed
@@ -706,7 +707,8 @@ entries:
     what_went_wrong: 'The stack bot''s ledger, its day files and decisions'' inputs, and the options bot''s saved quotes
       were in no backup, and nobody had ever tried to restore one.'
     one_change: 'The nightly backup copies them, each file that never changes only once, and `python -m qlab.backup
-      --restore DAY --into FOLDER` rebuilds a day with every file checked. One restore was tried on the live records.'
+      --restore DAY --into FOLDER` rebuilds a day with every file checked. One restore was tried on the live records. A
+      file damaged later never pushes out its good copy, and a record that vanishes from the lab is said.'
     touches: [code:qlab/backup.py]
     test: tests/test_backup_kept.py::test_a_restored_stack_bot_has_the_same_totals_and_goes_on_the_same_way
     status: fixed

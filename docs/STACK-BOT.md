@@ -96,13 +96,24 @@ prices, so a decision is also refused when an earlier price they read is missing
 |---|---|---|
 | the close of any of the 15 signal funds on one of the 252 sessions before | the eight monthly sleeves (and N2 on the same day) | as a fund missing on the day itself: it waits until 16:55 (13:55 on an early close), then no decision |
 | SPY's close on one of those sessions, or a sector fund's close at the end of the week before | N2 on its own | the same |
-| a sector fund's volume in N2's 26 weeks before, or earlier in its own week | N2 only; the monthly sleeves read no volume | N2 is not decided, the others are |
-| the bars of more than 2% of the listed stocks on one of the 252 sessions before | all of them | it waits, with the other stock data, until 07:50 the next session |
+| a sector fund's volume (missing, or 0, which is how Yahoo says it has none) in N2's own week or the 26 weeks before | N2 only; the monthly sleeves read no volume | N2 is not decided, at once; the others are |
+| the bars of more than 2% of the stocks on one of the 252 sessions before: of that session's list, or of the next session's list, which the decision chooses from | all of them | it waits, with the other stock data, until 07:50 the next session |
 
-A price that the day's rules do not read never stops them. A single stock without a bar is normal (a halt) and the
-rules handle it. What the bot decides on whole data did not change. On the 289 decision days of the 2017 to 2021 research
-data, the only ones it would have refused are the 11 after 2021-10-25, a day on which the stored bars of 119 of 200
-stocks are missing; none of its first four live decisions had a gap.
+A price that none of the day's rules reads never stops them; one that a single sleeve reads stops all of that day's
+sleeves, because they decide together. A single stock without a bar is normal (a halt) and the rules handle it. What the
+bot decides on whole data did not change. On the 289 decision days of the 2017 to 2021 research data, the only ones it
+would have refused are the 11 after 2021-10-25, a day on which the stored bars of 119 of 200 stocks are missing (the data
+end two months later); none of its first four live decisions had a gap.
+
+**A day the vendor never repairs** stops every decision until it is more than 252 sessions old: about 59 decisions,
+twelve month-ends among them. The sleeves keep their last choices for that year, unless the owner says to accept the day.
+
+**The month's new stocks** (open, waits for the owner's yes). A stock that is new on the month's list gets its 15-minute
+bars from the month-end on only. A quiet day before it then counts as a day without a price (the outage rule: no
+15-minute bars and under 40% of the usual volume). The half day of 2026-12-24 is such a day for six of the seven stocks
+that January's list will probably add, more than the 4 of 200 the check allows, so **the month-end of 2026-12-31 is
+refused** until those bars are fetched. Without the check it would have decided without them and said nothing. Fetching
+them changes what the decision reads, so the repair waits on a branch of its own.
 
 ## 4. The books in one session
 

@@ -43,6 +43,7 @@ REASONS = {
     "NO_DECISION_STORED_FUND": "no decision (the stored file of {fund} has no row for {d})",
     "NO_DECISION_SHARE_BASIS": "no decision for N2: the stored volume of {fund} is not shown to be on one share basis "
                                "across its split of {split}",
+    "NOT_BOOKED_WAITS": "not booked (it waits for {d}: {why})",
     "NO_DECISION_EARLIER": "no decision ({what})",
     "NO_DECISION_VOLUME": "no decision for N2 ({what})",
     "LATE": "{d} was booked after the open of {n}",
@@ -75,16 +76,21 @@ def _days(days) -> str:
 
 def missing(what: str, gaps: dict, many: str) -> str | None:
     """Which prices (or volumes) are missing, in a few words, from {name: [days]}; None when none is:
-    "missing price: XLK on 2026-12-16"; "missing prices: 13 funds on 2026-12-22 (GLD, HYG, IEF and 10 more)"."""
-    gaps = {k: v for k, v in (gaps or {}).items() if v}
+    "missing price: XLK on 2026-12-16"; "missing prices: 13 funds on 2026-12-22 (GLD, HYG, IEF and 10 more)". Names
+    that lack different days are never said to lack them all: "missing prices: GLD on 2026-11-10 and SPY on 2026-03-02"."""
+    gaps = {k: sorted(set(v)) for k, v in (gaps or {}).items() if v}
     if not gaps:
         return None
     names = sorted(gaps)
-    days = _days(d for v in gaps.values() for d in v)
-    one = len(names) == 1 and len(gaps[names[0]]) == 1
-    who = f"{_and(names)} on {days}" if len(names) <= 2 else \
-        f"{len(names)} {many} on {days} ({_and(names if len(names) <= 4 else [*names[:3], f'{len(names) - 3} more'])})"
-    return f"missing {what}{'' if one else 's'}: {who}"
+    first = gaps[names[0]]
+    same = all(v == first for v in gaps.values())
+    if len(names) <= 2:
+        who = f"{_and(names)} on {_days(first)}" if same else _and(f"{n} on {_days(gaps[n])}" for n in names)
+    else:
+        some = _and(names if len(names) <= 4 else [*names[:3], f"{len(names) - 3} more"])
+        who = f"{len(names)} {many} on {_days(first)} ({some})" if same else \
+            f"{len(names)} {many}, not all on the same day: {_days(d for v in gaps.values() for d in v)} ({some})"
+    return f"missing {what}{'' if len(names) == 1 and len(first) == 1 else 's'}: {who}"
 
 
 def thin(days: dict) -> str | None:

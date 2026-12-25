@@ -491,14 +491,16 @@ class StackBot:
                                   messages.missing("volume", volume, "funds"), messages.unread(unread))
         flags = self.led.flags()
         known = json.loads(flags.get("prices_gone") or "{}")
-        fresh = {k: [d for d in v if d not in known.get(k, []) and d not in rep.thin] for k, v in gone.items()}
+        # a bar gone on a session that is thin as a whole is named there, and is not yet said by itself
+        gone = {k: [d for d in v if d not in rep.thin or d in known.get(k, [])] for k, v in gone.items()}
+        fresh = {k: days for k, v in gone.items() if (days := [d for d in v if d not in known.get(k, [])])}
         once = messages.missing("price", {self.ticker(k): v for k, v in fresh.items()}, "stocks")
         with self.led.tx() as con:
             if lasting and lasting != flags.get("prices_missing"):
                 self.led.incident(con, t, "prices_missing", {"text": lasting, "funds": rep.month_gaps, "thin": rep.thin,
                                                              "volumes": volume, "unread": unread}, _iso(now))
             self.led.set_flag(con, "prices_missing", lasting, _iso(now))
-            if once and not self.led.incident(con, t, "price_gone", {"text": once, "stocks": fresh}, _iso(now)):
+            if once and not self.led.incident(con, t, "price_gone", {"text": once, "stocks": sorted(fresh)}, _iso(now)):
                 gone = {k: [d for d in v if d not in fresh.get(k, [])] for k, v in gone.items()}    # said tomorrow
             gone = {k: v for k, v in gone.items() if v}
             self.led.set_flag(con, "prices_gone", json.dumps(gone, sort_keys=True) if gone else None, _iso(now))
@@ -1646,8 +1648,24 @@ def _fill_status(out: dict, led, cfg, root: Path, now, path) -> None:
         died = _died_text(root)
         if why is None and died:
             why = died
-        out["due_error"] = why
+        out["due_error"] = why or _waits_for(led, root, d)
     _fill_full(out, led, meta, cfg, root, now)
+
+
+def _waits_for(led, root: Path, d) -> str | None:
+    """Sessions are booked in order, so one that waits for its data holds back every later one, and the reason is on its
+    own row only. What the line says of session d then, when a run has started since d was due (until 2026-12-25 it said
+    that none had)."""
+    start = _read_json(root / "last_start.json") or {}
+    if led is None or float(start.get("at") or 0.0) < clock.run_time(d).timestamp():
+        return None
+    for r in led.sessions():
+        if r["session"] < _d(d) and r["book_status"] == "PENDING" and r["last_error"]:
+            why = r["last_error"]
+            if why.startswith("not booked (") and why.endswith(")"):
+                why = why[len("not booked ("):-1]
+            return messages.reason("NOT_BOOKED_WAITS", d=r["session"], why=why)
+    return None
 
 
 def _finished(led, s) -> str | None:
@@ -1703,8 +1721,11 @@ def _booked_line(led, meta, d) -> dict:
         warnings = [w for w in warnings if w != flags["kill_p95"]]
     if error and flags.get("prices_missing") and flags["prices_missing"] in error:      # the ERROR names it already
         warnings.remove(flags["prices_missing"])
+    # a single stock's price is said on one evening: that of the session it was missed on or, when that one was booked
+    # later, the evening it was
+    tonight = {r["session"] for r in led.sessions() if r["booked_by"] == _d(d)}
     warnings += [json.loads(x["detail"])["text"] for x in led.incidents() if x["cause"] == "price_gone" and
-                 x["session"] == _d(d)]                                                  # said on its own evening only
+                 x["session"] in tonight]
     return {"holds": (m["stack"]["n_long"], m["stack"]["n_short"], m["stack"]["gross"]),
             "today": (today_of("stack"), today_of("control")),
             "total": (m["stack"]["total_return"], m["control"]["total_return"]), "since": meta.get("first_trade"),

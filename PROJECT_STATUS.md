@@ -1,6 +1,15 @@
 # Project status
 
-Last updated: 2026-12-24, about 23:30 Pacific, by the parent session. **The whole lab was reviewed on the owner's
+Last updated: 2026-12-25, by the parent session. **The stack bot is protected before its first full month-end, on the
+owner's "Yes to all five" (the review's list; this is the first).** It refuses to decide when an earlier price its rules
+read is missing, and names it (B049); a missing or vanished price is a WARNING on its line (B050); "restated" is said
+from one cent up (B051); the nightly backup copies its records and both bots' stored inputs, and can rebuild a day in a
+new folder with every file checked (B052). No rule, gate or threshold changed and the sealed fingerprint is the same.
+**Needs the owner before the run of 2026-12-31 (13:17 Pacific):** January's new stocks have no 15-minute bars for the
+half day of 12-24, so that month-end will be refused until he lets the bot fetch them; the repair waits on a branch. See
+"2026-12-25" in `RESEARCH_LOG.md` and `docs/STACK-BOT.md`, section 3.
+
+Before that: 2026-12-24, about 23:30 Pacific, by the parent session. **The whole lab was reviewed on the owner's
 request, and thirteen plain bugs were repaired and merged on his "fix only the bugs on the list that change no gate or
 threshold, on a branch, with the full suite run, and merge".** The report, its ranked list of 21 fixes and the
 register of 180 faults are in `~/Desktop/Claude/coinflip-lab/review/`. Repaired: B033, B035, B038 and B039, and B040

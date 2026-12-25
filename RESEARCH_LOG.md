@@ -1406,3 +1406,29 @@ ledger stays at 236 counted trials, 8 looks).
   passed, 4 skipped, 2 expected failures (both open before this and still open), none failed.
 - **Ledger.** Unchanged: 75 hypotheses, 251 trials, 8 lockbox looks. Nothing registered, no card run, nothing
   downloaded, nothing pushed.
+
+## 2026-12-25: the stack bot refuses on an earlier missing price, speaks up, and is in the backup (B049 to B052)
+
+- **Why.** The owner's "Yes to all five" of 2026-12-25 (the full review's list), this one first and live before
+  2026-12-31, the bot's first full month-end. He allowed one change in what a bot does: this one may refuse to decide
+  when prices are missing.
+- **What changed.** `bank.yaml`, B049 to B052; `docs/STACK-BOT.md`, section 3; `docs/BACKUPS.md`;
+  `research/drafts/stack-2/BOT-SPEC-DECISIONS.md`, item 8. In short: a decision is refused, with the fund and the day
+  named, when a price its rules read on an earlier day is missing, or when more than 2% of the stocks lack a day; a
+  missing or vanished price is said; "restated" is said from one cent up; the bot's records and both bots' stored inputs
+  are in the nightly copy, and a day can be rebuilt in a new folder.
+- **How often it would have refused.** None of its first four live decisions. Of 289 decision days in the 2017 to 2021
+  research data: the 11 after 2021-10-25, a day on which 119 of 200 stocks have no stored bar.
+- **Found on the way: January's new stocks.** The bot fetches a new stock's 15-minute bars from the month-end on only.
+  On the half day of 2026-12-24, 167 of the 200 listed stocks traded under 40% of a usual day, and a day like that
+  without 15-minute bars counts as no price. Six of the seven stocks January's list will probably add (EMR, EOG, KDP,
+  KKR, MNST, MSI; not AXON) would lose that day. Before this change the bot would have decided without them and said
+  nothing. Now it refuses. Fetching the bars changes what the decision reads, so it waits for the owner's yes on a
+  branch of its own. D09 has the same gap, with a much smaller effect (the sweep file).
+- **Checked.** An independent reviewer planted 55 faults (48 caught) and found nine points, no blocker: among them the
+  one above, a volume of 0 that passed for a volume, a good copy that a damaged file would have pushed out after 14
+  nights, one unreadable file that cost the whole night's copy, and a leftover SQLite journal that spoils a restored
+  ledger. All were repaired or written down, and 40 faults planted in the repairs were all caught. The first count of
+  those was wrong: 25 were "caught" by tests that failed in the throwaway copy even with nothing planted, because its
+  temporary folder lay inside the copy. The run now has to pass unbroken first.
+- **Ledger.** Unchanged: 75 hypotheses, 251 trials, 8 lockbox looks. Sealed fingerprint `8b8a12fbec213b0b`, unchanged.

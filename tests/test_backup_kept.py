@@ -7,10 +7,13 @@ Everything here works in temporary folders on made-up files; no test reads the l
 """
 from __future__ import annotations
 
+import errno
 import gzip
 import json
 import os
+import shutil
 import sqlite3
+import tarfile
 import time
 from pathlib import Path
 
@@ -49,6 +52,15 @@ def _backup(root, dest, day):
 
 def _files(folder: Path) -> dict:
     return {str(p.relative_to(folder)): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+def _night(root, tmp_path, day, monkeypatch, *more) -> tuple[int, list]:
+    """One nightly run with its second place: (exit code, [(title, body)] of the warnings it sent)."""
+    sent = []
+    monkeypatch.setattr(backup, "_warn", lambda title, body: sent.append((title, body)))
+    code = backup.main(["--root", str(root), "--dest", str(tmp_path / "dest"), "--mirror", str(tmp_path / "mirror"),
+                        "--day", day, *more])
+    return code, sent
 
 
 # =====================================================================================================================
@@ -130,7 +142,7 @@ def test_a_file_that_cannot_be_read_fails_the_run_and_stops_no_other_copy(bots, 
 
 def test_with_nothing_to_keep_there_is_no_kept_folder(lab, tmp_path):                                   # noqa: F811
     m = _backup(lab, tmp_path / "dest", "2026-12-18")
-    assert m["kept"] == {"files": {}, "new": 0, "errors": []} and m["ok"] is True
+    assert m["kept"] == {"files": {}, "new": 0, "changed": [], "errors": []} and m["ok"] is True
     assert [p.name for p in (tmp_path / "dest").iterdir()] == ["2026-12-18"]
 
 
@@ -138,6 +150,151 @@ def test_the_source_files_are_never_written(bots, tmp_path):
     before = _files(bots / "var")
     _backup(bots, tmp_path / "dest", "2026-12-18")
     assert _files(bots / "var") == before
+
+
+def test_a_kept_copy_is_checked_and_never_left_half_written(bots, tmp_path, monkeypatch):
+    """A copy that comes out different is no copy: nothing with the file's name is left, and the run says so."""
+    real = shutil.copyfile
+
+    def cut(src, dst, **kw):
+        real(src, dst, **kw)
+        if str(src).endswith(Path(DAY_FILE).name):
+            assert Path(dst).name.startswith(".")                               # written under another name first
+            Path(dst).write_bytes(Path(dst).read_bytes()[:10])
+        return dst
+    monkeypatch.setattr(shutil, "copyfile", cut)
+    m = _backup(bots, tmp_path / "dest", "2026-12-18")
+    assert m["ok"] is False and len(m["kept"]["errors"]) == 1 and DAY_FILE in m["kept"]["errors"][0]
+    assert set(_files(tmp_path / "dest/kept")) == {INPUT, QUOTES} == set(m["kept"]["files"])
+
+
+def test_a_kept_copy_damaged_on_this_disk_is_made_good(bots, tmp_path):
+    dest = tmp_path / "dest"
+    _backup(bots, dest, "2026-12-18")
+    (dest / "kept" / QUOTES).write_bytes(b"damaged on this disk")
+    m = _backup(bots, dest, "2026-12-21")
+    beside = m["kept"]["files"][QUOTES]["stored"]
+    assert m["ok"] and beside != QUOTES and m["kept"]["changed"] == [QUOTES]
+    (dest / "kept" / beside).write_bytes(b"damaged too")
+    m = _backup(bots, dest, "2026-12-22")
+    assert m["kept"]["new"] == 1 and m["kept"]["changed"] == []                  # known already: not said again
+    for day in ("2026-12-18", "2026-12-21", "2026-12-22"):
+        r = backup.restore(dest / day, tmp_path / f"back-{day}")
+        assert r["ok"] and (tmp_path / f"back-{day}" / QUOTES).read_bytes() == (bots / QUOTES).read_bytes()
+
+
+def test_a_link_in_a_kept_folder_is_not_followed(bots, tmp_path):
+    _write(tmp_path / "elsewhere.bin", b"not the lab's")
+    os.symlink(tmp_path / "elsewhere.bin", bots / "var/stackbot/inputs/2026-12-21.npz")
+    m = _backup(bots, tmp_path / "dest", "2026-12-18")
+    assert set(m["kept"]["files"]) == {INPUT, DAY_FILE, QUOTES} and m["ok"]
+
+
+def test_a_nearly_full_disk_still_gets_the_ledgers(bots, tmp_path, monkeypatch):
+    """The files written once wait for room; the day itself does not. One warning, not one a file."""
+    _night(bots, tmp_path, "2026-12-18", monkeypatch, "--no-mirror")
+    for n in (21, 22, 23):
+        _write(bots / f"var/stackbot/days/2026-12-{n}.csv.gz", b"more prices" * n)
+    use = shutil.disk_usage(tmp_path)
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: use._replace(free=backup.ROOM + 10))
+    code, sent = _night(bots, tmp_path, "2026-12-23", monkeypatch, "--no-mirror")
+    m = json.loads((tmp_path / "dest/2026-12-23/manifest.json").read_text())
+    assert code == 1 and len(sent) == 1 and len(m["kept"]["errors"]) == 1 and "nearly full" in sent[0][1]
+    assert _count(tmp_path / "dest/2026-12-23/lab.db") == 5 and _count(tmp_path / "dest/2026-12-23/stackbot-state.db") == 4
+    assert set(m["kept"]["files"]) == {INPUT, DAY_FILE, QUOTES}                  # what is stored already is still named
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: use._replace(free=backup.ROOM * 1000))
+    assert _night(bots, tmp_path, "2026-12-24", monkeypatch, "--no-mirror") == (0, [])
+    assert len(_files(tmp_path / "dest/kept")) == 6
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+def test_one_small_file_that_cannot_be_read_costs_only_itself(bots, tmp_path, monkeypatch):
+    """USO's file cannot be read. Until this was repaired, no ledger was copied that night."""
+    _write(bots / "var/stackbot/funds/UUP.csv.gz", b"the dollar fund")
+    f = bots / "var/stackbot/funds/USO.csv.gz"
+    f.chmod(0)
+    try:
+        code, sent = _night(bots, tmp_path, "2026-12-28", monkeypatch)
+    finally:
+        f.chmod(0o644)
+    assert code == 1 and [t for t, _ in sent] == ["Backup failed"] and "funds/USO.csv.gz" in sent[0][1]
+    for place in ("dest", "mirror"):
+        day = tmp_path / place / "2026-12-28"
+        assert _count(day / "lab.db") == 5 and _count(day / "stackbot-state.db") == 4
+        with tarfile.open(day / "extras.tar.gz") as tf:
+            names = tf.getnames()
+        assert "var/stackbot/funds/UUP.csv.gz" in names and "reports/daily/2026-12-04.md" in names
+        assert "var/stackbot/funds/USO.csv.gz" not in names
+
+
+def test_a_small_file_the_bot_is_writing_is_no_error(bots, tmp_path, monkeypatch):
+    """Both jobs start when the Mac wakes: the bot writes USO.csv.gz.tmp and renames it while the archive is made."""
+    funds = bots / "var/stackbot/funds"
+    (funds / "USO.csv.gz.tmp").write_bytes(b"half written")
+    real = Path.read_bytes
+
+    def read(self):
+        if self == funds / "USO.csv.gz" and self.exists():
+            self.unlink()                                                       # gone between the listing and the read
+        return real(self)
+    monkeypatch.setattr(Path, "read_bytes", read)
+    code, sent = _night(bots, tmp_path, "2026-12-28", monkeypatch)
+    assert (code, sent) == (0, []) and _count(tmp_path / "dest/2026-12-28/lab.db") == 5
+    with tarfile.open(tmp_path / "dest/2026-12-28/extras.tar.gz") as tf:
+        assert not [n for n in tf.getnames() if "USO" in n]
+
+
+def test_an_archive_that_cannot_be_written_does_not_cost_the_ledgers(bots, tmp_path, monkeypatch):
+    def full(*a, **k):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(backup, "pack_extras", full)
+    code, sent = _night(bots, tmp_path, "2026-12-28", monkeypatch, "--no-mirror")
+    assert code == 1 and "extras.tar.gz: OSError" in sent[0][1]
+    assert _count(tmp_path / "dest/2026-12-28/lab.db") == 5 and not (tmp_path / "dest/2026-12-28/extras.tar.gz").exists()
+
+
+# =====================================================================================================================
+# 1b. Records that change or vanish although they never should
+# =====================================================================================================================
+def test_the_good_copy_of_a_file_damaged_later_stays(bots, tmp_path, monkeypatch):
+    """An options day's quotes are damaged in the lab after a good night. They cannot be fetched again. Every later day
+    names the damaged file; the good copy used to go with the last day that named it, and no run said a word."""
+    good = (bots / QUOTES).read_bytes()
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    (bots / QUOTES).write_bytes(good[: len(good) // 2])
+    said = [x for n in range(20) for x in _night(bots, tmp_path, f"2027-01-{n + 1:02d}", monkeypatch)[1]]
+    assert len(said) == 1 and QUOTES in said[0][1] and "differs from its first copy" in said[0][1]
+    for place in ("dest", "mirror"):
+        assert not (tmp_path / place / "2026-12-28").exists()                    # the day itself is long gone
+        assert (tmp_path / place / "kept" / QUOTES).read_bytes() == good
+    log = (bots / "var/logs/backup.log").read_text().splitlines()
+    assert [("LOOK" in x) for x in log] == [False, True] + [False] * 19 and all(" OK " in x for x in log)
+
+
+@pytest.mark.parametrize("what", ["var/stackbot/state.db", "var/optionsbot/inputs", "var/stackbot/funds"])
+def test_a_record_that_vanished_from_the_lab_is_said_once(bots, tmp_path, monkeypatch, what):
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    p = bots / what
+    shutil.rmtree(p) if p.is_dir() else p.unlink()
+    code, sent = _night(bots, tmp_path, "2026-12-29", monkeypatch)
+    assert code == 0 and len(sent) == 1
+    assert f"in the copy of 2026-12-28 and no longer in the lab: {what}" in sent[0][1] and "14 nights" in sent[0][1]
+    assert _night(bots, tmp_path, "2026-12-30", monkeypatch) == (0, [])
+
+
+def test_what_the_bot_removes_itself_is_no_loss(bots, tmp_path, monkeypatch):
+    """The stack bot keeps the inputs of its last 20 decisions. A copy from before the change has none of these lists."""
+    _write(bots / "var/stackbot/inputs/2026-12-24.npz", b"a later window")
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch) == (0, [])
+    (bots / INPUT).unlink()
+    assert _night(bots, tmp_path, "2026-12-29", monkeypatch) == (0, [])
+    path = tmp_path / "dest/2026-12-29/manifest.json"
+    m = json.loads(path.read_text())
+    for name in ("kept", "extras_errors"):
+        del m[name]
+    del m["ledgers"]["stackbot-state.db"]
+    path.write_text(json.dumps(m))
+    assert _night(bots, tmp_path, "2026-12-30", monkeypatch) == (0, [])
 
 
 # =====================================================================================================================
@@ -196,6 +353,30 @@ def test_a_manifest_from_before_names_no_kept_file(bots, tmp_path):
     assert r["ok"] and _count(tmp_path / "back/var/stackbot/state.db") == 4
 
 
+def test_a_kept_folder_that_cannot_be_listed_does_not_undo_a_whole_copy(bots, tmp_path, monkeypatch):
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch)[0] == 0
+    real = Path.iterdir
+
+    def iterdir(self):
+        if self == tmp_path / "dest/kept/var/stackbot/days":
+            raise PermissionError(errno.EPERM, "Operation not permitted", str(self))
+        return real(self)
+    monkeypatch.setattr(Path, "iterdir", iterdir)
+    assert _night(bots, tmp_path, "2026-12-29", monkeypatch) == (0, [])
+    assert (tmp_path / "dest/2026-12-29/manifest.json").exists() and (tmp_path / "mirror/2026-12-29/lab.db").exists()
+
+
+def test_an_old_copy_that_cannot_be_removed_does_not_undo_a_whole_copy(bots, tmp_path, monkeypatch):
+    def stuck(dest, keep):
+        if Path(dest) == tmp_path / "dest":
+            raise PermissionError(errno.EPERM, "Operation not permitted")
+        return []
+    monkeypatch.setattr(backup, "prune", stuck)
+    code, sent = _night(bots, tmp_path, "2026-12-28", monkeypatch)
+    assert code == 0 and [t for t, _ in sent] == ["Backup made, but look at this"] and "not removed" in sent[0][1]
+    assert (tmp_path / "mirror/2026-12-28/lab.db").exists()
+
+
 def test_only_the_kept_folders_own_files_are_ever_removed(bots, tmp_path):
     dest = tmp_path / "dest"
     _backup(bots, dest, "2026-12-01")
@@ -226,16 +407,34 @@ def test_the_mirror_gets_the_kept_files_and_copies_each_once(bots, tmp_path, mon
     assert _files(mir / "kept") == _files(tmp_path / "dest/kept") and len(_files(mir / "kept")) == 3
     stamps = {p: (mir / "kept" / p).stat().st_mtime_ns for p in (INPUT, DAY_FILE, QUOTES)}
     _write(bots / "var/stackbot/days/2026-12-21.csv.gz", b"the next day's prices")
-    (mir / "kept" / QUOTES).write_bytes(b"cut")                                # a copy that is not whole
     assert _main(bots, tmp_path, "2026-12-21") == 0
     assert _files(mir / "kept") == _files(tmp_path / "dest/kept")
-    assert all((mir / "kept" / p).stat().st_mtime_ns == stamps[p] for p in (INPUT, DAY_FILE))
+    assert all((mir / "kept" / p).stat().st_mtime_ns == stamps[p] for p in stamps)
     log = (bots / "var/logs/backup.log").read_text().splitlines()
     assert "kept files 3 (3 new)" in log[0] and "kept files 4 (1 new)" in log[1]
 
 
+def test_a_copy_of_another_size_in_the_mirror_is_left_and_the_good_one_goes_beside_it(bots, tmp_path, monkeypatch):
+    """It may be the first copy of a file that changed, and nothing here is ever written over: every day in the mirror
+    still restores what it held."""
+    old, mir = (bots / DAY_FILE).read_bytes(), tmp_path / "mirror"
+    assert _night(bots, tmp_path, "2026-12-28", monkeypatch)[0] == 0
+    shutil.rmtree(tmp_path / "dest/kept")                                      # the copies on this disk are lost
+    _write(bots / DAY_FILE, b"written again with other prices")
+    (mir / "kept" / QUOTES).write_bytes(b"cut")
+    for day in ("2026-12-29", "2026-12-30"):
+        assert _night(bots, tmp_path, day, monkeypatch)[0] == 0
+    assert (mir / "kept" / DAY_FILE).read_bytes() == old
+    assert len(_files(mir / "kept")) == 5                                      # two files, each with one beside it
+    for day, want in (("2026-12-28", old), ("2026-12-30", b"written again with other prices")):
+        r = backup.restore(mir / day, tmp_path / f"back-{day}")
+        assert r["ok"] and (tmp_path / f"back-{day}" / DAY_FILE).read_bytes() == want, r["not_restored"]
+        assert (tmp_path / f"back-{day}" / QUOTES).read_bytes() == (bots / QUOTES).read_bytes()
+
+
 def test_the_mirror_prunes_by_the_copies_on_this_disk(bots, tmp_path, monkeypatch):
     monkeypatch.setattr(backup, "_warn", lambda *a: pytest.fail(f"no warning expected: {a}"))
+    _write(bots / "var/stackbot/inputs/2026-12-24.npz", b"a later window")
     assert _main(bots, tmp_path, "2026-12-01", "--keep", "2") == 0
     (bots / INPUT).unlink()
     assert _main(bots, tmp_path, "2026-12-02", "--keep", "2") == 0
@@ -313,6 +512,18 @@ def test_restoring_into_the_lab_or_over_other_files_is_refused(bots, tmp_path, m
     assert "--into" in capsys.readouterr().out
 
 
+def test_the_lab_is_refused_in_any_letter_case(bots, tmp_path):
+    _backup(bots, tmp_path / "dest", "2026-12-18")
+    other = bots.with_name(bots.name.upper())
+    if not other.exists():
+        pytest.skip("this disk tells letter case apart")
+    with pytest.raises(backup.Refused):
+        backup.restore(tmp_path / "dest/2026-12-18", other / "var" / "back")
+    with pytest.raises(backup.Refused):
+        backup.restore(tmp_path / "dest/2026-12-18", (tmp_path / "DEST") / "back")
+    assert not (bots / "var/back").exists() and not (tmp_path / "dest/back").exists()
+
+
 def test_a_manifest_can_not_send_a_file_outside_the_folder(bots, tmp_path):
     dest = tmp_path / "dest"
     _backup(bots, dest, "2026-12-18")
@@ -352,11 +563,58 @@ def test_a_restored_stack_bot_has_the_same_totals_and_goes_on_the_same_way(lab, 
 
 
 def test_a_restored_ledger_is_checked_as_a_database(bots, tmp_path):
+    """The sha256 only says that the copy is the one that was made; the check says that it is a ledger."""
+    day = tmp_path / "dest/2026-12-18"
     _backup(bots, tmp_path / "dest", "2026-12-18")
-    assert backup.restore(tmp_path / "dest/2026-12-18", tmp_path / "back")["ok"]
-    con = sqlite3.connect(tmp_path / "back/var/stackbot/state.db")
-    assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-    con.close()
+    assert backup.restore(day, tmp_path / "back")["ok"]
+    (day / "stackbot-state.db").write_bytes(b"the bytes the manifest names, and no database" * 50)
+    m = json.loads((day / "manifest.json").read_text())
+    m["files"]["stackbot-state.db"]["sha256"] = backup._sha256(day / "stackbot-state.db")
+    (day / "manifest.json").write_text(json.dumps(m))
+    r = backup.restore(day, tmp_path / "back2")
+    assert r["ok"] is False and len(r["not_restored"]) == 1
+    assert r["not_restored"][0].startswith("stackbot-state.db: integrity check: ")
+    assert not (tmp_path / "back2/var/stackbot/state.db").exists() and _count(tmp_path / "back2/var/lab.db") == 5
+
+
+def test_the_written_restore_step_gives_the_copy_back(tmp_path):
+    """docs/BACKUPS.md, "Restoring a file", step 3, after the Mac died in the middle of a write: the dead write's journal
+    still lies beside the damaged ledger, and SQLite would play it into the good copy that takes its place."""
+    step = (Path(backup.__file__).parents[1] / "docs/BACKUPS.md").read_text().split("## Restoring a file")[1]
+    for name in ("var/lab.db-journal", "var/lab.db-wal", "var/lab.db-shm"):
+        assert name in step, name
+    live, lab_ = tmp_path / "live", tmp_path / "lab"
+    live.mkdir()
+    c = sqlite3.connect(live / "lab.db", isolation_level=None)
+    c.execute("PRAGMA cache_size=5")
+    c.execute("CREATE TABLE marks (session TEXT PRIMARY KEY, equity REAL, note TEXT)")
+    c.execute("BEGIN")
+    c.executemany("INSERT INTO marks VALUES (?, ?, ?)", [(f"s{i:04d}", 10000 + i, "x" * 200) for i in range(400)])
+    c.execute("COMMIT")
+    backup.copy_ledger(live / "lab.db", tmp_path / "nightly.db")
+    c.execute("BEGIN")
+    c.executemany("INSERT INTO marks VALUES (?, ?, ?)", [(f"s{i:04d}", 1.0, "y" * 200) for i in range(400, 700)])
+    c.execute("DELETE FROM marks WHERE session < 's0200'")
+    c.execute("COMMIT")
+    c.execute("BEGIN")
+    c.executemany("UPDATE marks SET note = ? WHERE rowid = ?", [("z" * 180, 200 + i) for i in range(400)])
+    shutil.copytree(live, lab_)                                                # the disk as the power cut left it
+    c.execute("ROLLBACK")
+    c.close()
+    assert (lab_ / "lab.db-journal").exists()
+    for name in ("lab.db", "lab.db-journal", "lab.db-wal", "lab.db-shm"):       # the step as written
+        if (lab_ / name).exists():
+            os.rename(lab_ / name, lab_ / f"{name}.damaged")
+    shutil.copyfile(tmp_path / "nightly.db", lab_ / "lab.db")
+    r = sqlite3.connect(lab_ / "lab.db")
+    assert r.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    assert r.execute("SELECT count(*), min(session), max(session) FROM marks").fetchone() == (400, "s0000", "s0399")
+    r.close()
+
+
+def test_the_operators_page_knows_what_is_copied():
+    page = " ".join((Path(backup.__file__).parents[1] / "OPERATIONS.md").read_text().split())
+    assert "the decisions' stored quotes) is not in it" not in page
 
 
 def test_a_restored_bot_without_its_price_store_fetches_every_session_again(tmp_path, monkeypatch):

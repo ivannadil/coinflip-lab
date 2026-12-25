@@ -15,8 +15,10 @@ tests/test_stackbot_build.py fails any test that reaches for a socket.
 """
 from __future__ import annotations
 
+import functools
 import json
 import shutil
+import time
 
 import numpy as np
 import pandas as pd
@@ -24,7 +26,7 @@ import pytest
 
 from qlab import cal
 from qlab.stackbot import bot as B
-from qlab.stackbot import clock, data as D, decide as DEC, messages as M
+from qlab.stackbot import clock, data as D, decide as DEC, fingerprint as FP, messages as M
 from qlab.stackbot.ledger import Ledger
 
 from .test_stackbot_build import (PARAMS, _enabled_config, _full, at, cfg, days, full_copy, home, line_at,  # noqa: F401
@@ -38,7 +40,9 @@ STOCK_FIELDS = ("O", "H", "L", "C", "V", "night", "day")
 
 class Holed(D.SyntheticProvider):
     """The made-up provider with holes in what it serves while they are listed: `gaps` [(fund, day, field or None for
-    the whole row)], `bars` {day: [keys]}. A test empties them to bring the prices back."""
+    the whole row)], `bars` {day: [keys]}. A test empties them to bring the prices back. `gap` is what stands in a
+    hole: yfinance puts 0 where it has no volume."""
+    gap = np.nan
 
     def __init__(self, full, gaps=(), bars=None, **kw):
         super().__init__(full, **kw)
@@ -49,7 +53,8 @@ class Holed(D.SyntheticProvider):
         sess = pd.DatetimeIndex(out.sessions)
         for fund, day, field in self.gaps:
             for f in ((field,) if field else ("adj_close", "volume")):
-                out.funds[fund][f][sess.get_loc(pd.Timestamp(day))] = np.nan
+                if pd.Timestamp(day) in sess:
+                    out.funds[fund][f][sess.get_loc(pd.Timestamp(day))] = self.gap
         col = {str(k): j for j, k in enumerate(out.keys)}
         for day, keys in self.bars.items():
             if pd.Timestamp(day) not in sess:
@@ -85,6 +90,16 @@ def start_from(shared, tmp_path, name="bot", **kw):
 
 def _index(data, day):
     return int(pd.DatetimeIndex(data.sessions).get_loc(pd.Timestamp(day)))
+
+
+def _choices(led, day, book="stack"):
+    return {d["sleeve"]: (d["cash"], d["choice"], d["long"], d["short"])
+            for d in led.decisions() if d["decide"] == day and d["book"] == book}
+
+
+def _booked_names(b, day, n):
+    f = D.read_day_file(b.days_dir / f"{day}.csv.gz")
+    return list(f.loc[(f["kind"] == "key") & (f["has_bar"] == 1), "name"])[:n]
 
 
 def _facts(data, day, sleeves):
@@ -185,7 +200,18 @@ def test_a_price_that_is_no_price_counts_as_missing(bad):
     data = full_copy()
     i = _index(data, MONTH_AND_WEEK)
     data.funds["GLD"]["adj_close"][i - 30] = bad
-    assert list(D.price_gaps(data, i, True, True)) == ["GLD"]
+    data.funds["XLE"]["volume"][i - 30] = bad                            # Yahoo's data say 0 where they have no volume
+    assert list(D.price_gaps(data, i, True, True)) == ["GLD"] and list(D.volume_gaps(data, i)) == ["XLE"]
+
+
+def test_the_days_own_volume_counts_when_its_price_is_there():
+    data = full_copy()
+    i = _index(data, WEEK_ONLY)
+    data.funds["XLK"]["volume"][i] = 0.0
+    assert D.volume_gaps(data, i) == {"XLK": [WEEK_ONLY]}
+    data.funds["XLK"]["adj_close"][i] = np.nan                           # the whole row: funds_missing names it
+    data.funds["XLK"]["volume"][i] = np.nan
+    assert D.volume_gaps(data, i) == {} and D.funds_missing(data, i) == ["XLK"]
 
 
 def test_a_thin_earlier_session_is_found_by_the_same_two_percent_as_the_day_itself():
@@ -203,6 +229,47 @@ def test_a_thin_earlier_session_is_found_by_the_same_two_percent_as_the_day_itse
     data.has_bar[r, wanted[allowed - already]] = False
     assert D.thin_days(data, i) == {f"{data.sessions[r]:%Y-%m-%d}": (allowed + 1, n)}
     assert D.thin_days(data, r) == {}                                    # only sessions before the one asked about
+    assert D.thin_days(data, r + 1) == D.thin_days(data, i)              # and yesterday is one of them
+
+
+def test_stocks_that_have_left_the_list_since_still_count_on_their_own_day():
+    """The rules measure an earlier day against all the stocks listed on it, so those that have left since count too."""
+    data = full_copy()
+    i, r = _index(data, MONTH_AND_WEEK), _index(data, "2026-08-14")
+    U, has = np.asarray(data.U).astype(bool), np.asarray(data.has_bar).astype(bool)
+    left = np.flatnonzero(U[r] & ~U[i + 1] & has[r])
+    allowed = int(np.floor(D.MISSING_LIMIT * U[r].sum() + 1e-9)) - int((U[r] & ~has[r]).sum())
+    assert len(left) > allowed >= 0 and "2026-08-14" not in D.thin_days(data, i)
+    data.has_bar[r, left[:allowed + 1]] = False
+    assert D.thin_days(data, i)["2026-08-14"] == (allowed + 1 + int((U[r] & ~has[r]).sum()), int(U[r].sum()))
+
+
+def _new_in_january(data, day):
+    """The stocks on the list of the first January session that are neither on December's list nor on that of `day`,
+    and have a bar on `day`."""
+    U = np.asarray(data.U).astype(bool)
+    i, r = _index(data, MONTH_AND_WEEK), _index(data, day)
+    return np.flatnonzero(U[i + 1] & ~U[i] & ~U[r] & np.asarray(data.has_bar)[r].astype(bool))
+
+
+def test_the_list_the_decision_chooses_from_counts_too():
+    """A month-end's decision chooses from the new month's list. Its new stocks can lack a day that every stock of the
+    old list has: the bot fetches their 15-minute bars from the month-end on, and a quiet day without them (24 December
+    2026) counts as no price."""
+    data = full_copy()
+    i, r = _index(data, MONTH_AND_WEEK), _index(data, "2026-11-30")
+    new = _new_in_january(data, "2026-11-30")
+    n = int(np.asarray(data.U)[i + 1].sum())
+    lacking = int((np.asarray(data.U)[i + 1] & ~np.asarray(data.has_bar)[r]).sum())
+    allowed = int(np.floor(D.MISSING_LIMIT * n + 1e-9)) - lacking
+    assert len(new) > allowed + 1
+    data.has_bar[r, new[:allowed]] = False
+    assert D.thin_days(data, i) == {}
+    data.has_bar[r, new[allowed]] = False
+    assert D.thin_days(data, i) == {"2026-11-30": (allowed + lacking + 1, n)}
+    assert D.thin_days(data, i - 1) == {}                                # the evening before, the old list still counts
+    data.has_bar[: r + 1, new] = data.U[: r + 1, new] = False            # not trading yet: nothing is missing that day
+    assert "2026-11-30" not in D.thin_days(data, i)
 
 
 # =====================================================================================================================
@@ -274,6 +341,73 @@ def test_a_missing_volume_stops_only_n2(to_30_dec, tmp_path):
     assert {d["sleeve"] for d in b.led.decisions("stack") if d["decide"] == MONTH_AND_WEEK} == set(clock.MONTHLY)
     assert "ERROR: no decision for N2 (missing volume: XLE on 2026-12-29); " in line_at(b.root, at(MONTH_AND_WEEK,
                                                                                                   "16:30"))
+    b.close()
+
+
+@pytest.mark.parametrize("day", ["2026-12-16", WEEK_ONLY])
+def test_a_volume_of_zero_is_a_missing_volume(tmp_path, day):
+    """yfinance fills a volume it does not have with 0, and N2's week-end choice changed in silence."""
+    b = holed_bot(tmp_path)
+    for d in days("2026-12-15", "2026-12-17"):
+        b.run(at(d))
+    b.provider.gap, b.provider.gaps = 0.0, [("XLK", day, "volume")]
+    out = b.run(at(WEEK_ONLY))
+    assert out["booked"] == [WEEK_ONLY] and out["decided"][0]["n2_failed"] is True
+    assert b.led.session(WEEK_ONLY)["decide_error"] == f"no decision for N2 (missing volume: XLK on {day})"
+    assert _choices(b.led, WEEK_ONLY) == {}
+    b.close()
+
+
+def test_new_stocks_that_lack_a_day_stop_the_month_end_and_are_said(to_30_dec, tmp_path):
+    """The stocks new on January's list have no bar on 2026-11-30. The bot used to decide without them and without a
+    word. The evenings before cannot say it: January's list is made on the month-end."""
+    data = _full()
+    listed = np.asarray(data.U)[_index(data, MONTH_AND_WEEK) + 1].astype(bool)
+    new = [str(data.keys[j]) for j in _new_in_january(data, "2026-11-30")]
+    whole, b = (start_from(to_30_dec, tmp_path, name, bars=bars) for name, bars in
+                (("whole", None), ("holed", {"2026-11-30": new})))
+    assert whole.run(at(MONTH_AND_WEEK))["decided"] and len(_choices(whole.led, MONTH_AND_WEEK)) == 9
+    out = b.run(at(MONTH_AND_WEEK))
+    assert out["booked"] == [MONTH_AND_WEEK] and out["decided"] == []
+    already = int((listed & ~np.asarray(data.has_bar)[_index(data, "2026-11-30")].astype(bool)).sum())
+    words = f"missing prices: {len(new) + already} of {int(listed.sum())} stocks on 2026-11-30"
+    assert f"ERROR: no decision ({words}); " in line_at(b.root, at(MONTH_AND_WEEK, "16:30"))
+    b.provider.bars = {}                                                        # back before the open: it decides
+    assert b.run(at(MONTH_AND_WEEK, "18:00"))["decided"]
+    assert _choices(b.led, MONTH_AND_WEEK) == _choices(whole.led, MONTH_AND_WEEK)
+    whole.close()
+    b.close()
+
+
+def test_an_early_close_waits_for_an_earlier_gap_until_its_own_cutoff(tmp_path):
+    """2026-12-24 closes at 13:00 and is the week's last session: the cutoff is 13:55, and a price that comes back later
+    makes no decision."""
+    b = holed_bot(tmp_path)
+    for d in days("2026-12-15", "2026-12-23"):
+        b.run(at(d))
+    b.provider.gaps = [("XLK", "2026-12-18", "adj_close")]                      # the week-end before
+    for t in ("13:18", "13:54"):
+        out = b.run(at("2026-12-24", t))
+        assert out["decided"] == [] and b.led.session("2026-12-24")["decide_status"] == "NONE", t
+    assert b.led.session("2026-12-24")["book_status"] == "DONE"
+    assert b.run(at("2026-12-24", "13:56"))["failed"] == ["2026-12-24"]
+    b.provider.gaps = []
+    b.run(at("2026-12-24", "14:10"))
+    row = b.led.session("2026-12-24")
+    assert row["decide_status"] == "FAILED" and _choices(b.led, "2026-12-24") == {}
+    assert row["decide_error"].endswith("at 13:55 New York on 2026-12-24 (missing price: XLK on 2026-12-18)")
+    b.close()
+
+
+def test_a_look_at_the_prices_that_fails_stops_no_decision_and_no_booking(tmp_path, monkeypatch):
+    def broken(*a, **k):
+        raise RuntimeError("planted")
+    monkeypatch.setattr(B.data_mod, "gone_bars", broken)
+    b = holed_bot(tmp_path)
+    for d in days("2026-12-15", WEEK_ONLY):
+        b.run(at(d))
+    row = b.led.session(WEEK_ONLY)
+    assert row["decide_status"] == "DONE" and row["book_status"] == "DONE"
     b.close()
 
 
@@ -405,6 +539,98 @@ def test_a_second_stock_price_gone_the_same_evening_is_said_the_next(tmp_path):
     b.close()
 
 
+def test_a_stock_price_found_gone_on_an_evening_that_is_not_booked_is_said_when_it_is(tmp_path):
+    """^IRX fails on 2026-12-21, so that evening's line has no room for a warning, and the next evening's used to say
+    only what was filed under its own date."""
+    b = B.StackBot(cfg(), tmp_path, Holed(_full(), fail={"irx": {"2026-12-21": 1}}))
+    for d in days("2026-12-15", "2026-12-18"):
+        b.run(at(d))
+    k = _booked_names(b, "2026-12-17", 1)
+    b.provider.bars = {"2026-12-17": k}
+    assert b.run(at("2026-12-21"))["booked"] == []
+    said = [line_at(tmp_path, at("2026-12-21", "16:30"))]
+    for d in ("2026-12-22", "2026-12-23"):
+        b.run(at(d))
+        said.append(line_at(tmp_path, at(d, "16:30")))
+    words = f"missing price: {b.ticker(k[0])} on 2026-12-17"
+    assert [words in x for x in said] == [False, True, False], said
+    b.close()
+
+
+def test_a_bar_gone_on_a_thin_day_is_said_once_the_others_are_back(tmp_path):
+    """While the whole day is thin the line names the day. When all but one stock come back, that one is news."""
+    b = holed_bot(tmp_path)
+    for d in days("2026-12-15", "2026-12-18"):
+        b.run(at(d))
+    names = _booked_names(b, "2026-12-17", 40)
+    b.provider.bars = {"2026-12-17": names}
+    b.run(at("2026-12-21"))
+    assert "stocks on 2026-12-17." in line_at(tmp_path, at("2026-12-21", "16:30"))
+    b.provider.bars = {"2026-12-17": names[:1]}
+    b.run(at("2026-12-22"))
+    assert line_at(tmp_path, at("2026-12-22", "16:30")).endswith(
+        f"; WARNING: missing price: {b.ticker(names[0])} on 2026-12-17.")
+    b.run(at("2026-12-23"))
+    assert "WARNING" not in line_at(tmp_path, at("2026-12-23", "16:30"))
+    b.close()
+
+
+@functools.lru_cache(maxsize=1)
+def _wide():
+    return FP.made_up_data(start="2025-06-02", sessions=440, keys=240, seed=7, list_size=200)          # as live: 200 listed
+
+
+def test_many_prices_gone_at_once_do_not_break_the_line(tmp_path):
+    """Three stocks lose their stored history on one evening, after about 130 booked sessions. The incident's detail was
+    cut in the middle, and the line became "status unavailable", hiding whatever else the evening had to say."""
+    full = _wide()
+    b = holed_bot(tmp_path, full=full)
+    for d in days("2026-12-15", "2026-12-18"):
+        b.run(at(d))
+    j, i = _index(full, "2026-12-15"), _index(full, "2026-12-18")
+    for r in range(j - 130, j):                         # what days/ holds 130 sessions on, here for earlier sessions
+        D.write_day_file(b.days_dir / f"{full.sessions[r]:%Y-%m-%d}.csv.gz", D.day_frame(full, r))
+    U, has = np.asarray(full.U), np.asarray(full.has_bar)
+    keys = [str(full.keys[k]) for k in range(full.K) if (U[j - 130:i + 1, k] & has[j - 130:i + 1, k]).all()][:3]
+    b.provider.bars = {f"{full.sessions[r]:%Y-%m-%d}": keys for r in range(j - 130, i)}
+    assert b.run(at("2026-12-21"))["booked"] == ["2026-12-21"]
+    text = line_at(tmp_path, at("2026-12-21", "16:30"))
+    assert "; WARNING: " in text and "missing prices: 3 stocks on " in text and "status unavailable" not in text
+    detail = json.loads(next(x["detail"] for x in b.led.incidents() if x["cause"] == "price_gone"))
+    assert detail["stocks"] == sorted(keys)
+    b.close()
+
+
+def test_an_incident_too_long_to_keep_is_still_readable(tmp_path):
+    led = Ledger(tmp_path / "state.db")
+    for n, detail in enumerate([{"text": "what is said", "rows": ["x" * 50] * 200}, ["x" * 50] * 200, {"text": "short"}]):
+        with led.tx() as con:
+            assert led.incident(con, f"2026-12-{n + 1:02d}", "price_gone", detail, "2026-12-01T00:00:00") is True
+    kept = [json.loads(x["detail"]) for x in led.incidents()]
+    assert kept[0]["text"] == "what is said" and kept[1]["text"] is None and kept[2] == {"text": "short"}
+    assert all(len(x["detail"]) < 6000 for x in led.incidents())
+    led.close()
+
+
+def test_the_line_names_the_session_that_waits(tmp_path):
+    """More than 2% of the listed stocks have no bar on 2026-12-21, so it is not booked, nor is any later session. The
+    evenings after it said "no run has started", although the run had started and ended."""
+    b = holed_bot(tmp_path)
+    for d in days("2026-12-15", "2026-12-18"):
+        b.run(at(d))
+    b.provider.bars = {"2026-12-21": _booked_names(b, "2026-12-18", 6)}
+    for d in ("2026-12-21", "2026-12-22"):
+        b.run(at(d))
+    assert "no run has started for 2026-12-22 (due 16:17 New York)" in line_at(tmp_path, at("2026-12-22", "16:30"))
+    for name in ("last_start.json", "last_finish.json"):                        # the runner's own record: it ran and ended
+        (tmp_path / name).write_text(json.dumps({"pid": 1, "at": time.time()}))
+    text = line_at(tmp_path, at("2026-12-22", "16:30"))
+    assert ": ERROR: not booked (it waits for 2026-12-21: Alpaca had no daily bar for " in text and "started" not in text
+    b.provider.bars = {}
+    assert b.run(at("2026-12-23"))["booked"] == ["2026-12-21", "2026-12-22", "2026-12-23"]
+    b.close()
+
+
 def test_a_day_file_that_cannot_be_read_is_said_and_stops_nothing(tmp_path):
     b = holed_bot(tmp_path)
     for d in days("2026-12-15", "2026-12-18"):
@@ -463,8 +689,9 @@ def test_the_offline_dry_run_reads_uso_and_uup_as_the_bot_does(tmp_path, monkeyp
     ({"XLK": ["2026-12-14", "2026-12-15"]}, "missing prices: XLK on 2026-12-14 and 2026-12-15"),
     ({"XLB": ["2026-12-22"], "XLE": ["2026-12-22"]}, "missing prices: XLB and XLE on 2026-12-22"),
     ({f: ["2026-12-22"] for f in D.SECTOR_FUNDS}, "missing prices: 9 funds on 2026-12-22 (XLB, XLE, XLF and 6 more)"),
+    ({"GLD": ["2026-11-10"], "SPY": ["2026-03-02"]}, "missing prices: GLD on 2026-11-10 and SPY on 2026-03-02"),
     ({"SPY": ["2026-12-21"], "XLB": ["2026-12-22"], "XLE": ["2026-12-22"], "XLF": ["2026-12-22"]},
-     "missing prices: 4 funds on 2026-12-21 and 2026-12-22 (SPY, XLB, XLE and XLF)")])
+     "missing prices: 4 funds, not all on the same day: 2026-12-21 and 2026-12-22 (SPY, XLB, XLE and XLF)")])
 def test_missing_prices_are_named_in_a_few_words(gaps, want):
     assert M.missing("price", gaps, "funds") == want
 

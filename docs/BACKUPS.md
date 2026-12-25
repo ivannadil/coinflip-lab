@@ -34,7 +34,8 @@ commit.
 
 Each of these files goes once into `kept/`, beside the day folders, and every day's `manifest.json` names the ones that
 belong with it. Nothing in `kept/` is ever written over: a file that changed after all is stored beside the first copy,
-with part of its sha256 in its name.
+with part of its sha256 in its name, and one warning says so. The first copy, `kept/<path>`, stays for as long as any
+stored day names that file, so a file damaged later never pushes out its good copy.
 
 Two things are never copied:
 - the keys file (`.env`);
@@ -48,13 +49,18 @@ Two things are never copied:
 - **On this disk:** `~/coinflip-lab-backups/<YYYY-MM-DD>/`.
 - **Off the Mac:** the same folder in `~/Desktop/Claude/coinflip-lab/backups/<YYYY-MM-DD>/`, which iCloud syncs.
 - **Retention:** each place keeps the newest 14 days. Only folders named like a date are ever removed, and files in
-  `kept/` that no remaining day names. If a day's manifest can't be read, nothing in `kept/` is removed.
+  `kept/` that no remaining day names any more. If a day's manifest can't be read, nothing in `kept/` is removed.
 - **Size:** on 2026-12-25 a day folder was 5.7 MB and `kept/` 11.5 MB. Stack 2's ledger grows by about 0.15 MB a
   session, so after a year the 14 day folders could take about 600 MB in each place, and `kept/` about 80 MB. Look
   again in the summer of 2027.
 - **Each run** writes one line to `var/logs/backup.log`.
 - **Problems:**
-  - A failed copy sends one Discord warning, "Backup failed".
+  - A failed copy sends one Discord warning, "Backup failed". One file that can't be read costs itself alone:
+    everything else is copied, and the warning names the file.
+  - "Backup made, but look at this" is sent when the copy is whole but something is odd: a record that the copy before
+    still had is gone from the lab, a file that should never change differs from its first copy, or an old copy can't be
+    removed. It is said once. The last whole copy goes after 14 nights, so restore it before then if it is needed.
+  - On a disk that is nearly full the ledgers come first; the files that never change wait for room, with a warning.
   - If the Desktop copy can't be written, a "Backup mirror failed" warning is sent, and the copy on this disk still
     stands.
 - **By hand:** `.venv/bin/python -m qlab.backup` runs it now; add `--no-mirror` for this disk only.
@@ -84,7 +90,9 @@ folder as from the lab.
    sqlite3 ~/coinflip-lab-backups/<day>/lab.db "PRAGMA integrity_check"
    ```
    It must print `ok`. `manifest.json` in the same folder has each file's sha256.
-3. Keep the damaged file aside, then copy the good one in. The names map back as follows: `lab.db` to `var/lab.db`,
+3. Keep the damaged file aside, then copy the good one in. Move the files SQLite left beside it aside too (`-journal`,
+   `-wal`, `-shm`): after a crash in the middle of a write they still hold that write, and SQLite would play it into
+   the good copy. The names map back as follows: `lab.db` to `var/lab.db`,
    `paper.db` to `var/paper.db`, `stockbot-state.db` to `var/stockbot/state.db`, `optionsbot-state.db` to
    `var/optionsbot/state.db`, `stockbot-paper.db` to `var/stockbot/paper.db`, `stackbot-state.db` to
    `var/stackbot/state.db`. Restore the stock bot's two files from the same day: the paper book's paper stages are
@@ -93,7 +101,7 @@ folder as from the lab.
    folder with the command above and move what you need from there. Stack 2's `cache/` is not copied: its next run
    fetches every session again.
    ```bash
-   mv var/lab.db var/lab.db.damaged
+   for f in var/lab.db var/lab.db-journal var/lab.db-wal var/lab.db-shm; do [ -e $f ] && mv $f $f.damaged; done
    cp ~/coinflip-lab-backups/<day>/lab.db var/lab.db
    ```
 4. Start the jobs again:

@@ -14,7 +14,8 @@ This installs a background job for your user account only:
 
   what     $REPO/.venv/bin/python -m qlab.backup
   when     every day at 21:30 (if the Mac is asleep then, when it next wakes)
-  copies   var/lab.db, var/paper.db, var/stockbot/state.db and the small running output git does not keep
+  copies   the lab's ledgers (research, fund bots, stock bot, options bot, Stack 2), what their decisions read and the
+           small running output git does not keep
   to       ~/coinflip-lab-backups/<day>/ and ~/Desktop/Claude/coinflip-lab/backups/<day>/ (14 days each)
   never    the keys file (.env) or the market-data cache
   writes   $TARGET
