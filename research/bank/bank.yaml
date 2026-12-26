@@ -744,6 +744,20 @@ entries:
     closed: '2026-12-25'
     note: The owner allowed this bot, and only this bot, to refuse when prices are missing (2026-12-25). On whole data
       nothing changes (55 evenings run with and without it by a reviewer).
+  - id: B055
+    lane: fix
+    opened: '2026-12-26'
+    source: an independent review of the newer member list (W003), its second look
+    what_went_wrong: 'Each try of D09''s REFRESH replaces the daily files with rows up to the day it stores. A try that
+      came after a later evening''s REFRESH cut the later days off again: the next decision would have found no price of
+      them, bought nothing and said nothing. It has not happened live: all 19 evenings to 2026-12-24 were stored at the
+      first try. January''s list brings four stocks whose history has to be downloaded that evening, so a late try is
+      likelier than before.'
+    one_change: A try asks for the daily rows up to the newest stored day, not only up to its own.
+    touches: [code:qlab/stockbot/bot.py]
+    test: tests/test_live_members.py::test_an_evening_finished_late_keeps_the_later_days
+    status: fixed
+    closed: '2026-12-26'
   # ------------------------------------------------------------------------------------------------ watch
   - id: W001
     lane: watch

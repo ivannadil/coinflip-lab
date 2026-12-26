@@ -30,6 +30,9 @@ REFRESH_AFTER_CLOSE = pd.Timedelta(minutes=40)
 CHECK_AFTER_CLOSE = pd.Timedelta(minutes=50)
 CATCH_UP_SESSIONS = 5                 # the default look-back of due(); the bot passes every unfinished session
 QUIET_BEFORE_DECIDE = pd.Timedelta(minutes=15)
+# how long a new month's list waits for the first prices of a stock that has just joined the index: until 07:50 before the
+# month's first session, when the stack bot ends its own wait (its LAST_START_BEFORE_OPEN)
+NEW_MEMBER_WAIT_ENDS = pd.Timedelta(minutes=100)
 # the fund bots' order windows, minutes before the open and the close (config/system.yaml `schedule`; these are its
 # values on 2026-11-30 and the fallback when the file cannot be read)
 FUND_SCHEDULE = {"pre_open_start_min": 60, "pre_open_end_min": 12, "pre_close_start_min": 40, "pre_close_end_min": 15}

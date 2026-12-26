@@ -11,9 +11,10 @@ import pytest
 
 from qlab import cal
 from qlab.data import minute, stocks, store
+from qlab.stackbot import clock as stack_clock
 from qlab.stackbot import data as D
 from qlab.stockbot import bot as sb
-from qlab.stockbot import feed, members, universe
+from qlab.stockbot import clock, feed, members, universe
 from qlab.stocks import panel as panel_mod
 
 from .test_stackbot_build import FakeAlpaca, _feed_bot, at, home, no_network  # noqa: F401
@@ -246,6 +247,14 @@ class Bot:
         assert not out["errors"], out
         return out
 
+    def finish(self, day, when=None, hour="16:45"):
+        """D09's whole REFRESH of `day`, at that hour of `when` (the same day by default): how it ended."""
+        return self.bot.refresh(pd.Timestamp(day), at(when or day, hour))["status"]
+
+    def listed(self): return list(pd.read_csv(self.top)["key"]) if self.top.exists() else None
+
+    def said(self): return [title.split(": ", 1)[1] for _, title, _ in self.bot.notifier.sent]
+
     def panel(self, first="2026-12-01", last="2027-01-08"):
         source = feed.LiveSource(self.bot.cache, live_top=feed.load_live_top(self.top))
         return panel_mod.build_stock_panel(first, last, history_from=first, source=source)
@@ -319,22 +328,90 @@ def test_an_old_members_failed_download_holds_only_the_stack_bot_back(live):
         assert out["list_error"].startswith("DDD: ") and not live.top.exists()
 
 
-@pytest.mark.parametrize("live", ["D09"], indirect=True)
+def market_open(plan, verbose=True):
+    """The history download refuses while the market is open."""
+    raise stocks.StockDataError("the market is open: bars are downloaded only when it is closed")
+
+
+INCOMPLETE, WITHOUT = "REFRESH of 2026-12-31 incomplete", "the list of 2027-01 was made without NEW"
+d09 = pytest.mark.parametrize("live", ["D09"], indirect=True)
+
+
+@d09
+def test_the_wait_for_a_new_stock_ends_before_the_months_first_session(live):
+    """That day's decision needs a list: from 07:50 on, when the stack bot ends its own wait, it is made without it."""
+    assert clock.NEW_MEMBER_WAIT_ENDS == stack_clock.LAST_START_BEFORE_OPEN
+    live.host.down = "NEW"
+    for when, hour in ((ME, "16:45"), ("2027-01-02", "12:00"), (JANUARY, "07:49")):
+        assert live.finish(ME, when, hour) == "RETRY" and live.listed() is None
+    assert live.said() == [INCOMPLETE]
+    assert live.finish(ME, JANUARY, "07:50") == "DONE" and live.listed() == ["AAA", "BBB", "DDD"]
+    assert live.said() == [INCOMPLETE, WITHOUT] and ME not in live.bot.cache.missing_history(JANUARY)
+    assert live.finish(JANUARY) == "DONE" and live.said() == [INCOMPLETE, WITHOUT]
+
+
+@d09
+def test_an_evening_finished_late_keeps_the_later_days(live, monkeypatch):
+    """B055. Each try replaces the daily files. They used to end on the late evening's own day then, and the next
+    decision found no price of the days since: it bought nothing and said nothing."""
+    with monkeypatch.context() as m:
+        m.setattr(stocks, "download_bars15", market_open)
+        assert live.finish(ME) == "RETRY" and live.listed() == ["AAA", "NEW", "BBB"]
+        assert [live.finish(day) for day in (JANUARY, "2027-01-05")] == ["DONE", "DONE"]
+    kept = {k: (live.bot.cache.daily(k), live.bot.cache.c_all(k)) for k in ("AAA", "BBB", "CCC", "DDD", "NEW")}
+    assert live.finish(ME, "2027-01-05", "19:00") == "DONE"
+    assert not set(live.bot.cache.missing_history("2027-01-06")) & {ME, JANUARY, "2027-01-05"}
+    for k, (daily, c_all) in kept.items():
+        assert daily.index[-1] == pd.Timestamp("2027-01-05" if k != "CCC" else ME)       # it left: not asked for since
+        now = live.bot.cache.daily(k)
+        assert now.index[-1] == pd.Timestamp("2027-01-05") and daily.index.isin(now.index).all(), k
+        assert c_all.index.isin(live.bot.cache.c_all(k).index).all(), k
+
+
+@d09
 def test_a_new_stock_without_any_price_is_named_once(live):
     """The host answers, but has nothing for it. The list is made without it, and the owner is told: that evening, not
     every evening of the month."""
     live.host.blank = "NEW"
     for day in (ME, ME, JANUARY):
-        assert live.bot.refresh(pd.Timestamp(day), at(day, "16:45"))["status"] == "DONE"
-    assert list(pd.read_csv(live.top)["key"]) == ["AAA", "BBB", "DDD"]
+        assert live.finish(day) == "DONE"
+    assert live.listed() == ["AAA", "BBB", "DDD"]
     (severity, title, body), = live.bot.notifier.sent
-    assert severity == "WARNING" and title.endswith("the list of 2027-01 was made without NEW")
+    assert severity == "WARNING" and title.endswith(WITHOUT)
     assert body.startswith("Alpaca sent no daily price for NEW, and")
 
 
-@pytest.mark.parametrize("live", ["D09"], indirect=True)
+@d09
+def test_a_list_without_a_new_stock_is_told_of_whatever_fails_after_it(live, monkeypatch):
+    """The next try may well find the stock's prices, but the list stays as it was made."""
+    live.host.blank = "NEW"
+    with monkeypatch.context() as m:
+        m.setattr(stocks, "download_bars15", market_open)
+        assert live.finish(ME) == "RETRY"
+    live.host.blank = ""
+    assert live.finish(ME, hour="17:10") == "DONE" and live.listed() == ["AAA", "BBB", "DDD"]
+    assert live.said() == [WITHOUT, INCOMPLETE]
+
+
+@d09
+def test_a_list_that_was_not_made_is_not_spoken_of(live):
+    live.host.blank, live.host.down = "NEW", "AAA"
+    assert live.finish(ME) == "RETRY" and live.listed() is None and live.said() == [INCOMPLETE]
+
+
+@d09
+@pytest.mark.parametrize("trouble", ["down", "blank"])
+def test_a_stock_that_joined_and_left_between_two_updates_is_not_waited_for(live, trouble):
+    """It is a member on the evening of the new list, as all that leave are, but not of the new month."""
+    members.CHANGES.write_text(members.CHANGES.read_text() + f"2026-11-02,GONE,joined,{ME}\n2026-12-01,GONE,left,{ME}\n")
+    assert "GONE" in members.members_on(ME) and "GONE" not in members.members_on(JANUARY)
+    setattr(live.host, trouble, "GONE")
+    assert live.finish(ME) == "DONE" and live.listed() == ["AAA", "NEW", "BBB"] and live.said() == []
+
+
+@d09
 def test_a_good_month_end_says_nothing(live):
-    assert live.bot.refresh(pd.Timestamp(ME), at(ME, "16:45"))["status"] == "DONE" and live.bot.notifier.sent == []
+    assert live.finish(ME) == "DONE" and live.said() == []
 
 
 def test_an_evening_before_the_change_asks_for_the_old_members_only(live):

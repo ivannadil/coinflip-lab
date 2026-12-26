@@ -1544,18 +1544,29 @@ run it. Report the result, but don't change any gate because of it." It is the p
   earlier as rank 201, so BE, LNG and OKTA look like stocks whose trading jumped: it goes short on them at three
   month-ends only because they joined the index. That is the card's own rule, unchanged.
 - **Checked.** From the source's copy the tool gives the stored file again, byte for byte, and on 2027-01-04 the bots'
-  members are the source's own 503. No session up to 2026-12-30 changes. Of the first 37 planted faults 35 were
-  caught; the other two have a test now. A practice run took both bots' real code from 2026-12-28 into January on
-  copies of their files, once with the new list and once with the old one. Prices after 12-24, and all of the new
-  stocks', were made up; nothing was downloaded. Both bots made the same January list, kept December's as it was, and
-  held the same stocks until January's list took over. Stack 2's nine sleeves decided on the month-end, and D09's
-  nightly checks matched every day. The change needs B053 beside it: without that Stack 2 refuses the month-end, with
-  either list (tried).
+  members are the source's own 503. No session up to 2026-12-30 changes. A practice run took both bots' real code from
+  2026-12-28 into January on copies of their files, once with the new list and once with the old one. Prices after
+  12-24, and all of the new stocks', were made up; nothing was downloaded. Both bots made the same January list, kept
+  December's as it was, and held the same stocks until January's list took over. Stack 2's nine sleeves decided on the
+  month-end, and D09's nightly checks matched every day. The change needs B053 beside it: without that Stack 2 refuses
+  the month-end, with either list (tried). All 56 faults planted in the final code are caught by its 60 tests; two of
+  the first 37 were not, and have a test now.
 - **Reviewed.** An independent reviewer derived the 22 rows again from the source and held them against S&P's
   announcements, and ran both bots further on copies, with made-up prices: D09 to 2027-01-15, Stack 2 to 2027-03-02,
-  asleep over the month-end, run twice, and with a damaged file. The lists came out right each time. What they found is
-  repaired: D09 would have made January's list without a new stock whose first download failed, for the whole month and
-  without a word (it now waits and tries again, as Stack 2 does, and a WARNING names a member that Alpaca has no price
-  of); a file without rows was taken as "no changes"; two tests would have failed at the next update; and three pages
-  said too little.
+  asleep over the month-end, run twice, and with a damaged file. The lists came out right each time. What they found
+  is repaired: D09 would have made January's list without a new stock whose first download failed, for the whole month
+  and without a word (it now waits and tries again, and a WARNING names a stock the list was made without); a file
+  without rows was taken as "no changes"; two tests would have failed at the next update; and three pages said too
+  little.
+- **Reviewed again (2026-12-26).** The second look found that the new waiting had no end: with one stock failing for
+  days D09 would have had no list and bought nothing. It now ends at 07:50 New York before the month's first session,
+  as the stack bot's own wait does, and the list is made without the stock. A long wait also brought out an older
+  fault (B055): a try that comes after a later evening's cut the newest days off the daily files, and the next
+  decision would have bought nothing without a word. It never happened. A try now asks for the rows up to the newest
+  stored day. D09's whole bot was run through both on copies. One new stock failing for a week: the list was made at
+  07:52 on Monday without it, and the bot bought that day. The new stocks' history failing until Tuesday night: no
+  buying on Monday and Tuesday, with a WARNING each day, and from Wednesday on every decision matched its replay.
+- **For the evening of 2026-12-31.** The Mac should be awake until about 14:30 Pacific. The stack bot has no January
+  list if it sleeps until 04:50 Pacific on Monday 2027-01-04, and D09 buys nothing that Monday if it sleeps until
+  after the open: the years of bars of BE, LNG, OKTA and RKT can only be downloaded while the market is closed.
 - **Ledger.** Unchanged: 75 hypotheses, 251 trials, 8 lockbox looks. Both bots' sealed fingerprints are unchanged.

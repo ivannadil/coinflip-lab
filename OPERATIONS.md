@@ -99,6 +99,8 @@ launchd does nothing while the Mac sleeps, and a closed lid sleeps it. Options, 
    Mac is already set never to sleep when idle (checked 2026-11-21 with `pmset -g custom`; the display may
    still go dark, which is fine). On battery it sleeps after one idle minute. The window that matters most
    for the first two bots is 12:20 to 12:45 Pacific (09:20 to 09:45 on an early-close day), when they decide.
+   On a month's last trading day keep it awake until about 14:30 Pacific: the two stock bots make the next
+   month's list of stocks then ("The stock bots' S&P 500 members", below).
 2. Schedule a wake (needs your password, so run it yourself):
    `sudo pmset repeat wakeorpoweron MTWRF 05:25:00` (remove with `sudo pmset repeat cancel`). The lid must
    still be open for the Mac to stay awake.
@@ -363,8 +365,14 @@ Every mirror problem is a WARNING ("Alpaca paper mirror: ... on DATE") and never
 
 On a month's last session the two stock bots rank the next month's 200 stocks from the index's members (Stack 2 from
 16:17 New York, D09 from 16:40; 13:17 and 13:40 on an early close). The members are the research's list, which ends on
-2026-08-18, and the changes since then in `data/reference/sp500/live_changes.csv` (`docs/STOCK-BOT.md`, section 3). The
-file goes up to 2026-12-21. To bring it up to date:
+2026-08-18, and the changes since then in `data/reference/sp500/live_changes.csv` (`docs/STOCK-BOT.md`, section 3).
+
+The Mac should be awake then, until about 17:30 New York (14:30 Pacific). If it sleeps until 07:50 New York on the next
+trading day, the stack bot has no list and makes no decision for the month. If it sleeps until after that day's open, D09
+makes its list on waking, but may buy nothing that day: a new stock's years of 15-minute bars are downloaded only while
+the market is closed.
+
+The file goes up to 2026-12-21. To bring it up to date:
 
 1. Look at the source, https://github.com/fja05680/sp500, for a commit newer than the one in
    `data/reference/sp500/README.md`. Downloading and using a newer copy each need the owner's yes.
@@ -389,8 +397,8 @@ No message says how old the list is. The Saturday sprint's look at bank entry W0
 | Symptom | What the bots did | What to do |
 |---|---|---|
 | `MembersError` in an alert of D09 or on the stack bot's line | stopped, on any day and not only at a month's end: D09 neither buys nor sells, and neither bot books the day | put the file back as it is in git: `git -C ~/coinflip-lab checkout -- data/reference/sp500/live_changes.csv`. The next run goes on by itself; a decision that was missed stays missed |
-| "REFRESH of DATE incomplete" on a month's last evening, naming a stock that has just joined | no new list yet: nothing of that stock is stored, so D09 waits for its first prices and tries again (the stack bot waits for every member's) | nothing, if a later try works. If the ticker is wrong, correct its row |
-| "the list of MONTH was made without TICKER" (WARNING) | Alpaca answered but has no price of that member, so neither bot could rank it; the list stays as it is for the month | check the ticker before the next month-end |
+| "REFRESH of DATE incomplete" on a month's last evening, naming a stock that has just joined | no new list yet: nothing of that stock is stored, so D09 waits for its first prices and tries again until 07:50 New York (04:50 Pacific) on the month's first trading day; then it makes the list without the stock. The stack bot waits as long for every member's prices, but then has no list and makes no decision for the month | nothing, if a later try works. If the ticker is wrong, correct its row before that hour |
+| "the list of MONTH was made without TICKER" (WARNING) | Alpaca gave no price of that member, so D09 could not rank it. Its list stays without the stock for the month | check the ticker before the next month-end |
 
 ## Uninstall everything
 

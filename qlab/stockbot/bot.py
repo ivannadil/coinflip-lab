@@ -364,6 +364,8 @@ class AlpacaProvider:
         only the daily rows (the members outside the universe: next month's ranking needs their dollar volume)."""
         T = pd.Timestamp(session).normalize()
         cap = None if now is None else pd.Timestamp(now) - feed.FEED_DELAY
+        # the daily files are replaced: a session stored late asks for the later stored sessions' rows too, or they are gone
+        last = max([T, *(pd.Timestamp(s) for s in bot.cache.stored_sessions()[-1:])])
         errors = []
         batches: dict = {}
         for asof, pairs in self._groups(keys).items():
@@ -376,7 +378,7 @@ class AlpacaProvider:
             got = {}
             bad = set()
             for adj in adjustments:
-                got[adj], failed = feed.daily_rows_many(names, asof, start, T, adj, get=self.get, now=now)
+                got[adj], failed = feed.daily_rows_many(names, asof, start, last, adj, get=self.get, now=now)
                 bad |= set(failed)
             b = {}
             if with_bars:
@@ -441,9 +443,11 @@ class AlpacaProvider:
                                            with_bars=False)
         month_end = nxt.to_period("M") != T.to_period("M")
         # ... but of a stock that has just joined the index nothing is stored yet: a list made without this evening's
-        # rows would lack it for the whole month. So its failure does hold the bot back, as the stack bot's does
-        unpriced = universe.without_prices(listed, bot.cache) if month_end else []
-        errors += [e for e in member_errors if e.split(":")[0] in unpriced]
+        # rows would lack it for the whole month. So its failure does hold the bot back, until the morning of the month's
+        # first session: that day's decision needs a list, so it is then made without the stock, and the owner is told
+        unpriced = universe.without_prices(members.members_on(nxt), bot.cache) if month_end else []
+        if clock.as_ny(now) < cal.session_open(nxt) - clock.NEW_MEMBER_WAIT_ENDS:
+            errors += [e for e in member_errors if e.split(":")[0] in unpriced]
         if month_end and not errors:
             universe.ensure_month(str(nxt.to_period("M")), bot.cache, bot.paths.top200_live)
             bot._top = None
@@ -1857,18 +1861,19 @@ class StockBot:
             self.ledger.set_phase(T, "REFRESH", "DONE", {"rules": 0})
             return {"status": "DONE"}
         res = self.provider.refresh(self, T, now)
+        if res.get("unpriced") and self.universe_keys(cal.next_session(T)):    # the list is made, whatever failed after it
+            names = ", ".join(res["unpriced"])
+            self.alert(T, "unpriced", "WARNING", f"the list of {cal.next_session(T):%Y-%m} was made without {names}",
+                       f"Alpaca sent no daily price for {names}, and a member of the S&P 500 without prices cannot be "
+                       "ranked. This bot goes on without it. The stack bot does too, unless the requests themselves "
+                       "failed: then it has no list for the month, and its line says so. Before the next month-end, "
+                       "check the ticker in data/reference/sp500/live_changes.csv.")
         if res.get("error_count"):
             self.ledger.set_phase(T, "REFRESH", "RETRY", res)
             self.alert(T, "refresh", "WARNING", f"REFRESH of {_day(T)} incomplete",
                        f"{res['error_count']} download(s) failed ({'; '.join(res.get('errors', [])[:2])}). It is tried "
                        "again; until it succeeds the next decision makes no new entries.")
             return {"status": "RETRY", **res}
-        if res.get("unpriced"):
-            names = ", ".join(res["unpriced"])
-            self.alert(T, "unpriced", "WARNING", f"the list of {cal.next_session(T):%Y-%m} was made without {names}",
-                       f"Alpaca sent no daily price for {names}, and a member of the S&P 500 without prices cannot be "
-                       "ranked. The stack bot's list is made from the same members. Nothing stops. Before the next "
-                       "month-end, check the ticker in data/reference/sp500/live_changes.csv.")
         self._top = None
         self.ledger.set_phase(T, "REFRESH", "DONE", res)
         return {"status": "DONE", **res}
