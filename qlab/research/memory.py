@@ -144,21 +144,27 @@ def _card_text(card: str | None, root: Path | None) -> str:
     return path.read_text() if path.exists() else ""
 
 
+def _plain(text: str) -> str:
+    """Lower case, with hyphens, underscores and line breaks as single spaces: "lead_lag" is found by "lead lag"."""
+    return " ".join(text.lower().replace("-", " ").replace("_", " ").split())
+
+
 def search(words: list[str], status: str | None = None, family: str | None = None, db: Path | None = None,
            root: Path | None = None) -> list[dict]:
-    """Ideas whose id, title, family, status, deciding reason, lessons or card text hold every word."""
-    words = [w.lower() for w in words if w.strip()]
+    """Ideas whose id, title, family, status, deciding reason, lessons or card text hold every word (or quoted phrase).
+    Hyphens and underscores count as spaces."""
+    words = [w for w in map(_plain, words) if w]
     hits = []
     for r in records(db, root):
         if status and not str(r["status"]).lower().startswith(status.lower()):
             continue
         if family and family.lower() not in str(r["family"]).lower():
             continue
-        text = " ".join([r["id"], r["title"] or "", r["family"] or "", r["status"] or "", r["decided_by"] or ""]
-                        + [str(x.get("text")) for x in r["lessons"]]).lower()
+        text = _plain(" ".join([r["id"], r["title"] or "", r["family"] or "", r["status"] or "", r["decided_by"] or ""]
+                               + [str(x.get("text")) for x in r["lessons"]]))
         if all(w in text for w in words):
             hits.append({**r, "found_in": "record"})
-        elif words and all(w in text + " " + _card_text(r["card"], root).lower() for w in words):
+        elif words and all(w in text + " " + _plain(_card_text(r["card"], root)) for w in words):
             hits.append({**r, "found_in": "card"})
     return sorted(hits, key=lambda r: r["found_in"] != "record")     # direct matches first, then card mentions
 

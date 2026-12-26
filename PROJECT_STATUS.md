@@ -1,6 +1,14 @@
 # Project status
 
-Last updated: 2026-12-26, by the parent session. **The owner's "Yes to all five" (the review's list) is built and
+Last updated: 2026-12-26, by the weekly research sprint (scheduled, unattended; write-up
+`reports/weekly/2026-12-26.md`). **No card was run: the power check refused both ideas the reading produced**
+(all-month rebalancing on a drift band, p_all 0.04; SPY after a falling last week of the month, p_all 0.21), so the
+ledger is unchanged. Every live bot is inside its range. **D09's self-check alarm of 12-23 is answered:** a false alarm
+from the price row lost that day (B040), no wrong trade. `qlab memory search` now treats hyphens and underscores as
+spaces. Nothing live was changed, promoted or pushed. Tests: All 5,560 collected tests were run in parts on the final code: 5,552 pass, 7 skipped, 1 expected failure. See the sprint's entry of "2026-12-26" in
+`RESEARCH_LOG.md`.
+
+Before that: 2026-12-26, by the parent session. **The owner's "Yes to all five" (the review's list) is built and
 merged, with the three parts that waited for a second yes ("Yes to all three", 2026-12-26). No rule, gate or threshold
 changed.** See the entries of "2026-12-25" and "2026-12-26" in `RESEARCH_LOG.md`.
 - **The stack bot is protected before its first full month-end.** It refuses to decide when an earlier price its rules
@@ -768,6 +776,12 @@ On the owner's request of 2026-12-12 ("BUILD IT AS A REAL SHADOW BOT, WHATEVER T
 
 The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
 
+00k. **From the sprint of 2026-12-26** (details in `reports/weekly/2026-12-26.md`; nothing urgent):
+    - Keep the Mac awake on Thursday 2026-12-31 until about 14:30 Pacific: both stock bots make January's list then.
+    - Optional: the full text of Patro, Piccotti and Wu (2017) on closed-end fund discounts, through your library. Its
+      long-only results after costs decide whether that data is worth asking about (00d).
+    - The two questions kept for after 4 January (how much edge the power check plants, how G9 measures luck) now decide
+      what can be tested at all: five ideas refused so far.
 00j. **From the sprint of 2026-12-19** (details in `reports/weekly/2026-12-19.md`):
     - ~~**B038** and **B039**~~ Done 2026-12-24, on his "fix only the bugs on the list that change no gate or
       threshold": the monitor starts at the first moment a bot could hold anything (H004 reads +1.02%, not +6.10%), and

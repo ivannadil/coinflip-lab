@@ -1595,3 +1595,34 @@ run it. Report the result, but don't change any gate because of it." It is the p
 - **The daily message** goes out from Monday 2026-12-28. The two weekday check-ins run `qlab brief --send` and pass on
   what it printed (`prompts/`).
 - **Ledger.** Unchanged: 75 hypotheses, 251 trials, 8 lockbox looks. Both bots' sealed fingerprints are unchanged.
+
+## 2026-12-26: weekly sprint (scheduled, unattended); no card run; two ideas refused by the power check
+
+- **Preflight.** Started 10:01 Pacific. Market closed, tree clean, last write-up 2026-12-19 (seven days), no
+  `var/SPRINT_RUNNING`; it was written at the start and removed at the end. Not the first Saturday: no monthly review.
+- **Checks.** Data refresh: every series usable except T10Y3M (known). Bank check passed.
+- **Live week.** Critic `research/reviews/review-2026-12-26.md`: nothing outside its range, no flag, no checkpoint near.
+  H004 +1.02%, H007 -0.07% (23 sessions); D09 +1.00% vs control +3.49% (19 sessions, 48th percentile, live twins p
+  0.95); O01 lead -0.24% (2 cycles), O02 -0.40% (13); stack bot -0.10% vs -0.04% (7 sessions). PRE_OPEN and PRE_CLOSE of
+  12-23 were missed (B040).
+- **D09's incident of 12-23 (check:mismatch), a false alarm, filed under B040.** The decision failed closed because XLB's
+  file lacked 12-22. The live book kept CDNS and SNPS, bought on 12-22; the exact replay read the same files, could not
+  rebuild 12-22's picks and lacked both. The checks of 12-22 and 12-24 matched with both held. That the lost row is the
+  cause is inferred from these records; the damaged files themselves were not replayed again.
+- **Bank.** W001 to W004 at 19 sessions; W005 at 14: 137 fill checks, 119 pass, 9 fail, 9 unchecked (this week 35, 2, 5).
+- **Reading.** `research/papers/2026-12-26-followed-families-new-evidence.md` and
+  `2026-12-26-forced-selling-in-closed-and-leveraged-funds.md`. No candidate near 5% a year after publication and costs,
+  long-only. Closed-end fund discounts are the one open lead (18.2% a year long-short, gross, to 2011; needs asset
+  values the lab does not have).
+- **Power checks (200 sims, seed 0, made-up prices only).** Drafts in `research/drafts/slate-6/` (labels H045 and H046 are
+  draft labels), classes in `qlab/strategies/slate6.py`, tests in `tests/test_slate6_drafts.py`:
+  - All-month rebalancing on a drift band (rebalancing_flows), edge 5%/yr, a ceiling: p_all 0.035 (G2 0.93, G3 0.295, G9
+    0.035). Refused, entry 5.
+  - SPY after a falling last week of the month (month_payment_cycle), edge 3%/yr, in sample and gross: p_all 0.21 (G2
+    0.86, G3 0.295, G9 0.325). Refused, entry 4.
+  Memory checked: H003, H004, H007, H009, H019, H029, H031, H032, H035.
+- **Memory search repaired** (`qlab/research/memory.py`): hyphens and underscores count as spaces, so "lead lag" finds
+  H030. An empty search before today did not prove that an idea was new.
+- **Ledger.** Unchanged: 75 hypotheses, 254 trial rows (251 counted), 8 lockbox looks. Cards this week: 0 of 6. Nothing
+  live changed, nothing promoted, nothing pushed.
+- **Tests.** All 5,560 collected tests were run in parts on the final code: 5,552 pass, 7 skipped, 1 expected failure. One test (`test_i1_i2_the_lock_busy...` in `tests/test_stackbot_build.py`) first failed because of how the suite was split: the test names on the command line contained the words `qlab.cli stackbot tick`, which its process check looks for. Run as a whole file, all 105 tests there pass. No code was changed for it.

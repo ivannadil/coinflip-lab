@@ -116,6 +116,9 @@ def test_the_memory_answers_have_we_tried_this(tmp_path):
     assert [r["id"] for r in memory.search([], status="rej", db=db, root=root)] == ["H001"]
     assert [r["id"] for r in memory.search([], family="liquidity", db=db, root=root)] == ["D09"]
     assert memory.search(["nothing-like-this"], db=db, root=root) == []
+    # hyphens and underscores count as spaces, both ways (2026-12-26: "lead lag" missed the family lead_lag)
+    for words in (["overnight risk"], ["overnight-risk"], ["overnight_risk"]):
+        assert [r["id"] for r in memory.search(words, db=db, root=root)] == ["H001"], words
     with pytest.raises(KeyError):
         memory.find("H999", db, root)
 

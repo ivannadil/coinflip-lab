@@ -35,3 +35,25 @@ refused:
   reason: p_all 0.11 is below the threshold 0.50; G1 fails (median 48 trades over 28.9 years; it needs 60 trades and 10 years)
     (200 simulations, seed 0)
   code_sha: '7307014'
+- date: '2026-12-26'
+  card: research/drafts/slate-6/H046-last-week-reversal.md
+  title: Own SPY for the month after a falling last week of the month
+  family: month_payment_cycle
+  edge_annual: 0.03
+  p_all: 0.21
+  p_g2: 0.86
+  p_g3: 0.295
+  p_g9: 0.325
+  reason: p_all 0.21 is below the threshold 0.50; G1 holds (median 85 trades over 28.9 years) (200 simulations, seed 0)
+  code_sha: 753573d-dirty
+- date: '2026-12-26'
+  card: research/drafts/slate-6/H045-all-month-rebalancing-threshold.md
+  title: Lean against balanced funds that rebalance on a drift band, all month (SPY or IEF)
+  family: rebalancing_flows
+  edge_annual: 0.05
+  p_all: 0.035
+  p_g2: 0.93
+  p_g3: 0.295
+  p_g9: 0.035
+  reason: p_all 0.04 is below the threshold 0.50; G1 holds (median 791 trades over 19.4 years) (200 simulations, seed 0)
+  code_sha: 753573d-dirty

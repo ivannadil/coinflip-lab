@@ -544,10 +544,15 @@ entries:
     test: tests/test_december_review.py::test_sessions_a_download_lost_are_put_back_and_named
     status: fixed
     closed: '2026-12-24'
+    incidents: ['2026-12-23:check:mismatch']
     note: 'The check can make a bot skip a purchase or a sale, and it says so. A rule that reads only the calendar (H007,
       its coin, every sale at a month''s end) is never stopped by it. No rule, fill, limit or gate changes. The stack bot
       reads its own copy and still looks at the decision day only, as its approved spec says; that part waits for the
-      owner (research/bank/2026-12-24-sweep.md).'
+      owner (research/bank/2026-12-24-sweep.md).
+      2026-12-26, the weekly sprint: D09''s incident of 2026-12-23 belongs here. Its decision failed closed (XLB''s file
+      lacked 12-22) and its book kept CDNS and SNPS, bought on 12-22; the replay read the same files, could not rebuild
+      the picks of 12-22 and so lacked both. The checks of 12-22 and 12-24, with that day in the files, matched with both
+      stocks held. A false alarm of the self-check, not a wrong trade.'
   - id: B041
     lane: fix
     opened: '2026-12-24'
@@ -766,8 +771,10 @@ entries:
     observed: Small differences between live and stored prices change the day's picks on 2.5% to 11% of days (1 to 5
       bp of noise, re-run on 2016-21).
     status: watching
-    sessions: 15
-    checked: '2026-12-19: fifteen live sessions (11-30 to 12-18), no check:data_revised incident (qlab bank incidents:
+    sessions: 19
+    checked: '2026-12-26: nineteen live sessions (11-30 to 12-24), still no check:data_revised incident; 18 of 19 self-checks
+      matched, and the one of 12-23 was a lost price row, not a revision (B040).
+      2026-12-19: fifteen live sessions (11-30 to 12-18), no check:data_revised incident (qlab bank incidents:
       none waiting); the self-checks of 12-14 to 12-18 all matched. 2026-12-11: ten sessions, all matched'
     note: Measured from now on by the nightly self-check (incidents "check:data_revised"). It moves to the rule lane
       only if it holds over 60 live sessions.
@@ -777,8 +784,10 @@ entries:
     source: the D09 red-team memo, L4
     observed: The live decision has to finish by 15:50 New York time to fit a real closing-auction order.
     status: watching
-    sessions: 15
-    checked: '2026-12-19: fifteen sessions; the decisions of 12-14 to 12-18 finished at 15:47:43 to 15:49:08 New York
+    sessions: 19
+    checked: '2026-12-26: nineteen sessions; the decisions of 12-21 to 12-24 finished at 15:47:29, 15:47:38, 15:49:13 and, on
+      the half day, 12:47:31 New York (var/logs/stockbot.log); none late.
+      2026-12-19: fifteen sessions; the decisions of 12-14 to 12-18 finished at 15:47:43 to 15:49:08 New York
       (var/logs/stockbot.log; 12-15 the latest, 12-17 the slowest run at 39.8 s); none late. 2026-12-11: ten sessions; this week''s decisions finished at 15:47:31 to 15:49:07 New York (12-09 the
       latest), and 12-01 at 15:49:10 is still the closest to 15:50; none late'
     note: Each decision's finish time is logged; a decision after 15:50 makes the session not clean.
@@ -789,8 +798,9 @@ entries:
     observed: The S&P 500 member list ends 2026-08-18. December's universe was ranked from it; from January 2027's on
       the changes since are put on top (see checked).
     status: watching
-    sessions: 15
-    checked: '2026-12-26: on the owner''s yes both stock bots rank from January''s list on with the changes since 2026-08-18
+    sessions: 19
+    checked: '2026-12-26 (sprint): nineteen sessions; the source was not looked at again today, the entry below is hours old.
+      2026-12-26: on the owner''s yes both stock bots rank from January''s list on with the changes since 2026-08-18
       (data/reference/sp500/live_changes.csv, to 2026-12-21; qlab/stockbot/members.py). The research''s list and files are
       untouched. A practice run on copies, with the new stocks'' real prices, came first: nothing was wrong.
       2026-12-25: a newer list exists at the same source (commit 6dbde3d of 2026-12-24, to 2026-12-21). It equals
@@ -812,8 +822,11 @@ entries:
     observed: In every stretch, D09's edge over its twins sat in one year, a few months, a handful of stocks and one
       sector.
     status: watching
-    sessions: 15
-    checked: '2026-12-19: fifteen sessions, live test against 500 twins better than 3% of them (p 0.97); the paper
+    sessions: 19
+    checked: '2026-12-26: nineteen sessions, live test against 500 twins better than 5% of them (p 0.95); the paper book
+      $10,128.36 against its control''s $10,378.67; the critic: +1.00% against +3.49%, the 48th percentile of its
+      backtest range. Still far too few to say anything.
+      2026-12-19: fifteen sessions, live test against 500 twins better than 3% of them (p 0.97); the paper
       book $10,098.66 against its control''s $10,360.32; the critic puts D09 at the 48th percentile of its backtest
       range (+0.77% vs control +3.38%). Still far too few to say anything. 2026-12-11: ten sessions, live test against 500 twins better than 13% of them (p 0.87); the book -3.80%
       against its control''s -2.39%, most of it the market''s fall on 12-10; far too few to say whether the edge is
@@ -831,8 +844,12 @@ entries:
       seconds for the contracts traded, none stamped after the decision moment. The free trades read at the decision
       were about 15 minutes old, as Alpaca documents.'
     status: watching
-    sessions: 10
-    checked: '2026-12-19: ten sessions, 95 option fills checked in all (fill_checks, read only): 84 passed, 7 failed,
+    sessions: 14
+    checked: '2026-12-26: fourteen sessions, 137 option fills checked in all: 119 passed, 9 failed, 9 unchecked. The baselines O01
+      and O02: 29 passed, 1 failed, 2 unchecked. This week 2 failures in 42, both neighbours'' sales above every trade
+      (12-21 O02.n1 $0.34 against $0.27 to $0.32; 12-24 O02.n2 $0.11 against $0.08 to $0.09), so the rise of week two did
+      not go on. Unchecked rose from 4 to 9: no trade near the quote, four of the five on the half day.
+      2026-12-19: ten sessions, 95 option fills checked in all (fill_checks, read only): 84 passed, 7 failed,
       4 unchecked. The baselines O01 and O02: 20 passed, 1 failed, 1 unchecked (kill rule X flags above 10 failed in
       100). Week two had 6 of the 7 failures, all fills better than every real trade in the window: 12-16 O02 and
       O02.n4 bought back at $0.02 when 682 trades ran $0.03 to $0.06; 12-18 (quarterly expiry and SPY''s ex-dividend

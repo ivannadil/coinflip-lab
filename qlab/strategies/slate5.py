@@ -115,3 +115,5 @@ class FomcBadNewsDrift(Strategy):
 
 SLATE5 = (TreasuryMiddleMaturity, FomcBadNewsDrift)
 _inc.REGISTRY.update({cls.name: cls for cls in SLATE5})
+
+from . import slate6 as _slate6  # noqa: E402,F401  (registers slate 6, the drafts of 2026-12-26)
