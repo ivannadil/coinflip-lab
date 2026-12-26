@@ -363,9 +363,10 @@ def test_an_evening_finished_late_keeps_the_later_days(live, monkeypatch):
     assert not set(live.bot.cache.missing_history("2027-01-06")) & {ME, JANUARY, "2027-01-05"}
     for k, (daily, c_all) in kept.items():
         assert daily.index[-1] == pd.Timestamp("2027-01-05" if k != "CCC" else ME)       # it left: not asked for since
-        now = live.bot.cache.daily(k)
-        assert now.index[-1] == pd.Timestamp("2027-01-05") and daily.index.isin(now.index).all(), k
-        assert c_all.index.isin(live.bot.cache.c_all(k).index).all(), k
+        now, now_all = live.bot.cache.daily(k), live.bot.cache.c_all(k)
+        assert now.index[-1] == now_all.index[-1] == pd.Timestamp("2027-01-05"), k
+        pd.testing.assert_frame_equal(now.loc[daily.index], daily)
+        pd.testing.assert_series_equal(now_all.loc[c_all.index], c_all)
 
 
 @d09
@@ -395,8 +396,10 @@ def test_a_list_without_a_new_stock_is_told_of_whatever_fails_after_it(live, mon
 
 @d09
 def test_a_list_that_was_not_made_is_not_spoken_of(live):
+    """One of December's own stocks fails: no list then, nor when the wait for the new one is over."""
     live.host.blank, live.host.down = "NEW", "AAA"
-    assert live.finish(ME) == "RETRY" and live.listed() is None and live.said() == [INCOMPLETE]
+    for when, hour in ((ME, "16:45"), (JANUARY, "08:00")):
+        assert live.finish(ME, when, hour) == "RETRY" and live.listed() is None and live.said() == [INCOMPLETE]
 
 
 @d09

@@ -1549,8 +1549,8 @@ run it. Report the result, but don't change any gate because of it." It is the p
   12-24, and all of the new stocks', were made up; nothing was downloaded. Both bots made the same January list, kept
   December's as it was, and held the same stocks until January's list took over. Stack 2's nine sleeves decided on the
   month-end, and D09's nightly checks matched every day. The change needs B053 beside it: without that Stack 2 refuses
-  the month-end, with either list (tried). All 56 faults planted in the final code are caught by its 60 tests; two of
-  the first 37 were not, and have a test now.
+  the month-end, with either list (tried). All 58 faults planted in the final code are caught by its 60 tests. Four
+  got through at first, two of them the reviewer's, and have a test now.
 - **Reviewed.** An independent reviewer derived the 22 rows again from the source and held them against S&P's
   announcements, and ran both bots further on copies, with made-up prices: D09 to 2027-01-15, Stack 2 to 2027-03-02,
   asleep over the month-end, run twice, and with a damaged file. The lists came out right each time. What they found
@@ -1565,7 +1565,9 @@ run it. Report the result, but don't change any gate because of it." It is the p
   decision would have bought nothing without a word. It never happened. A try now asks for the rows up to the newest
   stored day. D09's whole bot was run through both on copies. One new stock failing for a week: the list was made at
   07:52 on Monday without it, and the bot bought that day. The new stocks' history failing until Tuesday night: no
-  buying on Monday and Tuesday, with a WARNING each day, and from Wednesday on every decision matched its replay.
+  buying on Monday and Tuesday, with a WARNING each day, and from Wednesday on every decision matched its replay. A
+  third look, at these repairs, found nothing that had to change; an older case it came across is on the sweep list (a
+  list made only after the next evening's download).
 - **For the evening of 2026-12-31.** The Mac should be awake until about 14:30 Pacific. The stack bot has no January
   list if it sleeps until 04:50 Pacific on Monday 2027-01-04, and D09 buys nothing that Monday if it sleeps until
   after the open: the years of bars of BE, LNG, OKTA and RKT can only be downloaded while the market is closed.
