@@ -1217,8 +1217,7 @@ class AlpacaProvider:
     def refresh(self, bot, t, now, first: bool = False) -> dict:
         """Store everything through t (7.3). On a month-end (and at the first run) the members' raw rows, the ranking of
         the next month(s), the newcomers and the B032 backfill. Returns {"errors", "member_errors", "requests"}."""
-        from ..data import stocks
-        from ..stockbot import feed, universe
+        from ..stockbot import feed, members, universe
         T = pd.Timestamp(t).normalize()
         nxt = clock_next(T)
         start = self.requests
@@ -1236,8 +1235,8 @@ class AlpacaProvider:
         member_errors: list = []
         list_error = None
         if first or nxt.to_period("M") != T.to_period("M"):
-            members = set(stocks.members_on(T))
-            member_errors = self._store(bot, T, members - wanted, now, adjustments=("raw",))
+            listed = set(members.members_on(T))
+            member_errors = self._store(bot, T, listed - wanted, now, adjustments=("raw",))
             if errors or member_errors:
                 list_error = (errors + member_errors)[0]
             else:

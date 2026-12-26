@@ -78,7 +78,7 @@ stored before and after each decision day's draws.
 | SPY, IEF, HYG, GLD and the nine sector funds | the lab's stored files `data/cache/daily/<SYMBOL>.csv.gz` (read only) |
 | USO and UUP | Alpaca's daily bars, into `var/stackbot/funds/` |
 | ^IRX | the lab's stored file and its manifest entry (read only) |
-| The top 200 | `top200.csv`, then the bot's own `var/stackbot/top200_live.csv` (ranked on month-ends with D09's ranking code) |
+| The top 200 | `top200.csv`, then the bot's own `var/stackbot/top200_live.csv` (ranked on month-ends with D09's ranking code, from D09's members: `docs/STOCK-BOT.md`, section 3) |
 
 A run asks Alpaca for 18 to 20 requests on an ordinary day, and its first one asked for 153 (100 tickers a request,
 paged). The bot never reads D09's files (`var/stockbot/`) and never writes `data/cache/`.

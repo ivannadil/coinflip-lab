@@ -16,7 +16,9 @@ merged. No rule, gate or threshold changed.** See the entries of "2026-12-25" in
   after the research files, as the approved spec says. Without them the half day of 12-24 would have had no price for
   six of January's seven, and every decision from 2026-12-31 on would have been refused (`docs/STACK-BOT.md`,
   section 3).
-- **Waiting for the owner,** by 2026-12-30: the newer S&P 500 list for D09's January ranking (W003).
+- **A newer S&P 500 list for new months, on the owner's yes (W003):** from January's list on, D09 and Stack 2 rank
+  today's members: the research's list plus the 11 stocks that joined and the 11 that left by 2026-12-21
+  (`docs/STOCK-BOT.md`, section 3). The research reads none of it. Later changes: `OPERATIONS.md`.
 
 Before that: 2026-12-24, about 23:30 Pacific, by the parent session. **The whole lab was reviewed on the owner's
 request, and thirteen plain bugs were repaired and merged on his "fix only the bugs on the list that change no gate or
@@ -845,10 +847,8 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
    - Moving it to paper needs ten clean sessions and your yes. Its stop rules can suspend it; `qlab stockbot resume
      --owner-yes` restarts it, on your word only.
    - Decisions that are yours:
-     - the S&P 500 member list ends 2026-08-18. On 2026-12-04 the owner said yes to the refresh, but the source
-       (fja05680/sp500) has had no update since 2026-09-07, so nothing newer exists to download. Wikipedia lists at
-       least three additions since then (BE, VYLR, TWLO). Re-check the source before the 2026-12-31 REFRESH. How to fold
-       a newer list in without breaking the frozen research files is in bank entry W003;
+     - ~~the S&P 500 member list ends 2026-08-18~~ done in December 2026: new months are ranked from the list plus its
+       changes to 2026-12-21 (bank entry W003). Each newer copy of the source needs a new yes;
      - ~~E001, the test of D09 on stocks it has never seen~~ looked at on 2026-12-01: it did not pass (twin p 0.339);
      - whether to keep running an unproven rule at all (now failed twice on fresh evidence: the top 200's final, p
        0.078, and E001, p 0.339; its own plan keeps it running UNPROVEN unless p is above 0.5);

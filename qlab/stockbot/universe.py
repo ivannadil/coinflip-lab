@@ -1,6 +1,7 @@
 """The universe for months the research table does not have (docs/STOCK-BOT.md section 3): the month's top 200
 members by median dollar volume over the 60 sessions before the month, exactly as qlab.data.stocks.rank does, from
-the research daily files and the bot's cache. Stored in var/stockbot/top200_live.csv."""
+the research daily files and the bot's cache. The members are the live ones (qlab.stockbot.members). Stored in
+var/stockbot/top200_live.csv."""
 from __future__ import annotations
 
 import os
@@ -10,6 +11,7 @@ import pandas as pd
 
 from .. import cal
 from ..data import stocks
+from . import members
 from .feed import BotCache, RESEARCH_END
 
 
@@ -32,7 +34,7 @@ def _merged_daily(key: str, cache: BotCache) -> pd.DataFrame | None:
 
 def rank_month(month: str, cache: BotCache, table: pd.DataFrame | None = None) -> pd.DataFrame:
     """The month's ranking rows (month, first_session, rank, key, ticker, median_dollar_volume)."""
-    t = stocks.spells() if table is None else table
+    t = members.spells() if table is None else table
     m = pd.Period(month, freq="M")
     in_month = cal.sessions(m.start_time, m.end_time)
     if not len(in_month):

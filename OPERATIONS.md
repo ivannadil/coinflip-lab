@@ -359,6 +359,28 @@ Every mirror problem is a WARNING ("Alpaca paper mirror: ... on DATE") and never
 | "Alpaca paper mirror refused its keys or address" (ERROR) | nothing was sent | check what `ops/set-secret.sh` stored: only a paper key (PK...) is ever used |
 | a mirror order `rejected` with "Alpaca refused it (HTTP 5xx)" | recorded as refused and final: never looked up again | if Alpaca's dashboard shows that order filled after all, the mirror never sells those shares; close them there |
 
+## The stock bots' S&P 500 members
+
+On a month's last session the two stock bots rank the next month's 200 stocks from the index's members (Stack 2 from
+16:17 New York, D09 from 16:40; 13:17 and 13:40 on an early close). The members are the research's list, which ends on
+2026-08-18, and the changes since then in `data/reference/sp500/live_changes.csv` (`docs/STOCK-BOT.md`, section 3). The
+file goes up to 2026-12-21. To bring it up to date:
+
+1. Look at the source, https://github.com/fja05680/sp500, for a commit newer than the one in
+   `data/reference/sp500/README.md`. Downloading and using a newer copy each need the owner's yes.
+2. Print the file with the new rows, with the last session of the month whose evening shall use them first:
+
+       .venv/bin/python -m qlab.stockbot.members "<S&P 500 Historical Components.csv>" --from YYYY-MM-DD
+
+   It writes nothing. It refuses a copy that names other members on 2026-08-18 than the lab has, or that no longer has a
+   change the lab uses.
+3. On a branch: put what it printed into `live_changes.csv`, the copy's commit and hash into the README beside it, and a
+   line for the new month into `SOURCE` in `tests/test_live_members.py`. Full suite, review.
+4. Merge before that evening's run. A row that goes in later must name the next month's last session instead: otherwise
+   the list the bots have already made would lose the stocks that left, in the middle of its month.
+
+A stock that comes back after it left is refused: it needs a key of its own, and that is a change to the code.
+
 ## Uninstall everything
 
     ops/uninstall.sh                 # the tick

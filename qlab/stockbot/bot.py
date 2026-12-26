@@ -36,7 +36,7 @@ from ..stocks import panel as panel_mod
 from ..stocks import rules as rule_classes
 from ..stocks.costs import StockCostModel
 from ..execution.broker import OrderState
-from . import clock, control, feed, messages, universe
+from . import clock, control, feed, members, messages, universe
 from . import mirror as mirror_mod
 from . import paper as paper_mod
 from . import stage as stage_mod
@@ -432,12 +432,12 @@ class AlpacaProvider:
         volume). On a month's last session, rank the next month (after today's data is in) and store its newcomers."""
         T = pd.Timestamp(session).normalize()
         nxt = pd.Timestamp(cal.next_session(T))
-        members = set(stocks.members_on(T))
+        listed = set(members.members_on(T))
         wanted = bot.universe_keys(T) | bot.universe_keys(nxt) | bot.held_keys()
         errors = self.store_session(bot, T, sorted(wanted), list(panel_mod.FUNDS), now=now)
         # the other members only rank next month (their raw daily rows, no 15-minute bars): a failure there is
         # reported, it does not hold the bot back
-        member_errors = self.store_session(bot, T, sorted(members - wanted), [], with_adjusted=False, now=now,
+        member_errors = self.store_session(bot, T, sorted(listed - wanted), [], with_adjusted=False, now=now,
                                            with_bars=False)
         if nxt.to_period("M") != T.to_period("M") and not errors:
             universe.ensure_month(str(nxt.to_period("M")), bot.cache, bot.paths.top200_live)
@@ -446,8 +446,8 @@ class AlpacaProvider:
             errors += self.store_session(bot, T, sorted(newcomers), [], now=now)
             wanted |= newcomers
             errors += self.backfill_history(bot)
-        bot.cache.note_session(T, sorted(wanted | members), list(panel_mod.FUNDS), complete=not errors)
-        return {"stored": len(wanted | members), "errors": errors[:5], "error_count": len(errors),
+        bot.cache.note_session(T, sorted(wanted | listed), list(panel_mod.FUNDS), complete=not errors)
+        return {"stored": len(wanted | listed), "errors": errors[:5], "error_count": len(errors),
                 "member_errors": len(member_errors)}
 
 

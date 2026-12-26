@@ -1522,3 +1522,28 @@ run it. Report the result, but don't change any gate because of it." It is the p
 - **Found on the way:** the power check of loop v2 plants less edge than it says (the sweep list has it).
 - **Nothing changes because of this.** G9's spread and the power check are questions for the owner after 4 January. No
   rejected card is reopened.
+
+## 2026-12-25 (evening): the stock bots rank new months from today's S&P 500 members (W003, on the owner's yes)
+
+- **Why.** D09 and Stack 2 choose from the 200 most traded members of the index, ranked anew each month. The member list
+  they used ends on 2026-08-18. The same source has a newer one, to 2026-12-21: 11 stocks joined since and 11 left. The
+  owner asked to see what it would change before a yes. With prices to 2026-12-24, four of January's 200: in BE, OKTA,
+  LNG and RKT; out EMR, WM, AXON and EOG. D09 holds none of the eight and none of the 11 that left.
+- **What changed.** The research's list is not touched, because its past results and the names of its stored files rest
+  on it. The 22 changes are a small file of their own, `data/reference/sp500/live_changes.csv`, and
+  `qlab/stockbot/members.py` puts them on top of the research's list. Five places in the two bots read that: the prices
+  they fetch on a month's last evening, the ranking, the panel, its plan of 15-minute bars and the years of history a
+  new stock lacks. December's list and every older one stay as they were made.
+- **Strict on purpose.** A row that does not fit, a missing file, or a change the research's list already has stops the
+  evening's work with a reason. The bots then make no new list; they never fall back to the old one in silence.
+- **Not a rule change.** The universe is still "the 200 most traded members", with today's members. It is a change to what
+  the bots can buy all the same, so it waited for the owner's yes.
+- **Checked.** From the source's copy the tool gives the stored file again, byte for byte, and on 2027-01-04 the bots'
+  members are the source's own 503. No session up to 2026-12-30 changes. Of 37 planted faults 35 were caught at first;
+  the other two have a test now. A practice run took both bots' real code from 2026-12-28 into January on copies of
+  their files, once with the new list and once with the old one. Prices after 12-24, and all of the new stocks', were
+  made up; nothing was downloaded. Both bots made the same January list, kept December's as it was, and held the same
+  stocks until January's list took over. Stack 2's nine sleeves decided on the month-end, and D09's nightly checks
+  matched every day. The change needs B053 beside it: without that Stack 2 refuses the month-end, with either list
+  (tried).
+- **Ledger.** Unchanged: 75 hypotheses, 251 trials, 8 lockbox looks. Both bots' sealed fingerprints are unchanged.

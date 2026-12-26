@@ -73,9 +73,10 @@ def _key(key: str) -> str:
     return key
 
 
-def components() -> pd.DataFrame:
-    """The member list: one row per change date with the set of tickers that day."""
-    df = pd.read_csv(COMPONENTS, parse_dates=["date"])
+def components(path: Path | None = None) -> pd.DataFrame:
+    """The member list: one row per change date with the set of tickers that day. `path`: another copy of the source's
+    list, to compare (qlab.stockbot.members)."""
+    df = pd.read_csv(COMPONENTS if path is None else path, parse_dates=["date"])
     df["members"] = df["tickers"].str.split(",").map(lambda xs: frozenset(x.strip() for x in xs if x.strip()))
     return df[["date", "members"]].sort_values("date").reset_index(drop=True)
 
@@ -279,12 +280,12 @@ def top200() -> pd.DataFrame:
     return pd.read_csv(TOP_FILE)
 
 
-def minute_plan(top: pd.DataFrame | None = None) -> pd.DataFrame:
+def minute_plan(top: pd.DataFrame | None = None, table: pd.DataFrame | None = None) -> pd.DataFrame:
     """Key, ticker, asof and the calendar years of minute bars each key needs: from LEAD_DAYS before its first
     ranked month to the end of its last ranked month (every year in between, so a key that leaves and returns
-    keeps one continuous history)."""
+    keeps one continuous history). `table`: the membership spells, spells() unless given."""
     top = top200() if top is None else top
-    t = spells().set_index("key")
+    t = (spells() if table is None else table).set_index("key")
     used = _manifest()
     out = []
     for key, g in top.groupby("key"):

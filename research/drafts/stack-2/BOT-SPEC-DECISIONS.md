@@ -57,3 +57,7 @@ and the card wins over both.
    - **"restated"** (13.1) is said from $0.01 on a book's equity. The ledger still keeps every restatement above 1e-9,
      and one that cannot be explained is an ERROR whatever its size.
    - **Backups** (item 6): done, `docs/BACKUPS.md`.
+9. **The members a new month is ranked from (December 2026, the owner's yes).** The card and N13 name it as a limit that
+   the member list ends 2026-08-18, so stocks added to the index since could not enter. From January 2027's list on the
+   bot ranks D09's live members: the same list with the changes since then (`qlab/stockbot/members.py`). Nothing else about
+   the universe changes: the 200 most traded members, ranked once a month.

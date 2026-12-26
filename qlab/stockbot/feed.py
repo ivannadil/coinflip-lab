@@ -32,6 +32,7 @@ from ..data import minute, stocks, store
 from ..stocks import actions
 from ..stocks import panel as panel_mod
 from ..stocks.panel import PanelSource
+from . import members
 
 NY = "America/New_York"
 RESEARCH_END = pd.Timestamp(stocks.END)                    # the research caches end here (2026-11-27)
@@ -618,6 +619,12 @@ class LiveSource(PanelSource):
         self.live_top = live_top
         self._ticker = None
 
+    def spells(self) -> pd.DataFrame:
+        return members.spells()
+
+    def minute_plan(self, top: pd.DataFrame) -> pd.DataFrame:
+        return stocks.minute_plan(top, self.spells())
+
     def ticker(self, key: str) -> str:
         if self._ticker is None:
             t = stocks.spells()
@@ -792,7 +799,7 @@ def missing_history(live_top: pd.DataFrame | None, research_top: pd.DataFrame | 
         return empty
     newest = later["month"].astype(str).max()
     keys = set(later.loc[later["month"].astype(str) == newest, "key"])
-    plan = stocks.minute_plan(pd.concat([research_top, later], ignore_index=True))
+    plan = stocks.minute_plan(pd.concat([research_top, later], ignore_index=True), members.spells())
     rows = []
     for r in plan.itertuples():
         if r.key not in keys:

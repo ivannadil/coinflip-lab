@@ -90,8 +90,12 @@ left mid-commit.
   decision may not read (`C`, `H`, `L`, `V`, `VW`, `day` of today, bars after 15:30) are NaN in the live panel; the rules'
   look-ahead tests prove they do not read them.
 - **Universe**: the month's top 200 from `data/reference/sp500/top200.csv`; for a month not in it, the bot ranks
-  current members (the member list's last row, `data/reference/sp500/components.csv`) by median dollar volume over the
-  60 sessions before the month, exactly as `qlab.data.stocks.rank` does, and stores it in `var/stockbot/top200_live.csv`.
+  current members by median dollar volume over the 60 sessions before the month, exactly as `qlab.data.stocks.rank` does,
+  and stores it in `var/stockbot/top200_live.csv`. The members are the research's list
+  (`data/reference/sp500/components.csv`, which ends on 2026-08-18) with the changes since then on top
+  (`live_changes.csv` beside it, read by `qlab/stockbot/members.py`). The first list made with them is January 2027's, on
+  the evening of 2026-12-31; December's was made from the research's list alone. The research never reads the changes. A
+  row that does not fit stops the `REFRESH`, so there is no new list rather than an old one unnoticed.
 - **Corporate actions**: past ones from Alpaca's raw and adjusted daily bars plus the corrections table, exactly as the
   research engine derives them; upcoming ex-dates (read at most 5 sessions ahead, as `known["exdate"]`) from Alpaca's
   market-data corporate-actions endpoint (`/v1/corporate-actions`, cash dividends, splits, spin-offs), checked
