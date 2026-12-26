@@ -439,7 +439,12 @@ class AlpacaProvider:
         # reported, it does not hold the bot back
         member_errors = self.store_session(bot, T, sorted(listed - wanted), [], with_adjusted=False, now=now,
                                            with_bars=False)
-        if nxt.to_period("M") != T.to_period("M") and not errors:
+        month_end = nxt.to_period("M") != T.to_period("M")
+        # ... but of a stock that has just joined the index nothing is stored yet: a list made without this evening's
+        # rows would lack it for the whole month. So its failure does hold the bot back, as the stack bot's does
+        unpriced = universe.without_prices(listed, bot.cache) if month_end else []
+        errors += [e for e in member_errors if e.split(":")[0] in unpriced]
+        if month_end and not errors:
             universe.ensure_month(str(nxt.to_period("M")), bot.cache, bot.paths.top200_live)
             bot._top = None
             newcomers = bot.universe_keys(nxt) - wanted
@@ -448,7 +453,7 @@ class AlpacaProvider:
             errors += self.backfill_history(bot)
         bot.cache.note_session(T, sorted(wanted | listed), list(panel_mod.FUNDS), complete=not errors)
         return {"stored": len(wanted | listed), "errors": errors[:5], "error_count": len(errors),
-                "member_errors": len(member_errors)}
+                "member_errors": len(member_errors), "unpriced": unpriced}
 
 
     def check_panel(self, bot, session, exact: bool = False) -> tuple[panel_mod.StockPanel, dict]:
@@ -1858,6 +1863,12 @@ class StockBot:
                        f"{res['error_count']} download(s) failed ({'; '.join(res.get('errors', [])[:2])}). It is tried "
                        "again; until it succeeds the next decision makes no new entries.")
             return {"status": "RETRY", **res}
+        if res.get("unpriced"):
+            names = ", ".join(res["unpriced"])
+            self.alert(T, "unpriced", "WARNING", f"the list of {cal.next_session(T):%Y-%m} was made without {names}",
+                       f"Alpaca sent no daily price for {names}, and a member of the S&P 500 without prices cannot be "
+                       "ranked. The stack bot's list is made from the same members. Nothing stops. Before the next "
+                       "month-end, check the ticker in data/reference/sp500/live_changes.csv.")
         self._top = None
         self.ledger.set_phase(T, "REFRESH", "DONE", res)
         return {"status": "DONE", **res}

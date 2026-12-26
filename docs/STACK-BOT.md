@@ -81,7 +81,8 @@ stored before and after each decision day's draws.
 | The top 200 | `top200.csv`, then the bot's own `var/stackbot/top200_live.csv` (ranked on month-ends with D09's ranking code, from D09's members: `docs/STOCK-BOT.md`, section 3) |
 
 A run asks Alpaca for 18 to 20 requests on an ordinary day, and its first one asked for 153 (100 tickers a request,
-paged). The bot never reads D09's files (`var/stockbot/`) and never writes `data/cache/`.
+paged). From January 2027 on it is up to about 28, because a stock that joined the index after the research files were
+made is asked for from 2016 each time. The bot never reads D09's files (`var/stockbot/`) and never writes `data/cache/`.
 
 **Inputs needed to book a session**: the cache holds it complete; at most 2% of the wanted stocks lack a daily bar (the
 rest carry, as halts); ^IRX refreshed after the previous close; the data assembled. **To decide**, also: all 15 signal

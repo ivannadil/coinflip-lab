@@ -43,8 +43,9 @@ class MembersError(stocks.StockDataError):
     """The live changes do not fit the member list they are put on."""
 
 
-def changes(path: Path | None = None) -> pd.DataFrame:
-    """The rows of live_changes.csv, oldest first, with real dates."""
+def changes(path: Path | None = None, none_yet: bool = False) -> pd.DataFrame:
+    """The rows of live_changes.csv, oldest first, with real dates. A file without a row is refused like a missing one,
+    unless `none_yet`."""
     path = CHANGES if path is None else Path(path)
     if not path.exists():
         raise MembersError(f"{path} is missing: without it a new month would be ranked from an old member list, unnoticed")
@@ -55,6 +56,8 @@ def changes(path: Path | None = None) -> pd.DataFrame:
         rows[c] = pd.to_datetime(rows[c], format="%Y-%m-%d", errors="coerce")
         if rows[c].isna().any():
             raise MembersError(f"{path.name}: a {c} is not a date (YYYY-MM-DD)")
+    if not len(rows) and not none_yet:
+        raise MembersError(f"{path.name} has no row: a new month would be ranked from an old member list, unnoticed")
     return rows.sort_values(["date", "change", "ticker"], ascending=[True, False, True]).reset_index(drop=True)
 
 
@@ -127,7 +130,7 @@ def rows_from(source: Path, used_from, known: pd.DataFrame | None = None) -> pd.
         out += [(r.date, t, "left") for t in sorted(before - r.members)]
         out += [(r.date, t, "joined") for t in sorted(r.members - before)]
         before = r.members
-    known = changes() if known is None else known
+    known = changes(none_yet=True) if known is None else known
     since = {(r.date, r.ticker, r.change): r.used_from for r in known.itertuples()}
     if gone := sorted(f"{t} {c} {d:%Y-%m-%d}" for d, t, c in set(since) - set(out)):
         raise MembersError(f"it no longer has what the lab uses: {gone[:10]}")

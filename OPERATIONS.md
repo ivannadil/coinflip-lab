@@ -379,7 +379,18 @@ file goes up to 2026-12-21. To bring it up to date:
 4. Merge before that evening's run. A row that goes in later must name the next month's last session instead: otherwise
    the list the bots have already made would lose the stocks that left, in the middle of its month.
 
-A stock that comes back after it left is refused: it needs a key of its own, and that is a change to the code.
+If the tool refuses the copy, it names the stock and the day. A change later than the new month's first session: take an
+older copy, or wait for the next month-end. A change the lab has and the copy no longer has: the source has corrected it.
+Look it up, correct that row by hand on the same branch (its `used_from` stays) and run the tool again. A stock that comes
+back after it left needs a key of its own, and that is a change to the code.
+
+No message says how old the list is. The Saturday sprint's look at bank entry W003 does.
+
+| Symptom | What the bots did | What to do |
+|---|---|---|
+| `MembersError` in an alert of D09 or on the stack bot's line | stopped, on any day and not only at a month's end: D09 neither buys nor sells, and neither bot books the day | put the file back as it is in git: `git -C ~/coinflip-lab checkout -- data/reference/sp500/live_changes.csv`. The next run goes on by itself; a decision that was missed stays missed |
+| "REFRESH of DATE incomplete" on a month's last evening, naming a stock that has just joined | no new list yet: nothing of that stock is stored, so D09 waits for its first prices and tries again (the stack bot waits for every member's) | nothing, if a later try works. If the ticker is wrong, correct its row |
+| "the list of MONTH was made without TICKER" (WARNING) | Alpaca answered but has no price of that member, so neither bot could rank it; the list stays as it is for the month | check the ticker before the next month-end |
 
 ## Uninstall everything
 

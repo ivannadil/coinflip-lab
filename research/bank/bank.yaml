@@ -772,7 +772,8 @@ entries:
     lane: watch
     opened: '2026-11-30'
     source: the D09 red-team memo, L5
-    observed: The S&P 500 member list ends 2026-08-18, so December's and later universes are ranked from it.
+    observed: The S&P 500 member list ends 2026-08-18. December's universe was ranked from it; from January 2027's on
+      the changes since are put on top (see checked).
     status: watching
     sessions: 15
     checked: '2026-12-25, evening: on the owner''s yes both stock bots rank from January''s list on with the changes since 2026-08-18

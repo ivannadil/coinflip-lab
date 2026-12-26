@@ -95,7 +95,10 @@ left mid-commit.
   (`data/reference/sp500/components.csv`, which ends on 2026-08-18) with the changes since then on top
   (`live_changes.csv` beside it, read by `qlab/stockbot/members.py`). The first list made with them is January 2027's, on
   the evening of 2026-12-31; December's was made from the research's list alone. The research never reads the changes. A
-  row that does not fit stops the `REFRESH`, so there is no new list rather than an old one unnoticed.
+  file that is missing, empty or has a row that does not fit stops both bots with the reason, on any day, rather than
+  have a month ranked from the old members unnoticed. A stock that has just joined has no price stored yet: the
+  month-end's `REFRESH` is tried again until its first download works, and a WARNING names a member that Alpaca has no
+  price of (`OPERATIONS.md`, "The stock bots' S&P 500 members").
 - **Corporate actions**: past ones from Alpaca's raw and adjusted daily bars plus the corrections table, exactly as the
   research engine derives them; upcoming ex-dates (read at most 5 sessions ahead, as `known["exdate"]`) from Alpaca's
   market-data corporate-actions endpoint (`/v1/corporate-actions`, cash dividends, splits, spin-offs), checked

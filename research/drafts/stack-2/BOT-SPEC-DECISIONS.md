@@ -60,4 +60,7 @@ and the card wins over both.
 9. **The members a new month is ranked from (December 2026, the owner's yes).** The card and N13 name it as a limit that
    the member list ends 2026-08-18, so stocks added to the index since could not enter. From January 2027's list on the
    bot ranks D09's live members: the same list with the changes since then (`qlab/stockbot/members.py`). Nothing else about
-   the universe changes: the 200 most traded members, ranked once a month.
+   the universe changes: the 200 most traded members, ranked once a month. One consequence of the card's own words: N3
+   counts a stock that was not on the list three months before the new one as rank 201, so stocks that join the index look
+   like stocks whose trading jumped. BE, LNG and OKTA go into its short leg for that reason alone on 2026-12-31, 2027-01-29
+   and 2027-02-26.

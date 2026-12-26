@@ -32,6 +32,12 @@ def _merged_daily(key: str, cache: BotCache) -> pd.DataFrame | None:
     return frame[~frame.index.duplicated(keep="last")].sort_index()
 
 
+def without_prices(keys, cache: BotCache) -> list[str]:
+    """Those of `keys` that have no daily price stored at all, as a stock that has just joined the index: rank_month
+    leaves them out."""
+    return [k for k in sorted(keys) if not (stocks.DAILY_DIR / f"{k}.csv.gz").exists() and _merged_daily(k, cache) is None]
+
+
 def rank_month(month: str, cache: BotCache, table: pd.DataFrame | None = None) -> pd.DataFrame:
     """The month's ranking rows (month, first_session, rank, key, ticker, median_dollar_volume)."""
     t = members.spells() if table is None else table

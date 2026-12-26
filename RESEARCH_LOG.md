@@ -1532,18 +1532,30 @@ run it. Report the result, but don't change any gate because of it." It is the p
 - **What changed.** The research's list is not touched, because its past results and the names of its stored files rest
   on it. The 22 changes are a small file of their own, `data/reference/sp500/live_changes.csv`, and
   `qlab/stockbot/members.py` puts them on top of the research's list. Five places in the two bots read that: the prices
-  they fetch on a month's last evening, the ranking, the panel, its plan of 15-minute bars and the years of history a
-  new stock lacks. December's list and every older one stay as they were made.
-- **Strict on purpose.** A row that does not fit, a missing file, or a change the research's list already has stops the
-  evening's work with a reason. The bots then make no new list; they never fall back to the old one in silence.
+  they fetch (D09 every evening, Stack 2 on a month's last one), the ranking, the panel, its plan of 15-minute bars and the
+  years of history a new stock lacks. December's list and every older one stay as they were made.
+- **Strict on purpose.** A missing or empty file, a row that does not fit, or a change the research's list already has
+  stops both bots with a reason, on any day: D09 then neither buys nor sells, and neither bot books the day
+  (`OPERATIONS.md` says what to do). So no month is ranked from the old members because a file went missing. Rows lost at
+  the end of the file are not noticed by the bots; the tests hold the file against the source.
 - **Not a rule change.** The universe is still "the 200 most traded members", with today's members. It is a change to what
-  the bots can buy all the same, so it waited for the owner's yes.
+  the bots can buy all the same, so it waited for the owner's yes. Two things follow at once. Stack 2 holds one of the
+  four that drop out, WM (0.2% of its book). And its sleeve N3 counts a stock that was not on the list three months
+  earlier as rank 201, so BE, LNG and OKTA look like stocks whose trading jumped: it goes short on them at three
+  month-ends only because they joined the index. That is the card's own rule, unchanged.
 - **Checked.** From the source's copy the tool gives the stored file again, byte for byte, and on 2027-01-04 the bots'
-  members are the source's own 503. No session up to 2026-12-30 changes. Of 37 planted faults 35 were caught at first;
-  the other two have a test now. A practice run took both bots' real code from 2026-12-28 into January on copies of
-  their files, once with the new list and once with the old one. Prices after 12-24, and all of the new stocks', were
-  made up; nothing was downloaded. Both bots made the same January list, kept December's as it was, and held the same
-  stocks until January's list took over. Stack 2's nine sleeves decided on the month-end, and D09's nightly checks
-  matched every day. The change needs B053 beside it: without that Stack 2 refuses the month-end, with either list
-  (tried).
+  members are the source's own 503. No session up to 2026-12-30 changes. Of the first 37 planted faults 35 were
+  caught; the other two have a test now. A practice run took both bots' real code from 2026-12-28 into January on
+  copies of their files, once with the new list and once with the old one. Prices after 12-24, and all of the new
+  stocks', were made up; nothing was downloaded. Both bots made the same January list, kept December's as it was, and
+  held the same stocks until January's list took over. Stack 2's nine sleeves decided on the month-end, and D09's
+  nightly checks matched every day. The change needs B053 beside it: without that Stack 2 refuses the month-end, with
+  either list (tried).
+- **Reviewed.** An independent reviewer derived the 22 rows again from the source and held them against S&P's
+  announcements, and ran both bots further on copies, with made-up prices: D09 to 2027-01-15, Stack 2 to 2027-03-02,
+  asleep over the month-end, run twice, and with a damaged file. The lists came out right each time. What they found is
+  repaired: D09 would have made January's list without a new stock whose first download failed, for the whole month and
+  without a word (it now waits and tries again, as Stack 2 does, and a WARNING names a member that Alpaca has no price
+  of); a file without rows was taken as "no changes"; two tests would have failed at the next update; and three pages
+  said too little.
 - **Ledger.** Unchanged: 75 hypotheses, 251 trials, 8 lockbox looks. Both bots' sealed fingerprints are unchanged.

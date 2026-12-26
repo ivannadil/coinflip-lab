@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from qlab import cal
-from qlab.data import stocks, store
+from qlab.data import minute, stocks, store
 from qlab.stackbot import data as D
 from qlab.stockbot import bot as sb
 from qlab.stockbot import feed, members, universe
@@ -40,8 +40,24 @@ def test_every_month_that_first_uses_a_row_is_held_against_the_source():
     assert firsts == set(SOURCE)
 
 
-def test_until_the_evening_of_the_new_list_the_members_are_the_researchs():
-    old, new, rows = stocks.spells(), members.spells(), members.changes()
+@pytest.fixture(params=["the file", "the file a month on"])
+def real(request, tmp_path, monkeypatch):
+    """The lab's own file, and the same with a next update on it (made up): the tests of it must outlive an update."""
+    if request.param == "the file a month on":
+        rows = members.changes()
+        first = cal.next_session(rows["used_from"].max())
+        evening = [s for s in cal.sessions(first, first + pd.Timedelta(days=31)) if s.month == first.month][-1]
+        gone = next(t for t in rows.loc[rows["change"] == "joined", "ticker"] if t in members.members_on(first))
+        path = tmp_path / "live_changes.csv"
+        path.write_text(members.CHANGES.read_text() + f"{first:%Y-%m-%d},{gone},left,{evening:%Y-%m-%d}\n"
+                                                      f"{first:%Y-%m-%d},ZZZZ,joined,{evening:%Y-%m-%d}\n")
+        monkeypatch.setattr(members, "CHANGES", path)
+        assert len(members.changes()) == len(rows) + 2
+    return members.changes()
+
+
+def test_until_the_evening_of_the_new_list_the_members_are_the_researchs(real):
+    old, new, rows = stocks.spells(), members.spells(), real
     first = rows["used_from"].min()
     assert first == pd.Timestamp(ME)                       # the first evening that had the file: no older list may change
     for s in cal.sessions("2026-06-01", first - pd.Timedelta(days=1)):
@@ -50,21 +66,25 @@ def test_until_the_evening_of_the_new_list_the_members_are_the_researchs():
     assert a <= b and b - a == set(rows.loc[(rows["used_from"] == first) & (rows["change"] == "joined"), "ticker"])
 
 
-def test_a_stock_that_left_keeps_its_key_and_its_past():
-    old, new, rows = stocks.spells().set_index("key"), members.spells().set_index("key"), members.changes()
-    left = list(rows.loc[rows["change"] == "left", "ticker"])
-    assert len(left) >= 11 and old.loc[left, "end"].isna().all() and new.loc[left, "end"].notna().all()
+def test_a_stock_that_left_keeps_its_key_and_its_past(real):
+    old, new = stocks.spells().set_index("key"), members.spells().set_index("key")
+    gone = list(real.loc[real["change"] == "left", "ticker"])
+    left = [t for t in gone if t in old.index]                          # any other had joined through the file itself
+    assert len(left) >= 11 and old.loc[left, "end"].isna().all() and new.loc[gone, "end"].notna().all()
     pd.testing.assert_frame_equal(new.loc[left, ["ticker", "start", "asof"]], old.loc[left, ["ticker", "start", "asof"]])
     rest = old.index.difference(left)
     pd.testing.assert_frame_equal(new.loc[rest], old.loc[rest])                      # nobody else changes
 
 
-def test_the_research_never_sees_the_changes():
-    rows = members.changes()
-    joined = set(rows.loc[rows["change"] == "joined", "ticker"])
+def test_the_research_never_sees_the_changes(real):
+    joined = set(real.loc[real["change"] == "joined", "ticker"])
     for t in (stocks.spells(), panel_mod.PanelSource().spells()):
         assert not joined & set(t["key"])
-    assert not joined & set(stocks.members_on(JANUARY)) and joined <= set(members.members_on(JANUARY))
+    for day, rows in real.groupby("used_from"):
+        by = {c: set(g["ticker"]) for c, g in rows.groupby("change")}
+        first = cal.next_session(day)                                   # of the first month whose list has these rows
+        assert not joined & set(stocks.members_on(first))
+        assert by["joined"] - by.get("left", set()) <= set(members.members_on(first))
 
 
 # =====================================================================================================================
@@ -97,7 +117,8 @@ def test_a_change_counts_from_the_evening_of_the_new_list(tmp_path):
 
 
 def test_no_change_gives_the_same_table(tmp_path):
-    pd.testing.assert_frame_equal(members.with_changes(table(), rows(tmp_path)), table())
+    none = rows(tmp_path, "2026-10-05,NEW,joined,2026-12-31").iloc[:0]
+    pd.testing.assert_frame_equal(members.with_changes(table(), none), table())
 
 
 def test_a_stock_can_join_and_leave_later(tmp_path):
@@ -137,11 +158,14 @@ def test_the_same_change_twice_is_refused(tmp_path, change):
         members.with_changes(table(), rows(tmp_path, *twice))
 
 
-def test_the_bots_refuse_a_missing_an_odd_and_an_outdated_file(tmp_path, monkeypatch):
+def test_the_bots_refuse_a_missing_an_empty_an_odd_and_an_outdated_file(tmp_path, monkeypatch):
     """Outdated: the research's own list has been renewed since and has the change itself."""
     monkeypatch.setattr(members, "CHANGES", tmp_path / "changes.csv")
     with pytest.raises(members.MembersError, match="is missing"):
         members.spells()
+    members.CHANGES.write_text("date,ticker,change,used_from\n")
+    with pytest.raises(members.MembersError, match="has no row"):
+        members.members_on(JANUARY)
     members.CHANGES.write_text("date,ticker,change\n2026-10-05,NEW,joined\n")
     with pytest.raises(members.MembersError, match="must have the columns"):
         members.members_on(JANUARY)
@@ -158,12 +182,18 @@ DECEMBER = ["AAA", "BBB", "CCC"]
 
 
 class Host(FakeAlpaca):
+    down = blank = ""                          # a stock whose every request fails; one the host has no price of
+
     def __call__(self, path, params):
-        out = super().__call__(path, params)
+        one = None if path == "/v2/stocks/bars" else path.split("/")[3]          # asked for by itself
+        if self.down and self.down in (one or params["symbols"]).split(","):
+            raise minute.MinuteDataError("network error")
+        out = super().__call__("/v2/stocks/bars", {**params, "symbols": one or params["symbols"]})
+        out["bars"].pop(self.blank, None)
         for sym, bars in out["bars"].items():
             for b in bars:
                 b["v"] = VOLUME.get(sym, 1.0) * 1e6
-        return out
+        return {**out, "bars": out["bars"].get(one, [])} if one else out
 
     def asked(self, sym, timeframe="1Day", adjustment="raw"):
         """The first day of each request that named the stock."""
@@ -266,6 +296,47 @@ def test_the_panel_takes_the_list_as_it_was_in_each_month(live):
     assert january[["AAA", "BBB", "NEW"]].all().all() and not january["CCC"].any()
 
 
+def test_a_new_stock_whose_first_download_fails_is_waited_for(live):
+    """Nothing is stored of it yet, so a list made without it would lack it for the whole month."""
+    live.host.down = "NEW"
+    out = live.bot.provider.refresh(live.bot, pd.Timestamp(ME), at(ME, "16:45"))
+    said = out["errors"] if live.name == "D09" else [out["list_error"]]
+    assert said == ["NEW: a multi-symbol request failed after retries"] and not live.top.exists()
+    live.host.down = ""
+    live.evening(ME)
+    assert list(pd.read_csv(live.top)["key"]) == ["AAA", "NEW", "BBB"]
+
+
+def test_an_old_members_failed_download_holds_only_the_stack_bot_back(live):
+    """D09 ranks it on what is stored, as it always has."""
+    live.evening("2026-12-30")
+    live.host.down = "DDD"
+    out = live.bot.provider.refresh(live.bot, pd.Timestamp(ME), at(ME, "16:45"))
+    if live.name == "D09":
+        assert out["errors"] == [] and out["member_errors"] == 1
+        assert list(pd.read_csv(live.top)["key"]) == ["AAA", "NEW", "BBB"]
+    else:
+        assert out["list_error"].startswith("DDD: ") and not live.top.exists()
+
+
+@pytest.mark.parametrize("live", ["D09"], indirect=True)
+def test_a_new_stock_without_any_price_is_named_once(live):
+    """The host answers, but has nothing for it. The list is made without it, and the owner is told: that evening, not
+    every evening of the month."""
+    live.host.blank = "NEW"
+    for day in (ME, ME, JANUARY):
+        assert live.bot.refresh(pd.Timestamp(day), at(day, "16:45"))["status"] == "DONE"
+    assert list(pd.read_csv(live.top)["key"]) == ["AAA", "BBB", "DDD"]
+    (severity, title, body), = live.bot.notifier.sent
+    assert severity == "WARNING" and title.endswith("the list of 2027-01 was made without NEW")
+    assert body.startswith("Alpaca sent no daily price for NEW, and")
+
+
+@pytest.mark.parametrize("live", ["D09"], indirect=True)
+def test_a_good_month_end_says_nothing(live):
+    assert live.bot.refresh(pd.Timestamp(ME), at(ME, "16:45"))["status"] == "DONE" and live.bot.notifier.sent == []
+
+
 def test_an_evening_before_the_change_asks_for_the_old_members_only(live):
     live.evening("2026-12-30")
     named = {s for _, p in live.host.calls for s in p["symbols"].split(",")}
@@ -315,6 +386,13 @@ def test_the_tool_prints_the_file_with_the_new_rows_and_writes_nothing(newer, ca
     members.CHANGES.write_text(printed)                           # what it prints is what the bots read
     assert members.members_on("2027-01-28") == ["AAA", "BBB", "DDD", "NEW"]
     assert members.members_on("2027-02-01") == ["AAA", "BBB", "NEW", "ZZZ"]
+
+
+def test_the_tool_can_start_from_a_file_without_rows(newer, capsys):
+    """For rows that missed their evening: they are made again for the next one."""
+    members.CHANGES.write_text("date,ticker,change,used_from\n")
+    assert members.main([newer(*GOOD), "--from", "2027-01-29"]) == 0
+    assert [x.split(",")[-1] for x in capsys.readouterr().out.split()[1:]] == ["2027-01-29"] * 4
 
 
 @pytest.mark.parametrize("lines, used_from, why", [
