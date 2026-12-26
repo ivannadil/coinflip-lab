@@ -6,7 +6,7 @@ xfail turns that into a failure until the marker is removed and the entry is clo
 research sprint of 2026-12-12 (run 2026-12-11), which never edits live code: the fixes are for a session the owner
 watches.
 
-B033, B038 and B039 were fixed on 2026-12-24 and lost their mark. B034 is still open: it waits for the owner's yes.
+B033, B038 and B039 were fixed on 2026-12-24 and B034 on 2026-12-26; they lost their mark.
 """
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 """The two weekday check-ins (prompts/morning-check.md and evening-review.md) run one command, `qlab brief --send`, and
-pass on what it printed. Before 2026-12-25 a session wrote the notes by hand from six other commands, and 12 of the 19
+pass on what it printed. Before 2026-12-26 a session wrote the notes by hand from six other commands, and 12 of the 19
 evening notes written since D09 started had a wrong figure or left D09 out (bank B034)."""
 from __future__ import annotations
 

@@ -1,13 +1,14 @@
 # Project status
 
-Last updated: 2026-12-25, by the parent session. **The owner's "Yes to all five" (the review's list) is built and
-merged. No rule, gate or threshold changed.** See the entries of "2026-12-25" in `RESEARCH_LOG.md`.
+Last updated: 2026-12-26, by the parent session. **The owner's "Yes to all five" (the review's list) is built and
+merged, with the three parts that waited for a second yes ("Yes to all three", 2026-12-26). No rule, gate or threshold
+changed.** See the entries of "2026-12-25" and "2026-12-26" in `RESEARCH_LOG.md`.
 - **The stack bot is protected before its first full month-end.** It refuses to decide when an earlier price its rules
   read is missing, and names it (B049); a missing or vanished price is a WARNING on its line (B050); "restated" is
   said from one cent up (B051); the nightly backup copies its records and both bots' stored inputs, and can rebuild a
   day in a new folder with every file checked (B052). The sealed fingerprint is the same.
 - **The daily message** (`qlab brief`) shows every bot in one table beside the market. The two weekday check-ins send it
-  since the owner's yes to the sample (B034).
+  from 2026-12-28 on, after the owner's yes to the sample (B034).
 - **A second price source:** after each backup the 21 funds' prices are compared with Alpaca's. It only raises a flag
   (`docs/BACKUPS.md`). Cboe's VIX file is no longer downloaded.
 - **Missed edges** (`research/reports/planted_edge.md`, made-up prices): mixed. Of rules that really earn 5% a year,
@@ -18,7 +19,8 @@ merged. No rule, gate or threshold changed.** See the entries of "2026-12-25" in
   section 3).
 - **A newer S&P 500 list for new months, on the owner's yes (W003):** from January's list on, D09 and Stack 2 rank
   today's members: the research's list plus the 11 stocks that joined and the 11 that left by 2026-12-21
-  (`docs/STOCK-BOT.md`, section 3). The research reads none of it. Later changes: `OPERATIONS.md`.
+  (`docs/STOCK-BOT.md`, section 3). The research reads none of it. A practice run with the new stocks' real prices came
+  first. Later changes: `OPERATIONS.md`.
 
 Before that: 2026-12-24, about 23:30 Pacific, by the parent session. **The whole lab was reviewed on the owner's
 request, and thirteen plain bugs were repaired and merged on his "fix only the bugs on the list that change no gate or
@@ -191,7 +193,7 @@ passes. Nothing is pushed. Weekly usage after that night: about half of the Fabl
 | launchd tick job | **installed and loaded** (2026-11-21); **reinstalled 2026-11-23** at app priority (`ProcessType Interactive`, was `Background`), every 2 minutes (was 5) | first live day below; after the reinstall, three runs under the new job exited 0 with an empty error log |
 | Live runs read the clock after start-up and before each decision; a run over 3 minutes warns | working (2026-11-23) | tests: a 13-minute start-up still runs the closing phase; a cutoff passing mid-phase refuses the order; one slow-run warning a day |
 | Live price lookups (Yahoo through yfinance) | working on past data | official opens for 2026-11-20 match the cache; latest-price and VIX calls return and are rejected as stale on a weekend, as they should be. Never used inside a live window yet |
-| Daily Claude check-ins | **two desktop scheduled tasks created** (2026-11-21): `coinflip-morning-check`, `coinflip-evening-review`; since 2026-12-25 both run one command, `Q brief --send`, which writes the daily message from the records of all six bots | `tests/test_brief.py`, `tests/test_checkin_prompts.py` |
+| Daily Claude check-ins | **two desktop scheduled tasks created** (2026-11-21): `coinflip-morning-check`, `coinflip-evening-review`; since 2026-12-26 both run one command, `Q brief --send`, which writes the daily message from the records of all six bots | `tests/test_brief.py`, `tests/test_checkin_prompts.py` |
 | Weekly research sprint | **desktop scheduled task created** (2026-11-21): `coinflip-weekly-research`, Saturdays about 10:00 Pacific | first real run 2026-11-28: started 10:22 Pacific, committed three strategy classes (e0a6cb5), then lost its connection at 12:50 when the Mac slept on battery. No card, no run, no write-up. It has not yet completed a run |
 | Promoted rules are frozen and checked | working | each bot entry carries a behaviour fingerprint; a test fails and `Q status` says CHANGED if strategy code a listed bot uses is edited (tested with a planted edit) |
 | Monthly review prompt; headless wrapper | written, not scheduled | wrapper syntax check only. The terminal `claude` on this Mac is not signed in, so the headless route cannot run until the owner signs it in |
@@ -770,7 +772,7 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
     - ~~**B038** and **B039**~~ Done 2026-12-24, on his "fix only the bugs on the list that change no gate or
       threshold": the monitor starts at the first moment a bot could hold anything (H004 reads +1.02%, not +6.10%), and
       SPY's dividend of 12-18 is booked late, on its own date, at the next close.
-    - ~~A message line when your exit rule (O01.n4) buys its put back early~~ Done 2026-12-25 with the daily message
+    - ~~A message line when your exit rule (O01.n4) buys its put back early~~ Done 2026-12-26 with the daily message
       (B034), on your yes.
     - Data remains the lever (00d): two more ideas were too small for the lab's data at their published sizes.
 00i. ~~The loop plan (2026-12-16)~~ Done the same evening, on his "No, do it tonight after it is done": built,
@@ -795,7 +797,7 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
       money. The parent session is taking the decision up with him. (Corrected 2026-12-11 evening; the first version
       said the command needed only his word.)
     - ~~**B033** (options summary: the neighbours' fill checks)~~ Done 2026-12-24. ~~**B034** (the evening note leaves out
-      the stock bot)~~ Done 2026-12-25: `qlab brief`.
+      the stock bot)~~ Done 2026-12-26: `qlab brief`.
     - **O03** (weekly put spread): a watched session to build a bought leg into the options bot, then your yes.
     - ~~**Cboe's data terms:** the lab reads Cboe's VIX file daily~~ Done 2026-12-25: the download is stopped, on your
       yes; no bot used it.
@@ -921,7 +923,7 @@ The same list, as steps, is in `~/Desktop/Claude/coinflip-lab/START-HERE.md`.
     from its review: the stock bot's own corporate-actions read (`qlab/stockbot/feed.py`) may filter on the payment
     date (D09 does not read ex-date flags, so its decisions are unaffected). ~~The options bot's stored quotes are not
     in the nightly backup yet~~ Done on your yes (2026-12-25). ~~The check-ins do not read the options bot~~ Done:
-    since 2026-12-25 both run `qlab brief`, which reads every bot.
+    since 2026-12-26 both run `qlab brief`, which reads every bot.
 
 00. ~~After the batch look (2026-12-01)~~ Done on 2026-12-01: `research-loop` was fast-forwarded into this folder and
     pushed (e0f1c80), and START-HERE and the report page show E001 and R001. Ranks 201 to 400 are spent for D09: its

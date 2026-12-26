@@ -404,9 +404,9 @@ entries:
     touches: ['data:prompts/evening-review.md', 'data:prompts/morning-check.md', code:qlab/reports/brief.py]
     test: tests/test_bank_open_fixes.py::test_the_evening_note_can_no_longer_leave_the_stock_bot_out
     status: fixed
-    closed: '2026-12-25'
+    closed: '2026-12-26'
     note: 'Wider than first planned, on the owner''s yes of 2026-12-25 to one small table with every bot and the market
-      beside it. The full review of 12-24 had found 12 of the 19 evening notes since D09 started wrong in a figure or
+      beside it; the owner saw a sample first, and said yes to it on 2026-12-26. The full review of 12-24 had found 12 of the 19 evening notes since D09 started wrong in a figure or
       silent on D09.'
   - id: B035
     lane: fix
@@ -726,8 +726,8 @@ entries:
     touches: [code:qlab/stackbot/data.py]
     test: tests/test_stackbot_newstocks.py::test_a_stock_new_on_the_months_list_keeps_its_price_of_the_half_day
     status: fixed
-    closed: '2026-12-25'
-    note: 'It changes what a month-end''s decision reads, so it waited for the owner''s yes. No live stock had lost a year:
+    closed: '2026-12-26'
+    note: 'It changes what a month-end''s decision reads, so it waited for the owner''s yes, which came on 2026-12-26. No live stock had lost a year:
       checked 2026-12-25, both bots'' December lists have their 2026 files.'
   - id: B054
     lane: fix
@@ -790,9 +790,9 @@ entries:
       the changes since are put on top (see checked).
     status: watching
     sessions: 15
-    checked: '2026-12-25, evening: on the owner''s yes both stock bots rank from January''s list on with the changes since 2026-08-18
+    checked: '2026-12-26: on the owner''s yes both stock bots rank from January''s list on with the changes since 2026-08-18
       (data/reference/sp500/live_changes.csv, to 2026-12-21; qlab/stockbot/members.py). The research''s list and files are
-      untouched.
+      untouched. A practice run on copies, with the new stocks'' real prices, came first: nothing was wrong.
       2026-12-25: a newer list exists at the same source (commit 6dbde3d of 2026-12-24, to 2026-12-21). It equals
       ours on 2026-08-18; since then 11 joined and 11 left. With prices to 2026-12-24 January''s 200 would gain BE, OKTA, LNG
       and RKT and lose EMR, WM, AXON and EOG.

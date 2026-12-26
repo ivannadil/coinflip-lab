@@ -1538,11 +1538,12 @@ run it. Report the result, but don't change any gate because of it." It is the p
   stops both bots with a reason, on any day: D09 then neither buys nor sells, and neither bot books the day
   (`OPERATIONS.md` says what to do). So no month is ranked from the old members because a file went missing. Rows lost at
   the end of the file are not noticed by the bots; the tests hold the file against the source.
-- **Not a rule change.** The universe is still "the 200 most traded members", with today's members. It is a change to what
-  the bots can buy all the same, so it waited for the owner's yes. Two things follow at once. Stack 2 holds one of the
-  four that drop out, WM (0.2% of its book). And its sleeve N3 counts a stock that was not on the list three months
-  earlier as rank 201, so BE, LNG and OKTA look like stocks whose trading jumped: it goes short on them at three
-  month-ends only because they joined the index. That is the card's own rule, unchanged.
+- **Not a rule change.** The universe is still "the 200 most traded members", with today's members. It is a change to
+  what the bots can buy all the same, so it waited for the owner's yes. Two things follow at once. Stack 2 holds one
+  of the four that drop out, WM (0.2% of its book). And its sleeve N3 counts a stock that was not on the list three
+  months earlier as rank 201, so BE, LNG and OKTA look like stocks whose trading jumped: it goes short on them at
+  three month-ends only because they joined the index. RKT, near the end of the list, is at the edge of the same
+  group. That is the card's own rule, unchanged.
 - **Checked.** From the source's copy the tool gives the stored file again, byte for byte, and on 2027-01-04 the bots'
   members are the source's own 503. No session up to 2026-12-30 changes. A practice run took both bots' real code from
   2026-12-28 into January on copies of their files, once with the new list and once with the old one. Prices after
@@ -1571,4 +1572,26 @@ run it. Report the result, but don't change any gate because of it." It is the p
 - **For the evening of 2026-12-31.** The Mac should be awake until about 14:30 Pacific. The stack bot has no January
   list if it sleeps until 04:50 Pacific on Monday 2027-01-04, and D09 buys nothing that Monday if it sleeps until
   after the open: the years of bars of BE, LNG, OKTA and RKT can only be downloaded while the market is closed.
+- **Ledger.** Unchanged: 75 hypotheses, 251 trials, 8 lockbox looks. Both bots' sealed fingerprints are unchanged.
+
+## 2026-12-26: the owner's yes to the daily message, January's new stocks and the newer member list
+
+- **The yes.** "Yes to all three. The sample looks good. Do the practice run with the new stocks' real prices first,
+  and if anything looks wrong, leave the new list out and put the other two live. Have it live by Wednesday 30
+  December, then push once." With it B034, B053 and W003 go live together.
+- **Practice with real prices (W003).** What would count as right was written down before the month-end was reached.
+  The eleven new stocks' prices were fetched through the bots' own feed into a scratch folder, outside the lab's
+  files: daily rows from 2016, and the 15-minute bars of 2026 to 12-24. All eleven are whole: every session, every
+  regular bar, no blank, and each day's last bar within 0.8% of its close. Then both bots' real code ran into January
+  on copies of their files, Stack 2 to 01-08 and D09 to 01-06; prices after 12-24 were made up. Both made the same
+  January list: BE, LNG, OKTA and RKT in, the four lowest-ranked out, December's as it was. Stack 2 decided on 12-31
+  and on Friday 01-08 with a price for each of its 200 stocks on every day, and its positions in the four are of the
+  usual size (at most 0.63% of the book; the largest today is 0.89%). D09 finished every step at the first try, every
+  nightly check matched, and it held the same stocks on all seven days as in a run with the old list.
+- **Seen on the way.** Two of the eleven had a jump to explain. RKT's 71% is a real day, 2021-03-02. SN's ticker
+  belonged to another company until SharkNinja was listed on 2023-07-31: its daily file holds that company's prices
+  and then a flat line without trades. No live rule reads that far back (252 sessions at most), and SN is not among
+  the 200. The sweep list has it for the research.
+- **The daily message** goes out from Monday 2026-12-28. The two weekday check-ins run `qlab brief --send` and pass on
+  what it printed (`prompts/`).
 - **Ledger.** Unchanged: 75 hypotheses, 251 trials, 8 lockbox looks. Both bots' sealed fingerprints are unchanged.

@@ -145,7 +145,7 @@ desktop app, next to your other tasks, and each run shows up as its own session 
 | Task | When (Pacific) | What it does |
 |---|---|---|
 | `coinflip-morning-check` | weekdays about 05:45 (08:45 New York) | follows `prompts/morning-check.md`: runs `Q brief --kind morning --send` once and passes on what it printed |
-| `coinflip-evening-review` | weekdays about 13:25 (16:25 New York) | follows `prompts/evening-review.md`: runs `Q brief --kind evening --send` once and passes on what it printed (since 2026-12-25; before that it read six commands and wrote the note itself) |
+| `coinflip-evening-review` | weekdays about 13:25 (16:25 New York) | follows `prompts/evening-review.md`: runs `Q brief --kind evening --send` once and passes on what it printed (since 2026-12-26; before that it read six commands and wrote the note itself) |
 | `coinflip-weekly-research` | Saturdays about 10:00 | follows `prompts/weekly-research.md`: the research sprint, up to about two and a half hours |
 
 Things to know about all three:
